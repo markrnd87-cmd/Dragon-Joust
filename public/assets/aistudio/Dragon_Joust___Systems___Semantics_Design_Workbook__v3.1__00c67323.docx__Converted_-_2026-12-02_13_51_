@@ -1,0 +1,1748 @@
+﻿Dragon Joust — Systems & Semantics Design Workbook (v3.1 [COMPLETE])
+Project Title: Dragon Joust
+Version / Revision: v3.1 [COMPLETE & LOCKED] (Full 10-Section Semantic Specification — Planar Heaven/Hell Afterlife, 4 Cardinal Noble Realms, Left-Hand Gem Relics, Two-Key Crown+Castle Sovereignty, Royal Dynasties, Bonding Rituals, Auto-Battle Sorties, 3-Axis Monster Matrix & Biome Bosses, and Prism Verification Invariants)
+Core Theme / Tone: Strategic HoMM-inspired aerial dragon-jousting and dynastic warfare — deterministic high-stakes economy of 4-axis dragon genetics, biological stomach-cargo logistics, two-key Crown + Castle sovereignty, and Heaven/Hell afterlife escalation.
+Art Direction / Palette Rules: Crisp 2D pixel-art modular sprites across 4-axis Dragon and Rider Matrices; distinct elemental color ramps, 1-bit Tiger Stripe and parallax Star Void masks, clear silhouette readability per Head/Wing/Aura/Weapon/Relic, and high-contrast biome palettes.
+Target Platform & Engine: Prism + Verdant Engine (TypeScript / AI Studio)
+
+
+Status: All 10 structural and semantic sections are finalized and locked. This document serves as the authoritative semantic specification for the Prism formal ruleset and Verdant Engine TypeScript implementation.
+1. Core Stats, Scale, Combat & Mortality Rules [LOCKED]
+1.1 Primary Entity Stats
+
+
+Stat ID
+	Stat Name
+	Applies To (Dragon / Knight / Dynasty / All)
+	Min / Max Range
+	Gameplay Effect
+	STAT-01
+	HP
+	Dragon
+	40 - 450
+	Mount vitality; carries across Lair gauntlet waves; 0 HP triggers dragon permadeath.
+	STAT-02
+	Mass / Impact
+	All
+	10 - 150
+	Collision knockback priority, clash damage scaling, and cracked-ledge smashing (Drakes and North Linnorms).
+	STAT-03
+	Stomach Capacity
+	Dragon
+	8 - 60
+	Maximum live cargo weight swallowed in-arena (Star Void dragons ignore cargo weight flight penalties).
+	STAT-04
+	Return Hex Range
+	Dragon
+	3 - 18 hexes
+	Round-trip sortie radius on the hex map (2x distance for one-way Ferry Rebasing between owned Lairs).
+	STAT-05
+	Poise
+	Knight / Dynasty
+	10 - 100
+	Resistance to stun, clash knockback, and having an equipped Crown knocked loose onto the arena floor.
+	STAT-06
+	Focus (FO)
+	Knight / Dynasty
+	0 - 100
+	Built from flying, grazing, and clashing; spent to activate Left-Hand Elemental Relics via the Ability button.
+	STAT-07
+	Flight Agility
+	Dragon
+	1 - 100
+	Flap impulse and glide drag (Common) or loop speed and pitch turn rate (Noble); taxed by live gear and cargo weight.
+	STAT-08
+	Precision / Breath Tempo
+	All
+	1 - 100
+	Weapon tip sweet-spot width (Rider) and autonomous Head x Color breath cooldown tempo (Dragon).
+	1.2 Level-to-Size Growth Rules
+* Hatchling Starting Level & Base Scale (just large enough to ride): Level 1 at 0.65x rendered scale — just large enough to carry a saddle and rider; tiny hitbox for threading narrow ledges, small stomach capacity, and short sortie range.
+* Max Level & Max Physical Scale: Level 10 Elder at 1.65x rendered scale — commanding arena presence, massive collision mass, deep stomach capacity, and overseas strike radius, but harder to squeeze through tight cavern gaps.
+* Rendered Sprite Scale & Hitbox Growth Formula (per Level): Scale(L) = 0.65 + 0.11 x (L - 1). Both rendered sprite dimensions and collision capsule scale linearly per level.
+* Mass / Impact Force & HP Scaling (per Level): +15% Mass/Impact Force and +20% Base HP per level above Level 1.
+* Stomach Capacity Scaling (per Level): Stomach(L) = BaseBodyStomach + 4 x (L - 1) (e.g., a Level 1 Wyvern starts at 8 weight capacity, while a Level 10 North Linnorm reaches 56+ to swallow Elder Intact Remains and Gold Ingots whole).
+* Return Flight Sortie Range Scaling (per Level): Range(L) = BaseBodyRange + floor((L - 1) / 2) hexes (directly unlocking overseas crossings to the 4 Cardinal Noble Realms as mounts level up).
+* XP Threshold Curve (Level 1 to Max): XP_next(L) = 50 x (L^2) — 50 XP for Lv 1->2 (two Sheep), 200 XP for Lv 2->3, scaling steeply up to 4,050 XP for Lv 9->10 so early levels flow smoothly from Sheep raids while Elder tiers reward combat kills and eating Royalty.
+1.3 Flight, Stomach-Cargo & Collision Formulas
+* Common Flap-Flight Physics Formula: Discrete upward impulse (vy = vy - FlapImpulse) against downward gravity (g), horizontal acceleration with air drag, and a dive-stoop velocity multiplier that scales weapon impact on downward strikes.
+* Noble Loop-Flight Physics Formula (Controls & Turning Arc): Continuous forward thrust along serpentine heading angle theta; holding LEFT or RIGHT pitches theta continuously at the dragon's TurnRate to carve tight loops over and under platforms with minimal stall gravity.
+* Impact / Collision Formula: ClashScore = (25 x HeightAdvantage) + (ClosingSpeed x MassFactor) + WeaponReachMod + HeadImpactBonus. The higher ClashScore wins the exchange, dealing HP and Poise damage and knocking the loser back (narrow margins produce a spark-clash rebound).
+* Poise Break, Stagger & Crown Drop Rule (No Separate Two-Stage Dismount): Dropping a Rider to 0 Poise triggers a 0.6s stagger and knocks any equipped Castle Crown, Noble Crown, or Planar Artifact Crown loose onto the arena floor (floating safely above hazards). The Rider remains in the saddle until the mount reaches 0 HP.
+* Parry / Left-Hand Shield Rule: Activating a Left-Hand Shield within its 0.5s parry window overrides enemy height, mass, and stoop advantage, absorbs incoming strikes or breath, and triggers the Shield's Magic Gem elemental counter-effect.
+* Crouch-to-Eat Action & Vulnerability Window Rule: Landing near a pickup and holding DOWN / EAT starts a 0.8s crouch-gulp (reduced to 0.5s with Heavy Maw head or Flight Harness). Moving cancels the gulp; taking a hit while crouched deals 1.5x Poise damage and interrupts eating.
+* Stomach Capacity & Cargo Weight Penalty Formula: LoadRatio = (RiderGearWeight + StomachCargoWeight) / StomachCapacity. Reduces flap lift and loop speed by up to 30% at full load and trims live Return Hex Range by floor(2 x LoadRatio) hexes (0 weight penalty for Star Void dragons).
+* Mid-Air Cargo Jettison / Spit-Up Rule: Pressing Jettison spits out the heaviest swallowed item onto the arena floor (or overboard on the world map) to immediately recover flight agility or safe return hex range.
+* Focus (FO) Gauge Generation Rule: +4/s passive in flight, +12 on close grazes, +20 on weapon clashes (amplified by Visored Hood, Runic Mantle, Frilled Head, and West Noble curving).
+1.4 Mortality, True Permadeath, Arena Crown Drops & Recovery Rules
+* Living Dragon Defeat Rule (Permadeath & Intact Dragon Bone Drop): Permadeath at 0 HP; spills all swallowed cargo and drops genetic Intact Remains (Weight = 4 + 2 x Level) onto the arena floor / target map hex.
+* Skeleton / Angel / Demon Dragon Defeat Rule (True Permadeath — Leaves No Bones): True permadeath at 0 HP; shatters or dissolves permanently with zero bones dropped (spills swallowed cargo only).
+* Arena Crown Drop Rule (Knocked Loose & Wild Dragon Theft Recovery): Knocked loose onto the arena floor on Poise-break (0 Poise stagger) or dragon defeat; floats safely above lethal floor hazards until claimed. If combat ends with a Crown still unclaimed, the nearest Wild Dragon POI on that plane steals it and flags globally as a Crown-Recovery Sortie.
+* Player & NPC Dragon Knight Defeat Rule (Bailout & Return): When their mount falls at 0 HP, the Knight bails out alive and returns to their nearest owned Lair or Castle.
+* Knight Wounded Duration Formula: Wounded for 1-3 Turns (1 Turn for narrow knockout, 2 Turns for standard defeat, 3 Turns for rival Dragon Knight duel knockout).
+* Restrictions While Knight Is Wounded: Cannot launch manual sorties or ride out in Wave 4 Lair defense while wounded (rested bonded Dynasty Riders may still execute parallel auto-battle sorties and mounted wave defenses).
+* Dynasty Rider Defeat Rule (Wounded Return vs. Rival Capture): Limps home wounded (1-3 Turns) if defeated by wild guardians, or is captured as a Hostage (with equipped gear and Tiara/Crown; eligible for Recapture Reversion if force-wed) if defeated by an NPC Dragon Knight or Castle.
+* Bond Severance Rule: If a bonded dragon suffers permadeath, the 1:1 bond severs permanently; the Dynasty Rider must perform a new Magic Gem Dragon-Bonding Ritual to bond another mount.
+* Arena Retreat / Abort Mission Rule: Fly off the top arena boundary mid-wave (or choose Break Off between Lair gauntlet waves) to escape alive with current stomach cargo and any claimed Crowns.
+2. Dragon Matrix (4-Axis Modular Genetics, Dormant Genes & Planar Overrides) [LOCKED]
+Active Expression: Body (8 slots) x Color/Material (12 mortal + 2 planar afterlife states) x Head (4 slots) x Active Propulsion (8 mortal slots: 4 Wing + 4 Aura Trail, plus 2 Planar Overrides).
+Dormant / Recessive Gene Slots: Every living dragon carries 1 dormant Propulsion slot (allowing wingless Noble dragons to carry dormant Wing genes and vice versa) and 1 dormant Color slot.
+Noble Afterlife Rule: Wingless Noble dragons consecrated into Angels or desecrated into Demons remain wingless, transforming their Aura Trail instead of growing wings.
+2.1 Axis X — Body Chassis (8 Types)
+2.1A Common Winged Bodies (4 Slots — Default Flap Physics)
+
+
+
+
+Slot ID
+	Name / Label
+	Mass / Base Stomach Capacity
+	Base HP / Defense
+	Base Sortie Range
+	Flight / Movement Trait
+	Sprite Anchor Notes (Neck / Wing / Saddle)
+	X-C01
+	Drake
+	Heavy / Large
+	High
+	Short
+	Slow takeoff, high knockback resist; heavy dive can smash cracked ledges.
+	Low heavy torso, broad shoulder wing joint.
+	X-C02
+	Dragon
+	Medium / Medium
+	Medium-High
+	Medium
+	Balanced all-rounder; clean climb-to-dive recovery.
+	Classic quadruped chassis, centered saddle.
+	X-C03
+	Wyvern
+	Light / Small
+	Low
+	Long
+	Fastest horizontal reversal and highest dive-stoop speed multiplier.
+	Compact bipedal torso, forward wing-arm joint.
+	X-C04
+	Rampant
+	Medium-High / Medium
+	High
+	Medium
+	Upright heraldic posture; strong upward flap burst and tall frontal clash hitbox.
+	Upright chest, elevated neck & high saddle.
+	2.1B Noble Wingless Bodies (4 Slots — Default Loop Physics, Dormant Wing Gene Capable)
+
+
+Slot ID
+	Name / Label
+	Mass / Base Stomach Capacity
+	Base HP / Defense
+	Base Sortie Range
+	Loop / Serpentine Trait
+	Sprite Anchor Notes (Neck / Aura Emitter / Saddle)
+	X-N01
+	East (Asian Lung)
+	Medium / Medium
+	Medium
+	Very Long
+	Tightest loop turning radius; weaves cleanly between narrow cavern ledges.
+	Long undulating S-body, mane aura emitter.
+	X-N02
+	South (Sea Dragon)
+	Medium / Large
+	Medium-High
+	Long
+	Low dive drag; glides smoothly across liquid hazards and gulps cargo quickly.
+	Finned serpentine body, hydro-wake emitter.
+	X-N03
+	West (Feathered Serpent)
+	Light / Small
+	Low-Medium
+	Very Long
+	Highest loop top speed; builds Ability Focus faster while curving.
+	Slender sinuous coil, plumed tail emitter.
+	X-N04
+	North (Thick Linnorm)
+	Very Heavy / Huge
+	Very High
+	Medium
+	Wide turning arc, massive collision momentum; heavy hauler of the Noble tier.
+	Thick armored serpentine body, dorsal ridge emitter.
+	2.2 Axis Y — Color, Material & Afterlife Matrix (Determines Element & Biology)
+2.2A Common Elemental Colors (4 Slots)
+
+
+
+
+Slot ID
+	Name / Label
+	Color Ramp (Outline / Primary / Highlight / Accent)
+	Element / Affinity
+	Breath / Status Effect
+	Environmental Synergy / Resistance
+	Y-C01
+	Crimson
+	Dark Maroon / Crimson / Ember Orange / Gold
+	Fire
+	Burn DoT; melts ice hazards.
+	Volcanic / Lava resistance & synergy.
+	Y-C02
+	Cobalt
+	Deep Navy / Cobalt / Ice Cyan / White
+	Frost
+	Chills wings (cuts enemy flap/loop lift).
+	Alpine / Ice resistance & synergy.
+	Y-C03
+	Gold
+	Dark Bronze / Gold / Bright Yellow / Electric White
+	Lightning
+	Fast stun arc; bonus vs. Metal armour.
+	Storm / Sky resistance & synergy.
+	Y-C04
+	Emerald
+	Deep Forest / Emerald / Acid Lime / Pale Yellow
+	Venom
+	Corrodes Poise & armour mitigation.
+	Acid Marsh / Canopy resistance & synergy.
+	2.2B Rare Types (4 Slots)
+
+
+Slot ID
+	Name / Label
+	Color Ramp / Visual Effect
+	Special Combat / World Rule
+	Catalyst / Unlock Condition
+	Faction / Hostage Interaction
+	Y-R01
+	Holy
+	Warm Gold / Ivory White / Radiant Gold / Pulsing Halo Accent
+	Bonus damage vs. Dark, Ghost, Skeleton & Demon.
+	Holy Gem catalyst.
+	Boosts Castle diplomacy & lowers Crusade threat.
+	Y-R02
+	Dark
+	Pitch Black / Obsidian Violet / Shadow Plum / Glowing Eye Accent
+	Bonus vs. Holy & Angel; drains enemy Focus; thrives in low-light arenas.
+	Darkness Gem catalyst.
+	Bonus XP when digesting Royalty; raises Infamy.
+	Y-R03
+	Arcane
+	Deep Indigo / Amethyst / Astral Cyan / Pulsing Rune Accent
+	Amplifies Rider SPELL / SKILL output; accepts any Magic Gem as fuel.
+	Arcane Gem catalyst.
+	High value to mystical/arcane factions.
+	Y-R04
+	Ghost
+	Spectral Teal / Translucent Pale / Alpha-Dithered Flicker
+	Reduced physical mass; brief phase-through on thin ledges; immune to poison/bleed.
+	Spirit / Ghost catalyst or Graveyard wild capture.
+	Eerie reputation; ignores physical terrain slows.
+	2.2C Mythic Types (4 Slots — Biology-Breakers & Dual-Color Hybrid)
+
+
+Slot ID
+	Name / Label
+	Visual Shader / Mask Rule
+	Special Biology / Stomach / Weight Rule
+	Breeding / Creation Rule (Sterility / Co-Dominance)
+	Special Upkeep / Healing Fuel
+	Y-M01
+	Skeleton
+	Ivory bone ramp + dark rib-gap mask.
+	Immune to poison/lava; carries solid loot in ribcage; true permadeath (drops no bones).
+	Sterile (cannot breed). Created via Necromancy on Intact Remains or Bulk Bone assembly.
+	Heals & levels via Bulk Dragon Bone (no Sheep needed).
+	Y-M02
+	Star Void
+	Animated parallax starfield clipped to dragon silhouette.
+	Pocket-dimension stomach: zero cargo weight penalty on flight speed or sortie range.
+	Cross-breed two Rare types in high-altitude/twilight Lair.
+	Standard upkeep + Arcane/Dark gems.
+	Y-M03
+	Metal
+	Shimmering specular sweep across scales (Bronze/Silver/Gold tint).
+	Highest natural armour & collision mass; very heavy flight feel.
+	Ingot-fed breeding or Forge Lair catalyst.
+	Eats Bronze, Silver, or Gold ingots directly to heal or gain XP.
+	Y-M04
+	Tiger Stripe
+	1-bit diagonal stripe mask sampling two color ramps (Color A + Color B).
+	Dual-color hybrid: combines both colors' elemental resistances and blends both status effects onto breath.
+	Co-dominant mutation roll on mixed-color breeding.
+	Standard upkeep (inherits special fuel if paired with Metal/etc.).
+	2.2D Planar Afterlife States (2 Slots — Created via Consecration / Desecration of Bones; No Bones Dropped on Death)
+Slot ID
+	Name / Label
+	Visual Override / Palette
+	Combat / Breath / Aura Transformation
+	Breeding / Sterility Rule
+	Title & Castle Scaling Rule
+	Y-P01
+	Angel
+	Radiant ivory/gold palette + halo accent + Angelic propulsion override.
+	Holy-empowered breath & radiant clash aura; bonus vs. Demons/Undead.
+	Sterile; true permadeath (leaves no bones).
+	Populates Kingdom of Heaven (Top 4 consecrated); #1 strongest gains title Dragon God.
+	Y-P02
+	Demon
+	Charred obsidian/brimstone palette + ember glow + Demonic propulsion override.
+	Hellfire-empowered breath & scorching clash aura; bonus vs. Angels/Holy.
+	Sterile; true permadeath (leaves no bones).
+	Populates Kingdom of Hell (Top 4 desecrated); #1 strongest gains title Draco Diablo.
+	2.3 Axis Z — Head Module (4 Slots — Determines Breath Shape + Secondary Stats)
+
+
+Slot ID
+	Name / Label
+	Combat / Utility Secondary Bonus
+	Breath Shape & Arena Geometry
+	Visual Silhouette Notes
+	Z-01
+	Horned
+	+Frontal Impact Force on head-on joust collisions.
+	Cone — expanding mid-range fan; forgiving hitbox for brawling and sweeping ledges.
+	Classic wide jaw, swept-back horns.
+	Z-02
+	Frilled
+	+Focus generation rate & tighter Precision (wider weapon sweet-spot).
+	Beam — long, narrow piercing line across the screen (wraps across arena edges).
+	Sleek narrow snout, flared sensory crest/whiskers.
+	Z-03
+	Heavy Maw
+	+Stomach Capacity & faster Crouch-to-Eat gulp window.
+	Mortar Orb — arcing gravity-affected projectile that drops onto ledges and bursts on impact.
+	Bulged gullet, deep heavy lower jaw.
+	Z-04
+	Armored Crest
+	+Rider Poise shielding & resistance to frontal clash stun.
+	Lingering Cloud — releases a drifting elemental hazard bank that hangs in flight lanes or over pickups, ticking damage/status.
+	Plated brow, vented cheek plates.
+	2.4 Axis W — Active, Dormant & Planar Propulsion
+2.4A Mortal Wing Modules (4 Slots — Flap-Flight Mode)
+
+
+Slot ID
+	Name / Label
+	Flap Impulse / Lift
+	Glide / Gravity Modifier
+	Turn / Dive Behavior
+	Special Wing Action / Hitbox
+	W-W01
+	Bat
+	Strongest upward burst per flap.
+	Standard gravity; snappy stall-and-drop control.
+	Fast acceleration from standstill or crouch.
+	Rapid recovery launch after eating/landing.
+	W-W02
+	Feather
+	Moderate smooth lift per flap.
+	Low-gravity extended glide; minimal drop between flaps.
+	Smooth sweeping arcs.
+	+Return Flight Sortie Range on world map.
+	W-W03
+	Spiked
+	Medium-heavy lift per flap.
+	High stability against crosswinds and knockback.
+	Steady controlled turns.
+	Each wing flap deals close-range Poise chip damage to nearby foes.
+	W-W04
+	Blade
+	Sharp crisp flap impulse.
+	Faster downward fall rate.
+	Steepest dive acceleration & highest Stoop speed scaling.
+	Adds a sharp lateral slash hitbox while diving downward.
+	2.4B Noble Aura Trail Modules (4 Slots — Wingless Loop-Flight Mode)
+
+
+Slot ID
+	Name / Label
+	Loop Speed / Pitch Turn Rate
+	Trail Visual & Particle Effect
+	Trail Combat / Hazard Effect
+	Environmental Synergy
+	W-A01
+	Cloud Mist (East)
+	Tightest loop turning radius.
+	Billowing pale pixel cloud puffs trailing behind body.
+	Obscuring mist breaks enemy lock-on & softens hits.
+	High-altitude / Sky synergy.
+	W-A02
+	Sea Water (South)
+	High-momentum fluid glide.
+	Churning blue/white pixel water ribbon & droplets.
+	Wet wake extinguishes fire hazards & nudges light foes.
+	Coastal / Marsh / Volcanic quench synergy.
+	W-A03
+	Wind Plume (West)
+	Fastest loop top speed.
+	Streaming feather & wind-ribbon slipstream.
+	Slipstream deflects light projectiles & extends sortie range.
+	Crosswind / Alpine synergy.
+	W-A04
+	Rime / Ash (North)
+	Heavy wide-arc momentum loop.
+	Drifting frost crystals & cinder sparks.
+	Lingering wake chills or scorches tail-chasers.
+	Alpine / Volcanic synergy.
+	2.4C Planar Propulsion Overrides (2 Slots — Angel & Demon)
+Slot ID
+	Name / Label
+	Winged vs. Wingless Noble Rule
+	Flight Modifier
+	Special Wing / Trail Action & Visual Effect
+	W-P01
+	Angelic Override
+	Winged dragons gain Feathered Angel Wings; Wingless Noble dragons stay wingless with a Celestial Feather-Light Aura Trail.
+	High lift + brief radiant hover (Winged) / tight radiant loop control (Noble).
+	Downstrokes shed damaging holy feathers; Noble wake leaves purifying celestial light.
+	W-P02
+	Demonic Override
+	Winged dragons gain Jagged Demon Wings; Wingless Noble dragons stay wingless with a Hellfire Chain / Brimstone Aura Trail.
+	Violent dive acceleration (Winged) / high-speed aggressive loops (Noble).
+	Flaps blast fiery backdraft; Noble wake leaves scorching brimstone hazard trail.
+	2.5 Monster Matrix (3-Axis Captureable Defenders & 8 Biome Bosses)
+Matrix Dimensions: Monster Type (8 Standard + 8 Biome Bosses) x Primary Color (reuses Dragon Axis Y Color/Material/Shader pipeline) x Secondary Color (Faction Banner — slate grey when wild; flips to owner's banner color upon regurgitation in an owned Lair or Castle).
+Capture & Poaching Rule: Knocking a Monster to 0 HP drops it stunned onto a ledge (classic Joust egg-catch window). Riders land and Crouch-to-Eat to swallow it into their stomach before it recovers or despawns. During Lair/Castle sieges, attackers can swallow defeated defending Monsters mid-wave to poach them.
+2.5A Standard Aerial Monsters (8 Slots)
+Slot ID
+	Monster Type
+	Flight AI / Classic Joust Behavior
+	Combat / Arena Threat
+	Stomach Weight
+	M-T01
+	Pterodactyl
+	High-speed horizontal swoop across the screen; punishes hovering or slow climbs.
+	Vulnerable only on a clean frontal beak-hit (classic Joust skill check); high knockback.
+	4
+	M-T02
+	Knight (Buzzard / Gryphon Rider)
+	Classic Joust flap-brawler; patrols ledges and jousts for height advantage.
+	Carries a lance; forces real altitude duels and drops stunned on hit.
+	4
+	M-T03
+	Giant Eagle
+	High-altitude glider that stoops steeply from the top of the screen.
+	Fast dive-snatch; attempts to grab loose pickups, Sheep, or floating Crowns mid-fight.
+	4
+	M-T04
+	Angel (Seraph / Winged Warrior)
+	Smooth hovering flight with periodic ranged elemental casts matching Primary Color.
+	Fires elemental bolts/wards matching Axis Y color (e.g., Holy Angel = radiant beams; Venom Angel = acid globes).
+	4
+	M-T05
+	Gargoyle
+	Perches on ledges in stone-form, then lunges when a dragon flies past.
+	High Poise/mass ambusher; guards platforms and punishes Crouch-to-Eat attempts.
+	5
+	M-T06
+	Imp / Gremlin
+	Erratic darting micro-flier (fast, low HP, tiny hitbox).
+	Harasses in pairs; drains small amounts of Focus (FO) or pesters heavy mounts.
+	2
+	M-T07
+	Gryphon / Manticore
+	Heavy mid-air bruiser with aggressive pursuit loops.
+	High HP bodyguard; bullies lighter Wyverns and West Serpents out of center air.
+	5
+	M-T08
+	Wraith / Banshee
+	Drifts slowly through solid ledges, ignoring platform collisions.
+	Passes through cover to flush out perched dragons; ignores standard terrain blocks.
+	3
+	2.5B Biome Boss Monsters (8 Slots — 1 Apex Monster per Mortal & Planar Biome)
+Boss ID
+	Biome (Env ID)
+	Boss Monster
+	Flight AI & Signature Joust Threat
+	Default Primary Color
+	Stomach Weight
+	M-B01
+	Volcanic Caldera (ENV-01)
+	Magma Phoenix
+	Leaves burning dive trails; if not swallowed quickly after defeat, rebirths once from a glowing ash-egg.
+	Crimson
+	8
+	M-B02
+	Alpine Glacier (ENV-02)
+	Frost Roc
+	Colossal winged titan; heavy downstrokes create chilling downdrafts shoving rivals toward the abyss.
+	Cobalt
+	10
+	M-B03
+	Storm Peaks (ENV-03)
+	Thunderbird
+	Rides crosswinds at high speed and calls down vertical lightning arcs across flight lanes.
+	Gold
+	9
+	M-B04
+	Acid Canopy & Marsh (ENV-04)
+	Mire Chimera
+	Heavy winged predator; spits lingering acid pools onto ledges and shrugs off light Poise hits.
+	Emerald
+	9
+	M-B05
+	Pastoral Heartland (ENV-05)
+	Royal Pegasus
+	High-Poise radiant charger; executes crisp aerial jousts and guards villages/Castles from raiders.
+	Holy
+	8
+	M-B06
+	Dragon Graveyard (ENV-06)
+	Dread Bat-Lord
+	Giant vampiric flyer; thrives in low-light gloom and drains enemy Focus (FO) on close passes.
+	Dark
+	8
+	M-B07
+	Celestial Spire (ENV-P01)
+	Ophanim (Wheel Seraph)
+	Spinning rings of radiant wings; orbits center air firing Holy beams and shielding allied wave defenders.
+	Holy
+	12
+	M-B08
+	Brimstone Abyss (ENV-P02)
+	Pit Fiend
+	Heavy-winged demon lord wielding a flaming whip tether that yanks flyers downward toward the magma pit.
+	Dark / Fire
+	12
+	3. Rider Matrix, Regalia, Left-Hand Relics & Gear Crafting [LOCKED]
+Matrix Dimensions: Helmet / Regalia (4 base + 3 Royal Regalia) x Armour (4 slots) x Right-Hand Weapon (4 slots) x Left-Hand Elemental Relic (4 forms x 8 Magic Gem elements) x Crafting Material Tier (4 materials).
+Who Can Equip Gear: Player Knight, NPC Dragon Knights, and Bonded Dynasty Royalty.
+Autonomous Breath vs. Left-Hand Control: Dragon breath attacks (Head Shape x Color Element) fire autonomously on mount instinct/cooldown with a brief jaw-glow telegraph. The Rider's single Ability button triggers their equipped Left-Hand Elemental Relic as an on-call trump card fueled by Focus.
+Acquisition Rules: Forged at Lair/Castle Forges (using Metals, Bulk Dragon Bone, Magic Gems, and secondary crafting ingredients), looted from defeated rival Knights, stripped from captured Royalty, or dropped as Planar Boss Artifacts.
+3.1 Axis H — Helmet & Royal Regalia
+
+
+Slot ID
+	Name / Label
+	Base Weight
+	Combat / Defense Bonus
+	Utility / Royal Status / Overworld Bonus
+	Arena Drop / Transfer Rule
+	H-01
+	Greathelm
+	Heavy
+	High Poise; immune to stun on neutral clashes.
+	Standard knightly combat helm.
+	Stays on rider.
+	H-02
+	Plumed Sallet
+	Medium
+	Widens weapon sweet-spot (higher crit dismount chance).
+	Slight dive-stoop control bonus.
+	Stays on rider.
+	H-03
+	Visored Hood
+	Light
+	Faster Focus generation.
+	Reveals enemy ability readiness & boosts world-map scouting vision.
+	Stays on rider.
+	H-04
+	War-Crest Helm
+	Medium-High
+	+Frontal Impact Force & minor elemental breath mitigation.
+	Intimidation bonus in Lair raids & sieges.
+	Stays on rider.
+	H-REG-01
+	Tiara
+	Ultra-Light
+	Minimal Poise.
+	Marks Prince/Princess status, marriageability & higher ransom/trade margins.
+	Can be stripped if captured.
+	H-REG-02
+	Castle Crown
+	Light-Medium
+	Modest Poise; buffs bonded defenders inside its linked Castle.
+	Grants Royal Status, linked Castle command & weekly tax income.
+	Falls to arena floor on dismount/defeat.
+	H-REG-03
+	Planar Artifact Crown (Heaven / Hell)
+	Medium
+	High Poise; empowers Holy or Hellfire Rider abilities.
+	Commands Kingdom of Heaven or Kingdom of Hell Lair; extends planar sortie range; grants Royal Status.
+	Falls to arena floor on dismount/defeat.
+	3.2 Axis A — Armour
+
+
+Slot ID
+	Name / Label
+	Base Weight
+	Poise / HP / Mitigation
+	Mobility / Carry Impact
+	Passive Trait
+	A-01
+	Full Plate
+	Very Heavy
+	Highest Poise & physical damage reduction.
+	Heavy penalty to sortie range & stomach cargo lift.
+	Reduces knockback distance on clash.
+	A-02
+	Scale Mail
+	Medium
+	Balanced Poise & HP mitigation.
+	Moderate weight.
+	High resistance to elemental breath & biome hazards (lava/frost/acid).
+	A-03
+	Flight Harness
+	Ultra-Light
+	Low Poise.
+	Near-zero weight penalty; maximizes cargo haul & flight agility.
+	Faster Crouch-to-Eat recovery & tighter turn/loop speed.
+	A-04
+	Runic Mantle
+	Light
+	Low physical Poise; high arcane defense.
+	Minimal weight penalty.
+	Converts a portion of elemental/breath hits into Focus.
+	3.3 Axis WP — Right-Hand Weapon
+
+
+Slot ID
+	Name / Label
+	Base Weight
+	Hitbox Shape / Reach
+	Speed / Dive Scaling
+	Special Hit Effect
+	WP-01
+	Sky-Lance
+	Medium
+	Long frontal point; narrow tip sweet-spot.
+	Massive scaling with closing speed & dive stoop; weak from standstill.
+	High knockback & clean dismount bonus on tip-hits.
+	WP-02
+	Chain-Harpoon
+	Medium-Heavy
+	Mid-range forward tether line.
+	Moderate speed scaling.
+	Links both dragons for 2s on hit — lets heavier/faster mounts yank rivals into ledges, hazards, or off pickups.
+	WP-03
+	Warhammer / Flail
+	Heavy
+	Short reach, wide overhead & underside arc.
+	Low speed scaling (hits hard even at low speed).
+	Ignores partial parry/guard & shatters heavy Plate Poise up close.
+	WP-04
+	Sword
+	Light-Medium
+	Fast wide-arc slash covering above, ahead, and below the saddle.
+	Balanced speed scaling; reliable at both low and high velocity.
+	Clean parry clash timing & agile close-quarters dogfighting (ideal for Noble loop-flight).
+	3.4 Axis LH — Left-Hand Elemental Relics (On-Call Ability Button)
+3.4A Left-Hand Relic Forms (4 Slots)
+
+
+Slot ID
+	Name / Label
+	Base Weight
+	Geometry & Trigger
+	Focus Cost / Cooldown
+	Tactical Role
+	LH-01
+	Shield
+	Medium (scales with Frame)
+	Point-blank elemental barrier (0.5s parry / 2s ward).
+	Low-Med Focus / Medium CD
+	Blocks incoming strikes/breath, overrides enemy height/stoop advantage on clash, and triggers an elemental counter-effect on contact.
+	LH-02
+	Orb
+	Ultra-Light
+	Summons 3 orbiting elemental satellites around the mount.
+	Medium Focus / Medium CD
+	Persistent bodyguard; intercepts stray projectiles, chips close-range brawlers, and protects you while crouching to eat or grabbing a dropped Crown.
+	LH-03
+	Staff
+	Light-Medium
+	Calls a vertical elemental column (rises from floor or drops from sky).
+	Medium-High Focus / Medium-Long CD
+	Cuts across vertical flight lanes; punishes perched dragons, flushes out high-altitude flyers, or seals off a ledge/pickup.
+	LH-04
+	Javelin
+	Light
+	Fires a fast horizontal elemental bolt along facing (wraps screen edges).
+	Low-Med Focus / Short-Med CD
+	Long-range altitude sniping; interrupts breath telegraphs and knocks Crowns loose from afar.
+	3.4B Magic Gem Element x Left-Hand Relic Matrix
+Gem Element
+	Shield (Elemental Barrier)
+	Orb (Orbiting Satellites)
+	Staff (Vertical Column)
+	Javelin (Horizontal Bolt)
+	Fire
+	Scorches clashing foes; melts Frost.
+	Spinning embers that ignite on touch.
+	Lava Geyser erupting upward from floor.
+	Explosive blazing spear.
+	Frost
+	Chills attacker's wings on block.
+	Freezing shards that slow chasers.
+	Icicle Spire crashing down from above.
+	Piercing frost-lance that slows lift.
+	Lightning
+	Brief shock-stun on melee clash.
+	Fast crackling sparks; shreds Metal armour.
+	Thunderbolt instant sky-to-floor strike.
+	Near-instant rail-bolt across screen.
+	Venom
+	Corrodes attacker's Poise on block.
+	Acid droplets that melt Armour.
+	Acid Plume rising from floor.
+	Dripping venom dart leaving brief hazard drops.
+	Holy
+	Purifying ward; reflects Dark/Demon hits.
+	Radiant halos; bonus vs. Undead/Demons.
+	Sky Light Beam descending from above.
+	Piercing radiant spear; crushes Skeletons/Demons.
+	Dark
+	Absorbs hit into stolen Focus.
+	Shadow wisps that drain enemy Focus.
+	Abyssal Rift tearing up from below.
+	Heavy shadow spear that dims/blinds target.
+	Arcane
+	Reflects enemy breath projectiles back.
+	Homing rune-motes that fire at close range.
+	Gravity Well pillar pulling foes vertically.
+	Phase-bolt that passes through solid ledges.
+	Ghost
+	Brief intangible phase-through guard.
+	Spectral skulls passing through shields.
+	Wailing Column passing through all ledges.
+	Ethereal spear ignoring Armour mitigation.
+	3.5 Gear Crafting Materials (Metals & Dragon Bone)
+
+
+Material ID
+	Material Name
+	Resource Input Cost
+	Weight Multiplier
+	Stat / Combat Modifier
+	Special Matchup or Faction Reaction
+	MAT-01
+	Bronze
+	Bronze Ingots
+	1.15x (Heavy)
+	Baseline stats (1.0x); cheap starter tier for outfitting new Dynasty Riders.
+	Neutral across all factions.
+	MAT-02
+	Silver
+	Silver Ingots
+	1.00x (Medium)
+	Balanced mid-tier (1.15x); crisp balance of weight and power.
+	Bonus damage/mitigation vs. Dark, Ghost, Skeleton & Demon dragons.
+	MAT-03
+	Gold
+	Gold Ingots
+	1.40x (Very Heavy)
+	High Poise & Relic potency (1.30x); heavy flight/range tax; boosts Hoard/prestige.
+	Prized by Castles; weak vs. Lightning breath.
+	MAT-04
+	Dragon Bone
+	Bulk Dragon Bone
+	0.60x (Ultra-Light)
+	Top-tier Poise, Impact & speed (1.35x) at minimal weight; maximizes sortie range & cargo.
+	Taboo with Holy/traditionalist factions; admired by Dark/raider factions.
+	3.6 Multi-Ingredient Left-Hand Relic Crafting Blueprints
+Left-Hand Relics combine a Magic Gem (sets Element) with a Frame Material (Bronze, Silver, Gold, or Dragon Bone — sets Weight, Durability & Power Multiplier) plus a low-tier Secondary Crafting Ingredient (Section 4.4).
+
+
+Relic Form
+	Primary Core
+	Structural Frame
+	Secondary Ingredient (Low-Tier)
+	Shield (LH-01)
+	1-2 Matching Magic Gems
+	Metal Ingots or Bulk Dragon Bone
+	Dragon Scale (ING-02)
+	Orb (LH-02)
+	1-2 Matching Magic Gems
+	Metal Filigree or Carved Bone
+	Quicksilver (ING-03)
+	Staff (LH-03)
+	1-2 Matching Magic Gems
+	Metal Shaft or Elder Bone
+	Heartwood (ING-01)
+	Javelin (LH-04)
+	1-2 Matching Magic Gems
+	Metal Tip/Shaft or Hollow Bone
+	Heartwood (ING-01) + Wool / Hide (ING-04)
+	4. Resource Ecosystem (Metals, Livestock, Royalty, Gems, Ingredients & Dual-State Bone) [LOCKED]
+4.1 Currency & Precious Metals (Coins vs. Ingots)
+
+
+
+
+
+
+Res ID
+	Resource Name
+	Form (Coin / Ingot)
+	Stomach Weight per Unit
+	Base Value
+	Crafting / Mythic Feed Role
+	Threat / Hoard Weight
+	MET-01
+	Bronze Coins
+	Coin (stack of 10)
+	1
+	10
+	Starter liquid currency; Town trade & upkeep.
+	Low (1)
+	MET-02
+	Silver Coins
+	Coin (stack of 10)
+	1
+	50
+	Mid-tier currency; breeding fees & ransoms.
+	Medium (3)
+	MET-03
+	Gold Coins
+	Coin (stack of 10)
+	1
+	200
+	Sovereign currency; royal treaties & Castle upgrades.
+	High (8)
+	MET-04
+	Bronze Ingot
+	Ingot
+	4
+	40
+	Forges Bronze gear/frames; low-tier Metal dragon food.
+	Low (2)
+	MET-05
+	Silver Ingot
+	Ingot
+	5
+	180
+	Forges Silver gear/frames; mid-tier Metal dragon food.
+	Medium (6)
+	MET-06
+	Gold Ingot
+	Ingot
+	7
+	600
+	Forges Gold gear/frames; top Metal dragon food & Hoard anchor.
+	Very High (18)
+	4.2 Biological & Royalty Resources (Eat vs. Hostage vs. Dynasty)
+
+
+Res ID
+	Resource Name / Rank
+	Default Regalia Worn
+	Stomach Weight
+	Digest Effect (XP / Heal / Infamy)
+	Hostage Effect (Ransom / Threat / Strip Regalia)
+	Dynasty Role (Work / Wed / Breed / Ride)
+	BIO-01
+	Sheep
+	None
+	3
+	Flat XP (+25) + heals 25% HP.
+	Breeds weekly in Lair pens; shears Wool / Hide (ING-04) for crafting.
+	Self-replenishing food reserve & crafting reagent farm.
+	BIO-02
+	Royal Child
+	Tiara
+	3
+	High XP (+150); severe Infamy.
+	High ransom; triggers rapid Kingdom rescue raids.
+	Matures in 14 Days (2 Weeks) into adult Prince or Princess.
+	BIO-03
+	Prince / Princess
+	Tiara
+	4
+	Huge XP (+300); heavy Infamy.
+	Weekly Silver tribute; Tiara can be stripped.
+	Governs Lairs, weds into King/Queen, bonds dragons & runs auto-sorties.
+	BIO-04
+	King / Queen
+	Castle Crown (if sovereign)
+	5
+	Massive XP (+500); Crusade-level Infamy.
+	Huge Gold ransom; strip Crown to usurp Castle or ransom intact.
+	Rules linked Castle; wedded pair births Royal Children; elite bonded rider.
+	BIO-05
+	Captured Dynasty Rider
+	Equipped Gear + Regalia
+	5
+	Massive XP (+400); triggers rival blood-feud.
+	Strip forged gear/Crown; ransom back to rival NPC Dragon Knight.
+	Can defect or be wedded into your court at high cost/standing.
+	
+
+BIO-06
+	Captured Monster (Standard / Biome Boss)
+	Faction Banner (Secondary Color)
+	2-5 (Standard) / 8-12 (Biome Boss)
+	XP + HP heal (scales by tier/color).
+	Stored in Lair/Castle Monster slots; flips banner color to owner; can be traded or poached mid-siege.
+	Assigned to Garrison Slots 1-4 to fly as classic Joust wave wingmen alongside defending dragons.
+	4.3 Magic Gems (Elemental & Planar Ritual Resources)
+All Magic Gems carry Stomach Weight 2 and fuel Left-Hand Relics, Breeding catalysts (digested pre-breeding), Dragon-Bonding rituals, Necromancy, and Planar Gates.
+
+
+Gem ID
+	Gem Name
+	Element / Color Link
+	Stomach Weight
+	Digest / Breeding Catalyst Effect
+	Crafting / Bonding / Necromancy Use
+	Planar Gate / Afterlife Reward Link
+	Primary Source / Biome
+	GEM-01
+	Fire Gem
+	Crimson
+	2
+	Steers egg toward Crimson/Fire traits.
+	Fire Left-Hand Relics; Fire-dragon bonding.
+	Optional Hellgate secondary fuel.
+	Volcanic / Lava POIs
+	GEM-02
+	Frost Gem
+	Cobalt
+	2
+	Steers egg toward Cobalt/Frost traits.
+	Frost Left-Hand Relics; Frost-dragon bonding.
+	—
+	Alpine / Glacier POIs
+	GEM-03
+	Lightning Gem
+	Gold
+	2
+	Steers egg toward Gold/Lightning traits.
+	Lightning Left-Hand Relics; Lightning-dragon bonding.
+	—
+	Storm Peaks / Sky POIs
+	GEM-04
+	Venom Gem
+	Emerald
+	2
+	Steers egg toward Emerald/Venom traits.
+	Venom Left-Hand Relics; Venom-dragon bonding.
+	—
+	Acid Marsh / Canopy POIs
+	GEM-05
+	Holy Gem
+	Holy
+	2
+	Steers egg toward Rare Holy coat.
+	Holy Left-Hand Relics; Holy bonding.
+	Opens Heaven Gate; REWARDED FREE for consecrating Intact Remains at Holy POIs.
+	Cathedrals, Holy POIs & Heaven
+	GEM-06
+	Darkness Gem
+	Dark
+	2
+	Steers egg toward Rare Dark coat.
+	Dark Left-Hand Relics; Skeleton Necromancy (Intact & Scratch).
+	Opens Hellgate; REWARDED FREE for desecrating Intact Remains at Unholy POIs.
+	Crypts, Unholy POIs & Hell
+	GEM-07
+	Arcane Gem
+	Arcane
+	2
+	Steers egg toward Rare Arcane coat (boosts Star Void cross-breeds).
+	Arcane Left-Hand Relics; universal substitute for Dragon-Bonding.
+	Stabilizes Planar Gate rituals.
+	Ancient Ruins & Wizard Towers
+	GEM-08
+	Ghost Gem
+	Ghost
+	2
+	Steers egg toward Rare Ghost coat.
+	Ghost Left-Hand Relics; Spirit/Graveyard bonding.
+	—
+	Dragon Graveyards
+	4.4 Low-Tier Secondary Crafting Ingredients (Integrated into Towns, Castles & Lairs)
+Low-tier everyday trade and crafting materials produced by Towns, Royal Castles, POIs, and Lair husbandry. Used alongside Metals/Bone and Magic Gems to complete Left-Hand Relics and Rider Armour/Weapons.
+Ing ID
+	Ingredient Name
+	Stomach Weight
+	Base Value
+	Town / Castle / Lair Integration
+	Forging & Relic Recipes
+	ING-01
+	Heartwood
+	2
+	15
+	Sold cheaply in Woodland Towns; taxed weekly by Forest Castles; looted at Canopy POIs.
+	Staff shaft, Javelin haft, Sky-Lance shaft.
+	ING-02
+	Dragon Scale
+	2
+	25
+	Shed passively each week in occupied Lairs/Castles; traded in Frontier Towns; looted from wild roosts.
+	Shield backing, Scale Mail plates, elemental wards.
+	ING-03
+	Quicksilver
+	2
+	30
+	Sold in Mining/Alchemist Towns; mined by Mountain Castles; looted in Volcanic/Alpine POIs.
+	Orb focus catalyst, Runic Mantle ink, Planar Gate stabilizer.
+	ING-04
+	Wool / Hide
+	2
+	12
+	Produced weekly by Lair Sheep Pens (non-lethal) and Pastoral Towns/Castles; staple rural trade good.
+	Flight Harness, Sword/Warhammer grips, Javelin wraps & saddles.
+	4.5 Dual-State Dragon Bone & Four-Way Afterlife Fate System
+* Bone State
+	Source / Drop Formula
+	Weight Formula
+	Genetic Data Stored
+	Permitted Lair / POI Transformations
+	Faction Taboo / Market Value
+	Intact Remains
+	Dropped once by any slain living dragon (Skeleton/Angel/Demon leave no bones).
+	4 + (Level x 2)
+	Preserves exact Body (X), Head (Z), Active Propulsion (W) & Level/Size.
+	Break Down into Bulk Bone; Reanimate as Skeleton; Consecrate at Holy POI (free + Holy Gem reward); Desecrate at Unholy POI (free + Darkness Gem reward).
+	High contraband value; Holy factions reward consecration; Dark factions prize elder remains.
+	Bulk Dragon Bone
+	Breaking down Intact Remains (yields Level x 2) or looting Dragon Graveyard POIs.
+	2 per unit
+	None (stackable material).
+	Forge ultra-light Bone Rider gear/relic frames; repair/feed Skeleton Dragons; assemble Scratch-Built Skeletons.
+	Taboo with Holy/traditionalist factions; high value in Dark/Raider markets.
+	* Field Stripping vs. Whole-Haul Rule (Breaking Intact Remains into Bulk Bone): If a dragon lacks the stomach capacity to swallow Intact Remains whole, the rider may irreversibly Field-Strip them on-site into lighter Bulk Dragon Bone (destroying genetic history so smaller scouts can haul salvage home).
+* Path 1 — Bulk Bone Breakdown & Gear Forging Formula: Breaking down Intact Remains at a Lair Forge yields Level x 2 Bulk Dragon Bone. Used for ultra-light (0.60x weight) Rider gear/frames and Skeleton healing/XP.
+* Path 2 — Necromancy Reanimation Formula (Intact vs. Scratch-Built Skeleton): Intact Reanimation costs Intact Remains + 1 Darkness Gem to raise a sterile Skeleton keeping exact Level, Size, Body, Head, and Propulsion. Scratch-Built Skeleton assembly costs (4 x Desired Level) Bulk Dragon Bone + 1 Darkness Gem to construct a generic winged sterile Skeleton with no genetic history.
+* Path 3 — Holy POI Consecration Rule (Free + Holy Gem Reward -> Heaven Angel Dragon): Delivering Intact Remains to a Holy POI is FREE, sends the dragon to the Kingdom of Heaven roster as a sterile Angel Dragon (competing for Top 4 / Dragon God), grants Holy standing / lowers Crusade threat, and REWARDS Holy Gems scaled to dragon Level (1 Gem for Lv 1-4, 2 for Lv 5-7, 3 for Lv 8+).
+* Path 4 — Unholy POI Desecration Rule (Free + Darkness Gem Reward -> Hell Demon Dragon): Delivering Intact Remains to an Unholy POI is FREE, casts the dragon to the Kingdom of Hell roster as a sterile Demon Dragon (competing for Top 4 / Draco Diablo), grants Dark favor / raises Infamy, and REWARDS Darkness Gems scaled to dragon Level (1 Gem for Lv 1-4, 2 for Lv 5-7, 3 for Lv 8+).
+5. Environments, Cardinal Noble Realms & Planar Realms (Heaven & Hell) [LOCKED]
+5.1 Mortal & Planar Arena Biomes
+
+
+Env ID
+	Environment Name
+	Plane (Mortal / Heaven / Hell)
+	Floor / Boundary Hazard
+	Atmospheric / Physics Modifier
+	Platform / Interactive Terrain Feature
+	Wild Dragon / Gem / Resource Bias
+	Visual Palette & Lighting Notes
+	ENV-01
+	Volcanic Caldera
+	Mortal
+	Rising lava pit (burns non-Fire/Metal/Skeleton; dropped Crowns float above lava).
+	Thermal updraft columns boost upward lift.
+	Cracked basalt ledges (heavy Drakes/Linnorms can smash through).
+	Fire Gems, Quicksilver, Gold/Bronze Ingots; Crimson & Metal dragons.
+	Charcoal basalt, bright magma orange, glowing ember sparks.
+	ENV-02
+	Alpine Glacier
+	Mortal
+	Freezing abyss (chills wings on graze; dropped Crowns float above pit).
+	Thin crisp air; faster dive acceleration.
+	Slippery ice ledges (longer Crouch-to-Eat recovery) & falling icicles.
+	Frost Gems, Quicksilver, Silver Ingots; Cobalt & North/East dragons.
+	Crisp glacial cyan, deep slate shadows, stark white highlights.
+	ENV-03
+	Storm Peaks
+	Mortal
+	Bottomless storm-cloud chasm (heavy updraft rescue bounce).
+	Periodic crosswind gusts push light mounts laterally.
+	Lightning-rod spires discharging vertical shock arcs on a timer.
+	Lightning Gems, Silver/Gold Coins; Gold, Wyvern & West dragons.
+	Bruised storm-violet sky, electric gold flashes, silver stone.
+	ENV-04
+	Acid Canopy & Marsh
+	Mortal
+	Bubbling acid bog (corrodes Poise & Armour on contact).
+	Dense humid air (slightly heavier drag; tighter turns).
+	Layered timber boughs & root bridges (block vertical Staff strikes).
+	Venom Gems, Heartwood, Dragon Scales; Emerald & South dragons.
+	Deep canopy emerald, acid-lime pools, mossy brown bark.
+	ENV-05
+	Pastoral Heartland
+	Mortal
+	Solid stone battlements & meadow floor (no lethal pit).
+	Clean baseline gravity & wind.
+	Castle parapets, grazing Sheep ledges, and bell-tower perches.
+	Sheep, Royalty, Wool/Hide, Coins & Holy POIs; Dragon & Rampant mounts.
+	Warm daylight sky, stone ivory battlements, lush green turf.
+	ENV-06
+	Dragon Graveyard
+	Mortal
+	Jagged bone-chasm pit (dropped Crowns float above chasm).
+	Low-light gloom (amplifies Dark dragons; cuts scouting range).
+	Giant ribcage arches & drifting spectral fog banks.
+	Bulk Dragon Bone, Ghost & Darkness Gems, Unholy POIs; Ghost & Dark dragons.
+	Bleached bone ivory, spectral teal fog, pitch shadow outlines.
+	ENV-P01
+	Celestial Spire (Heaven)
+	Heaven
+	Bottomless radiant cloud sea (lifts falling flyers back up; damages Dark/Demon).
+	Low gravity + golden ascent shafts; fast glide recovery.
+	Shimmering cloud ledges cycling solid/translucent + light pillars.
+	Pure Gold Ingots, Holy Gems, Heavenly Relics; Angel Dragons.
+	Warm gold, alabaster white, radiant sky-blue atmosphere.
+	ENV-P02
+	Brimstone Abyss (Hell)
+	Hell
+	Erupting magma pit with periodic lava geysers (dropped Crowns float on embers).
+	Heavy crushing gravity + scorching downdrafts (tests flap power).
+	Crumbling obsidian spans & hanging iron chains.
+	Darkness & Fire Gems, Elder Bulk Bone, Quicksilver; Demon Dragons.
+	Obsidian black, crimson brimstone glow, ash-grey chains.
+	5.2 Three-Tier World Geography & The 4 Cardinal Noble Realms (Mid-Game Focus)
+* Early Game (Central Mainland): Contains all Common dragon bodies, Common elemental biomes, starter Towns, standard Mortal Castles, Holy/Unholy POIs, and rival NPC Dragon Knights contesting coastal staging Lairs.
+* Mid Game (4 Cardinal Noble Realms Across the Sea): Four outer high-tier landmasses to the North, South, East, and West separated from the Mainland by open sea channels. Each realm holds wild Noble dragons, specialized Noble Breeding Lairs, rich ingot/gem POIs, and a sovereign Noble Castle linked to a Noble Crown.
+* End Game (Heaven & Hell Planes): Ritual-gated realms opened via temporary Gem portals to challenge Dragon God and Draco Diablo for the Planar Artifact Crowns.
+* Sea Crossing & Rare Island-Hop Rule: Crossing to a Cardinal Noble Realm relies primarily on Return Flight Sortie Range (capturing Coastal Mainland Lairs, leveling dragons, using Feather wings / Wyvern range, or equipping ultra-light Dragon Bone gear & Flight Harness while managing return cargo weight). Rare mid-sea Island Roosts / POIs spawn sparsely in the ocean channels, offering scarce high-value stepping-stone hops for early raids or contested forward staging bases.
+* Realm
+	Dominant Biomes
+	Native Noble Lineage & Aura
+	Noble Breeding Lair Bonus
+	Noble Castle & Linked Crown Perk
+	East Realm (Cloud-Spire Archipelago)
+	Storm Peaks / High Sky
+	East (Asian Lung) — Cloud Mist
+	Boosts East Body, Cloud Mist aura & Arcane/Lightning odds; improves dormant gene retention.
+	Crown of the East: Boosts loop turn-rate for garrison defenders; rich Arcane/Lightning Gem income.
+	South Realm (Coral & Acid Atolls)
+	Acid Canopy & Marsh / Coastal Sea
+	South (Sea Dragon) — Sea Water
+	Boosts South Body, Sea Water aura & Venom/Quicksilver synergy; faster Hatchery incubation.
+	Crown of the South: Reduces cargo weight penalty on overseas flights; rich Sheep/Venom/Quicksilver trade.
+	West Realm (Sun-Plume Mesas)
+	Storm Peaks / Volcanic Caldera
+	West (Feathered Serpent) — Wind Plume
+	Boosts West Body, Wind Plume aura & Tiger Stripe co-dominant mutation odds.
+	Crown of the West: Extends Return Flight Sortie Range across open sea; high Gold/Fire/Lightning yield.
+	North Realm (Frost-Ash Wastes)
+	Alpine Glacier / Volcanic Caldera
+	North (Thick Linnorm) — Rime / Ash
+	Boosts North Body, Rime/Ash aura & Metal/Frost traits; largest Vault & Crypt capacity.
+	Crown of the North: Heavy siege Poise buff to bonded defenders; rich Silver, Metal & Elder Bone deposits.
+	5.3 Planar Access Rituals, Dynamic Boss Castles & Unclaimed Crown Recovery
+* Heaven Gate Ritual (Temporary Portal): Performed at any Holy POI for 3 Holy Gems (or 2 Holy Gems + 1 Quicksilver). Opens a temporary Sky Gate for 4 Turns, allowing dragons within range of that Holy POI to sortie into Heaven.
+* Hell Gate Ritual (Temporary Portal): Performed at any Unholy POI for 3 Darkness Gems (or 2 Darkness Gems + 1 Fire Gem/Quicksilver). Opens a temporary Hellgate for 4 Turns from that Unholy POI.
+* Permanent Planar Command: Once a Knight or Dynasty member claims and wears the Heaven or Hell Artifact Crown (owning the Planar Castle), dragons stationed inside can rebase or sortie back to any owned Holy/Unholy POI without paying the temporary gate fee again.
+* Kingdom of Heaven Castle Roster & Apex Boss (Dragon God): Automatically populates its 4 gauntlet slots with the Top 4 highest-level consecrated dragons from the match (ordered weakest to strongest, Waves 1-4). If fewer than 4 dragons have been consecrated, vacant slots are filled by baseline Level 4 Celestial Guardians. The #1 strongest Angel Dragon in Wave 4 gains the title Dragon God (+25% HP, +20% Breath/Impact) and wears the Heaven Artifact Crown until first defeated.
+* Kingdom of Hell Castle Roster & Apex Boss (Draco Diablo): Automatically populates with the Top 4 highest-level desecrated dragons (Level 4 Hellfire Fiends fill vacant slots early). The #1 strongest Demon Dragon in Wave 4 gains the title Draco Diablo (+25% HP, +20% Breath/Impact) and wears the Hell Artifact Crown until first defeated.
+* Floating Crown & Wild Dragon Theft Rule (All Arenas & Planes): Any knocked-loose Crown (Castle, Noble, or Planar Artifact Crown) floats/bobs safely above lethal floor hazards (lava, chasm, sea, or abyss) until physically claimed in the arena. If combat ends with a Crown still unclaimed, it is immediately stolen by the nearest Wild Dragon POI on that map/plane—marking that POI as a Crown-Recovery Sortie until a Knight or Dynasty Rider flies out to defeat the wild dragon and reclaim the Crown.
+* NPC Rival Planar Invasions: Rival NPC Dragon Knights actively consecrate or desecrate captured bones to farm Holy/Darkness Gems and open temporary Planar Gates once their aces reach high level to contest Heaven or Hell.
+6. Turn-Based Strategy, Procedural Hex Map, Airbase Sorties & Auto-Battles [LOCKED]
+6.1 Skirmish Setup & Victory Conditions (HoMM / Hero's Hour Model)
+* Selectable Map Sizes & Region Counts (Hex Grid):
+   * Small: Compact Mainland + 2 Cardinal Noble Realms + Heaven & Hell planar hex sectors.
+   * Medium (Default): Standard Mainland + all 4 Cardinal Noble Realms + Heaven & Hell planar hex sectors.
+   * Large: Expanded Mainland + all 4 Cardinal Noble Realms + wider sea channels with rare Mid-Sea Mini-Lair chains + Heaven & Hell planar hex sectors.
+* Selectable Number of Rival NPC Dragon Knights: 1 to 5 selectable at skirmish setup (Default: 3 on Medium).
+* Turn Cadence (Day / Week Cycle): 1 Turn = 1 Day; every 7 Days triggers a Weekly Refresh (Town markets and coins restock, Lair Sheep Pens breed and produce Wool/Hide, occupied Lairs shed Dragon Scales, Wild Roosts lay eggs, wedded Royal couples roll for Royal Children, Castle taxes and Hostage tributes pay out, and Kingdom Knight Raids roll against Lair Hoard Threat).
+* Victory Condition 1 (Conquest / Elimination): Eliminate all rival NPC Dragon Knights (losing all Lairs/Castles starts a 3-turn grace window to recapture a Lair before elimination).
+* Victory Condition 2 (Hoard / Crusade Survival): Reach the target Sovereign Hoard Rating in a single Lair or Castle and repel the triggered 3-wave Grand Crusade siege.
+* Victory Condition 3 (Planar / Crown Ascension): Claim and hold both the Heaven and Hell Artifact Crowns simultaneously (or hold either Planar Castle for 1 full week after defeating Dragon God or Draco Diablo).
+* Defeat Condition (Player Elimination Rules): Player holds 0 Lairs/Castles for 3 consecutive turns, or loses all dragons while holding 0 Lairs.
+6.2 Airbase Sorties, Hex Flight Ranges & Dynasty Auto-Battle Resolution
+* Map Structure (Hex Grid) & Fog of War: Classic axial/cube Hex Grid across the Mainland, open sea channels, 4 Cardinal Noble Realms, and Heaven/Hell planar sectors. Hex-distance directly governs flight radii; Fog of War clears within each owned Lair/Castle vision radius and along flown sortie hexes (extended by Visored Hood).
+* Manual Sortie Allocation per Turn: Player Knight flies 1 manual sortie per Day from their stationed Lair/Castle to any hex inside their mount's Return Flight Radius.
+* Parallel Auto-Battle Sortie Allocation: Every rested Bonded Dynasty Rider stationed across owned Lairs/Castles may launch 1 deterministic auto-battle sortie per Day within their bonded dragon's Return Flight Radius.
+* Return Flight Radius Formula (in Hexes): ReturnHexRange = BaseBodyRange + floor(Level x RangePerLevel) + Wing/Aura/CrownHexBonus - WeightPenaltyHexes(Gear + Cargo). Swallowing heavy cargo mid-mission shrinks live return range—forcing the rider to stay within safe hex margin, jettison cargo mid-air, or divert to a closer owned Lair or Mid-Sea Mini-Lair.
+* One-Way Rebasing (2x Ferry Range): Transferring a dragon (and its rider) between two owned Lairs, Castles, or Mini-Lairs spends its Day's sortie and uses 2x Ferry Hex Range (one-way distance with no return leg required), enabling coastal-to-island and overseas staging.
+* Deterministic Auto-Battle Combat & Loot Resolution Formula: Compares deterministic combat power (Dragon Level/Size, Body, Color, Head, Propulsion + Rider Helmet/Armour/Weapon/Left-Hand Relic + Crafting Material + Biome Modifier) against target defenders, returning exact HP remaining, XP gained, and swallowed cargo up to stomach capacity.
+* Auto-Battle Risk & Casualty Rules: On defeat, the bonded dragon suffers permadeath (dropping Intact Remains on the target hex). The defeated Dynasty Rider limps home wounded (1–3 turns) if beaten by wild guardians, or is captured as a Hostage (with equipped gear and regalia) if beaten by an NPC Dragon Knight or Castle.
+* Mid-Route Interception / Overlapping Rival Airspace Rules: Flying across hexes inside an enemy Castle/Lair active patrol ring while a rival Knight or bonded defender is set to Intercept triggers an aerial ambush joust en route.
+6.3 Point of Interest (POI) Archetypes
+POI ID
+	POI Type Name
+	Plane / Environment
+	Joust Format / Guardians
+	Primary Resources / Ritual Function
+	Weekly Replenish / Risk Rule
+	POI-01
+	Pastoral Village
+	Mortal (Pastoral Heartland)
+	Local militia & knight escorts
+	Grazing Sheep, Bronze/Silver Coins, Wool/Hide.
+	Replenishes weekly; raiding raises local Infamy.
+	POI-02
+	Elemental Vein / Mine
+	Mortal (Biome-matched)
+	Wild elemental dragons
+	Matching Magic Gems, Bronze/Silver/Gold Ingots, Quicksilver or Heartwood.
+	Replenishes weekly; richer yields in Cardinal Noble Realms.
+	POI-03
+	Wild Dragon Roost
+	Mortal (Mainland & Noble Realms)
+	Wild Common or Noble dragons
+	Wild Eggs, Dragon Scales, XP & Intact Remains; acts as Crown-Recovery POI when an unclaimed Crown is stolen.
+	Restocks weekly; Crown-holding roosts flag globally on the hex map.
+	POI-04
+	Holy Shrine / Cathedral
+	Mortal (Heartland / Alpine)
+	Holy Knights (if raided)
+	Free Intact Bone Consecration (+Holy Gem reward); Heaven Gate ritual site; raidable for Holy Gems & Gold.
+	Raiding tanks Holy reputation & spawns Crusade raids.
+	POI-05
+	Unholy Altar / Rift
+	Mortal (Graveyard / Volcanic)
+	Wild Dark & Skeleton dragons
+	Free Intact Bone Desecration (+Darkness Gem reward); Hellgate ritual site.
+	Using raises Infamy with Holy kingdoms.
+	POI-06
+	Dragon Graveyard
+	Mortal (Dragon Graveyard)
+	Wild Ghost & Skeleton dragons
+	Bulk Dragon Bone, Ghost & Darkness Gems, rare ancient Intact Remains.
+	Slow replenish; low-light gloom buffs Dark mounts.
+	POI-07
+	Mid-Sea Island Mini-Lair (Rare)
+	Mortal (Ocean Channels)
+	Wild Sea / Storm dragons (or 1–2 garrison dragons if owned)
+	Rare capturable 2-dragon forward staging roost (no Forge/Breeding Den/Dungeon) + shipwreck Gold/Gems; bridges long sea crossings via 2x Ferry Range.
+	Scarce ocean spawn; highly contested sea-lane choke point.
+	POI-08
+	Planar Vault / Sanctum
+	Heaven / Hell
+	Wild Angel or Demon wings
+	Pure Gold Ingots, Holy/Darkness Gems, Elder Bulk Bone, rare Left-Hand Relics.
+	Only reachable while a temporary Planar Gate is open or a Planar Castle is held.
+	7. Lairs, Crown-Linked Castles, 4-Dragon Gauntlets & Hoard Raids [LOCKED]
+7.1 4-Dragon Cap, Slot-Ordered Defense, Bonded Defenders & Progressive Gauntlets
+* Max Dragons per Lair / Castle: 4 per full Lair, Mortal Castle, Noble Castle, or Planar Castle; 2 per rare Mid-Sea Island Mini-Lair.
+* Wave Order Rule (Slot-Ordered Tactical Control): Defensive gauntlet waves deploy in exact slot order (Slot 1 -> Slot 2 -> Slot 3 -> Slot 4), allowing defenders to arrange tactical matchups (such as placing a heavy wall in Slot 1 or hiding an elemental counter mid-gauntlet). Newly stationed dragons auto-sort weakest to strongest by default.
+* Bonded Dynasty Defense Rule: Unbonded garrison dragons fight feral using their autonomous Head x Color breath. Any dragon bonded to a stationed Dynasty Royal enters its assigned slot wave mounted with full Rider Matrix gear and Left-Hand Elemental Relic.
+* Stationed Dragon Knight Boss Rule: If the owning Player or NPC Dragon Knight is currently stationed at the Lair or Castle, they automatically ride the most powerful stationed dragon in the final wave with their full loadout.
+* Monster Defense & Classic Wave Assignment Rule: Captured Standard Monsters and Biome Bosses are stored in separate Monster Defense Slots (up to 4 in Natural Lairs, 6 in Mortal/Noble/Planar Castles, and 2 in Mid-Sea Island Mini-Lairs) and assigned to Dragon Garrison Slots 1-4 to fly out as active classic Joust wingmen during that wave. Newly regurgitated Monsters default to an even spread across occupied dragon slots, and defenders can drag-and-drop them freely to stack specific waves.
+* Live Siege Monster Poaching: Defeated defending Monsters drop stunned onto the arena floor during a siege; surviving attackers may Crouch-to-Eat them mid-wave to steal them (flipping their banner color once regurgitated at home).
+* Empty Lair Capture Rule: A Lair or Castle with 0 garrison dragons (and no stationed Knight) is seized uncontested on arrival.
+* Attacker Carryover Rule Between Waves: Attacker Dragon HP, active Status Effects, and swallowed Stomach Cargo carry across all gauntlet waves (swallowing loot mid-gauntlet weighs the mount down for later waves).
+* Hit-and-Run Raid vs. Full Conquest Break-Off Rule: Between waves (or by flying off the top arena edge mid-wave), an attacker may abort and fly home with any swallowed loot, Intact Remains, or knocked-loose Crown, leaving the Lair unconquered.
+* Spoils on Lair Fall: Clearing the final wave flips ownership and transfers all stored treasury metals, gems, ingredients, Sheep Pens, Hatchery eggs, Crypt Intact Remains, dungeon Hostages, and any unescaped Dynasty members.
+7.2 Two-Key Crown-Linked Castle Sovereignty Rules
+* Two-Key Castle-to-Crown Binding Rule: Every Mortal Castle, all 4 Cardinal Noble Castles, and both Planar Castles (Heaven / Hell) are bound to a physical Crown. You must still physically defeat a Castle's garrison to capture its walls, Forge, and Dungeon—however, neither side collects weekly tax income or Crown perks unless the same faction holds BOTH the Castle AND its linked Crown.
+   * Castle Held, Crown Missing: Garrison, walls, Forge, and Dungeon remain yours, but weekly tax income and Crown defender buffs are frozen at 0 until the Crown is recovered.
+   * Crown Held, Castle Uncaptured: Denies the Castle owner their taxes and grants Royal Status if worn, but generates 0 tax income until you conquer the Castle itself.
+   * Both Crown & Castle Held: Grants 100% weekly tax income and Crown defender Poise buffs when worn by the Castle's stationed Knight or Dynasty Governor (or 50% tax if the Crown is stored in a Vault elsewhere).
+* Initial Castle Crown Holder: Neutral Castles begin ruled by an NPC King (BIO-04) wearing that Castle's Crown.
+* Stripping Crown vs. Ransoming King With Crown: Capturing a Castle's King allows you to strip his Crown (cutting off his Castle's taxes and unlocking your claim once you take the walls) while keeping the ex-King to eat or ransom cheaply—or ransom King + Crown intact for a huge Gold/Gem payout and diplomatic truce.
+* Arena Crown Drop & Wild Recovery Rule: Knocking a Crown loose during combat drops it floating on the arena floor; if left unclaimed when battle ends, it is stolen by the nearest Wild Dragon POI on that plane (Section 5.3).
+* Becoming Royal: Equipping any Castle Crown, Noble Crown, or Planar Artifact Crown immediately grants Royal Status, unlocking royal marriage, court succession, and sovereign diplomacy.
+7.3 Hoard Rating, Hostages & Stomach-Limited Kingdom Knight Raids
+* Hoard Threat Formula: Calculated weekly per Lair/Castle from stored wealth (Coins + Ingots + Magic Gems + Sheep + Captive Hostages + Vaulted Crowns).
+* Raid Escalation Thresholds:
+   * Quiet (0–49): Ignored by local kingdoms; safe growth window for hatching and breeding.
+   * Noticed (50–149): Occasional local patrol (1–2 Bronze/Silver Knights) attempting to skim wealth or free sheep/hostages.
+   * Infamous (150–299): Organized Kingdom Expedition (2–3 geared Dragon Knights with Elemental Relics) targeting captive Royals.
+   * Crusade Target (300+): Grand Crusade (3–4 elite Silver/Gold/Holy-geared Knights) storming the Lair to break the hoard and liberate hostages/Crowns.
+* Stomach-Limited Raid Loot Cap: When an NPC Kingdom Crusade breaches a Lair or Castle, raiders obey the exact same biological cargo rules as players—they liberate captive Hostages and Vaulted Crowns, and can only steal treasury resources (Coins, Ingots, Gems, Sheep) up to what their surviving mounts can physically swallow and fly away with.
+* Repelling a Raid: Winning a defense lets you salvage attacking dragons' Intact Remains, loot Rider gear/ransoms, and stall local kingdom raids for 1 week.
+7.4 Lair & Castle Archetypes (No Dragon Breeding in Castles)
+Strict Facility Split: Natural Lairs (Mainland Lairs & Noble Breeding Lairs) host Dragon Breeding Dens and Hatcheries. Castles (Mortal, Noble, and Planar) have NO dragon breeding or hatching facilities—they specialize in Royal Courts, Forges, Hostage Dungeons, and Crown-linked Taxation, forcing empires to balance both Lairs and Castles.
+Lair ID
+	Lair / Castle Type Name
+	Environment / Plane
+	Linked Crown
+	Built-In Defenses
+	Care / Breeding / Crypt Role
+	Economy / Dungeon / Governor Role
+	LAIR-01
+	Highland Roost
+	Storm Peaks / Alpine (Mortal)
+	No
+	High-altitude crosswinds
+	Full Breeding Den & Hatchery (+1 incubation speed; favors Feather/Wyvern).
+	+2 hex scouting vision radius; small Sheep Pen.
+	LAIR-02
+	Forge Cavern
+	Volcanic Caldera (Mortal)
+	No
+	Rising lava floor & thermal updrafts
+	Full Breeding Den & Hatchery (boosts Metal & Crimson odds) + Lair Forge.
+	Discounted Ingot/Bone forging costs.
+	LAIR-03
+	Crypt Hollow
+	Dragon Graveyard (Mortal)
+	No
+	Low-light gloom (buffs Dark/Undead)
+	Full Breeding Den & Hatchery (boosts Dark & Ghost); double Crypt capacity; cheaper Skeleton repair.
+	Attracts black-market Bone & Gem traders.
+	LAIR-04
+	Coastal Aerie
+	Mainland Shoreline (Mortal)
+	No
+	Cliffside updrafts
+	Full Breeding Den & Hatchery; sheds extra Dragon Scales weekly.
+	Prime coastal staging base for bridging sea channels to Cardinal Noble Realms.
+	LAIR-05
+	Mortal Royal Castle
+	Mainland Biomes (Mortal)
+	Yes (Castle Crown)
+	Stone battlements & archer/ballista towers
+	NO dragon breeding or hatching. Expanded Forge & Garrison roost (4 slots).
+	Full Royal Court, expanded Hostage Dungeon, weekly Coin/Ingredient taxes (requires Crown + Castle).
+	LAIR-06
+	Noble Breeding Lair
+	4 Cardinal Noble Realms (Mortal)
+	No
+	Realm-tuned elemental hazards
+	Regional Noble Body & Aura breeding catalyst + boosted dormant gene awakening & Hatchery.
+	High-value forward breeding sanctuary; sheds Noble Scales.
+	LAIR-07
+	Noble Realm Castle
+	4 Cardinal Noble Realms (Mortal)
+	Yes (East/South/West/North Crown)
+	Fortified realm battlements & elemental wards
+	NO dragon breeding or hatching. High-tier Forge & Garrison roost (4 slots).
+	Full Royal Court, Dungeon, rich Ingot/Gem taxes + unique Cardinal Crown passive (requires Crown + Castle).
+	LAIR-M01
+	Mid-Sea Island Mini-Lair (Rare)
+	Ocean Channels (Mortal)
+	No
+	Sea gusts (2-dragon cap only)
+	NO Breeding Den, Hatchery, Forge, or Dungeon (pure forward airbase).
+	Extends 2x Ferry & sortie reach across deep ocean channels.
+	LAIR-P01
+	Kingdom of Heaven
+	Celestial Spire (Heaven)
+	Yes (Heaven Artifact Crown)
+	Radiant cloud sea & light pillars
+	NO dragon breeding. Dynamic Top-4 consecrated Angel Dragons (Dragon God in Wave 4).
+	Permanent planar bridge to owned Holy POIs; pure Gold & Holy Gem yield (requires Crown + Castle).
+	LAIR-P02
+	Kingdom of Hell
+	Brimstone Abyss (Hell)
+	Yes (Hell Artifact Crown)
+	Heavy gravity & magma geysers
+	NO dragon breeding. Dynamic Top-4 desecrated Demon Dragons (Draco Diablo in Wave 4).
+	Permanent planar bridge to owned Unholy POIs; Darkness/Fire Gem & Elder Bone yield (requires Crown + Castle).
+	8. Royal Dynasties, Marriage, Bonding Rituals, Trade & Factions [LOCKED]
+8.1 Royal Lifecycle, Marriage & Dynasty Growth
+* Becoming Royal (Wearing Any Castle, Noble, or Planar Artifact Crown): Equipping any Crown immediately grants Royal Status to the Player Knight or NPC Knight, unlocking royal marriage, Royal Children, and sovereign treaties.
+* Wedding Rule: Pairing an adult Prince + Princess in the same Lair or Castle (or a Crowned Knight + Prince/Princess) weds them into a King and Queen for a modest Silver/Gold feast fee (0 Magic Gems).
+* Royal Child Birth Rule: Each wedded King & Queen pair stationed in the same settlement rolls once per Week (25% chance in a Castle; 15% in a Lair) to birth a Royal Child (BIO-02) wearing a fresh Tiara. Capped by settlement Royal Court capacity (4 per Lair, 6 per Castle).
+* Child-to-Adult Maturation Rule: A Royal Child matures after 14 Days (2 Weeks) into an adult Prince or Princess (BIO-03), unlocking Lair governance, marriage, and Dragon-Bonding.
+* Hostage-to-Dynasty Conversion & Recapture Reversion Rule:
+   * Diplomatic Marriage (Cordial+ Standing): Peaceful wedding converting a royal ally into your court; boosts standing and grants a short truce.
+   * Forced Wedding (Any Standing — Forced Loyalty): Converts a captive Prince/Princess into a 100% loyal working Dynasty member (no passive escape or betrayal rolls), paid for with heavy Infamy and Crusade threat from their home kingdom.
+   * Recapture Reversion: If a force-wed Royal is captured in combat or when a Lair/Castle falls, their original faction can force them directly back into their former Dynasty spot/role (preserving full gear/regalia capture stakes and creating tug-of-war rescue campaigns).
+8.2 Dynasty Work Duties & Dragon-Bonding Ritual
+
+
+Dynasty Role / Action
+	Eligibility (Prince / Princess / King / Queen)
+	Resource / Gem Cost
+	Turn / Slot Limit
+	Mechanical Effect
+	Risk / Failure Rule
+	Lair Governor / Manager
+	Adult Prince / Princess / King / Queen
+	Free
+	1 per Lair / Castle
+	Automates Sheep Pen breeding/shearing, +15% trade/ransom margin, and reduces local upkeep.
+	Captured if Lair or Castle falls.
+	Castle Crown Holder
+	King / Queen or Player Knight
+	Free
+	1 per Crown-linked Castle
+	Wears linked Crown inside Castle to unlock 100% weekly taxes and Crown defender Poise buff.
+	Crown falls to arena floor if defeated in battle.
+	Dragon-Bonding Ritual
+	Adult Prince / Princess / King / Queen
+	1 matching Magic Gem (or 1 Arcane Gem)
+	1:1 permanent bond
+	Links Royal to one owned dragon; unlocks full Rider Matrix gear, mounted defense, and parallel auto-sorties.
+	Bond severs if bonded dragon dies (permadeath); Royal must perform a new ritual to bond another mount.
+	Equip Rider Matrix Gear
+	Bonded Dynasty Royal
+	Forged or looted gear
+	Full 4-axis loadout
+	Equips Helmet/Regalia, Armour, Right-Hand Weapon, and Left-Hand Elemental Relic.
+	Gear and Tiara/Crown can be stripped if captured by a rival Knight.
+	Lead Auto-Battle Sortie
+	Rested Bonded Royal
+	1 Day's sortie
+	1 per Day per bonded pair
+	Flies deterministic auto-battle sortie within bonded dragon's Return Hex Range.
+	Dragon permadeath on loss; Royal limps home wounded (1–3 turns) vs. wilds, or is captured as Hostage vs. rival Knights/Castles.
+	Defend Lair Wave (Mounted)
+	Bonded Royal stationed at Lair / Castle
+	Automatic
+	Assigned dragon's Slot 1–4
+	Rides bonded dragon into its assigned gauntlet wave with full Rider Matrix & Left-Hand Relic active.
+	Same permadeath, wound, and capture rules on loss.
+	8.3 Settlements, Trade Commodities & Markets
+8.3A Settlement Services & Markets
+
+
+Settlement Type
+	Available Services
+	Market Role (Buy / Sell)
+	Hostage & Crown Ransom Options
+	Forge / Gear Availability
+	Garrison / Defense Type
+	Town
+	Market, tavern rumors, light repairs
+	Buys/sells Coins, Sheep, and low-tier Crafting Ingredients (Heartwood, Dragon Scale, Quicksilver, Wool/Hide).
+	Pays modest Coins for non-sovereign ransoms; no Crown treaties.
+	Basic Bronze/Silver repairs only.
+	Local militia / small knight patrol.
+	Royal Castle (Crown-Linked)
+	Royal Court, Expanded Dungeon, High Forge, Taxation
+	High-tier Ingots, Magic Gems, and regional exports.
+	Full Hostage ransom, King + Crown peace treaties, and Diplomatic Marriages.
+	Full Bronze, Silver, Gold, Dragon Bone & Left-Hand Relic Forge.
+	Up to 4 garrison dragons + bonded Dynasty defenders + battlements.
+	Black-Market Outpost (Frontier / Graveyard)
+	Smuggler Fence & Dark Trade
+	Buys/sells Bulk Dragon Bone, Intact Remains, Darkness/Ghost Gems, and stripped Tiaras.
+	Buys captured Royals no questions asked (heavy Infamy).
+	Bone & Dark Relic forging without Holy standing penalties.
+	Wild Dark/Ghost guardians or rogue knights.
+	8.3B Trade Commodities & Pricing Table
+
+
+
+
+Good ID
+	Commodity Name
+	Stomach Weight
+	Origin Settlement / Biome
+	High-Demand Destination
+	Base Buy Price
+	Base Sell Price
+	Special Risk (Perishable / Contraband / Live)
+	GOOD-01
+	Heartwood (ING-01)
+	2
+	Acid Canopy / Woodland Towns
+	Alpine & Volcanic Castles
+	15
+	35
+	None
+	GOOD-02
+	Dragon Scale (ING-02)
+	2
+	Occupied Lairs / Frontier Towns
+	Pastoral Heartland Castles
+	25
+	55
+	None
+	GOOD-03
+	Quicksilver (ING-03)
+	2
+	Volcanic / Alpine Mines
+	Arcane Ruins & Coastal Towns
+	30
+	70
+	None
+	GOOD-04
+	Wool / Hide (ING-04)
+	2
+	Lair Sheep Pens / Pastoral Towns
+	Storm Peaks & North Realm
+	12
+	30
+	None
+	GOOD-05
+	Live Sheep (BIO-01)
+	3
+	Pastoral Villages & Lair Pens
+	Volcanic / Graveyard Castles
+	25
+	60
+	Live cargo (can be digested in emergencies)
+	GOOD-06
+	Bulk Dragon Bone
+	2
+	Dragon Graveyards / Crypt Lairs
+	Black-Market Outposts & Dark Castles
+	40
+	95
+	Contraband (Holy patrols intercept; Infamy if caught)
+	8.4 Rival NPC Dragon Knight Factions (Strictly Symmetrical — No Mechanical Bonuses)
+* Symmetry Rule: Every NPC Dragon Knight faction plays under the exact same mechanical rules, costs, flight ranges, and crafting formulas as the player—with zero passive stat bonuses or AI cheats. Factions differ strictly by Home Biome, Favored Dragon/Rider Matrix, and AI Turn Priorities.
+8.5 Reputation Tiers & Diplomatic Reactivity
+
+
+
+
+
+
+8.4 Rival NPC Dragon Knight Factions (Strictly Symmetrical — No Mechanical Bonuses)
+Faction ID
+	Faction / Kingdom Name
+	Home Environment / Starting Castle
+	Preferred Dragon Matrix (X / Y / Z / W)
+	Preferred Rider Matrix (H / A / WP / LH)
+	AI Turn Priorities (Expand / Dynasty / Planar / Raid)
+	Diplomatic Alignment / Flavor
+	FAC-01
+	Sun-Crown Order
+	Pastoral Heartland
+	Rampant / Dragon · Holy & Gold · Armored Crest · Feather
+	Greathelm, Full Plate, Sky-Lance, Holy Shield / Staff
+	Consecrates bones for Holy Gems, secures Castles/Crowns, pushes early Heaven raid.
+	Holy-aligned; strongly opposes Dark/Bone crafting & eating Royalty.
+	FAC-02
+	Ember-Forge Barony
+	Volcanic Caldera
+	Drake · Crimson & Metal · Horned · Spiked
+	War-Crest Helm, Full Plate, Warhammer, Fire Staff / Orb
+	Hoards Ingot mines & Forge Caverns, feeds Metal dragons, builds heavy siege walls.
+	Industrial/martial; values Ingots and forged gear.
+	FAC-03
+	Gale-Talon Freeholders
+	Storm Peaks
+	Wyvern -> West / East · Gold & Arcane · Frilled · Feather / Blade
+	Plumed Sallet, Flight Harness, Sky-Lance, Lightning Javelin
+	Prioritizes Coastal Aeries & Mid-Sea Mini-Lairs for the fastest overseas Noble Realm rush.
+	Expansionist/maritime; prizes long-range air superiority.
+	FAC-04
+	Frost-Fang Jarldom
+	Alpine Glacier
+	Dragon -> North Linnorm · Cobalt · Heavy Maw · Bat
+	Greathelm, Scale Mail, Chain-Harpoon, Frost Shield
+	Captures hostages for ransom tribute, pushes North Realm, builds high-attrition 4-wave gauntlets.
+	Pragmatic/mercenary; responsive to ransom treaties.
+	FAC-05
+	Blight-Canopy Syndicate
+	Acid Canopy & Marsh
+	Drake -> South Sea Dragon · Emerald & Tiger Stripe · Armored Crest
+	Visored Hood, Flight Harness, Sword, Venom Orb / Javelin
+	Runs parallel Dynasty trade/raid sorties, targets South Realm atolls, snatches undefended Crowns.
+	Opportunistic/mercantile; prioritizes profit and ambushes.
+	FAC-06
+	Bone-Throne Covenant
+	Dragon Graveyard
+	Skeleton, Dark, Ghost · Frilled / Heavy Maw · Bat
+	Visored Hood, Runic Mantle, Sword (Bone), Dark / Ghost Staff
+	Farms Dragon Graveyards, desecrates bones for Darkness Gems, builds Skeleton rams & races for Hell.
+	Dark-aligned; unfazed by Bone gear, Necromancy, or Infamy.
+	FAC-07
+	Errant Banner (Generic)
+	Any Mainland Biome
+	Randomized (adapts to captured wild eggs & local roosts)
+	Randomized (forges from available local materials & gems)
+	Balanced / opportunistic AI with no special priority; reacts dynamically to open POIs, threats, and borders.
+	Neutral baseline; unpredictable wildcard rival.
+	
+
+Tier #
+	Standing Label
+	Rep Threshold
+	Trade / Ransom Modifier
+	Map & Patrol Behavior
+	Marriage / Breeding / Alliance Privileges
+	1
+	Excommunicated / Blood-Feud
+	-100 to -50
+	No Town trade; ransoms rejected
+	Active intercept rings; triggers Grand Crusades
+	Hostile only; forced weddings only.
+	2
+	Hostile
+	-49 to -10
+	+30% buy / -30% sell; harsh ransoms
+	Rival patrols intercept on sight
+	Standard skirmish warfare.
+	3
+	Neutral
+	-9 to +19
+	Baseline prices & ransoms
+	Normal border defense; intercepts only near Castles
+	Ransoms & non-aggression swaps open.
+	4
+	Cordial
+	+20 to +59
+	-15% buy / +15% sell
+	Free passage through outer airspace
+	Diplomatic Marriages unlocked.
+	5
+	Blood-Sworn Ally
+	+60 to +100
+	-25% buy / +25% sell
+	Zero interception; shared vision
+	Joint Crown treaties & cross-breeding egg swaps.
+	
+
+* Actions That Gain Standing: Consecrating Intact Remains (Holy factions), ransoming Kings with Crowns intact, defeating shared enemies, peaceful Town/Castle trade.
+* Actions That Lose Standing: Digesting Royalty (massive global hit), Forced Weddings, usurping Crowns, raiding Holy Shrines, desecrating Remains or wearing Dragon Bone gear (Holy factions).
+* Inter-NPC Faction Dynamics: Rival NPC Dragon Knights fight each other for Crowns, Mid-Sea Mini-Lairs, Noble Castles, and Heaven/Hell gates—so weaker AI factions may offer truces or Diplomatic Marriages when another NPC Knight snowballs.
+9. Downtime Management: Lair Screen, Breeding Den, Hatchery & Crypt [LOCKED]
+9.1 Lair & Castle Operations (Post-Sortie & Turn Management)
+Active Growth Rule (No Passive Paid Training): Dragons do not train passively in the Lair for Coins. All XP and Level-to-Size growth come from active gameplay—flying low-level sorties (such as Pastoral Village sheep raids and wild skirmishes), digesting swallowed prey, or feeding stored Sheep, Royalty, Ingots (Metal dragons), or Bulk Dragon Bone (Skeleton dragons).
+
+
+Action
+	Resource Cost
+	Turn / Slot Limit
+	Mechanical Effect
+	Scaling / Notes
+	Regurgitate Cargo
+	Free
+	Unlimited (post-sortie)
+	Empties swallowed Coins, Ingots, Gems, Ingredients, Bones, live Sheep (to Pens), live Royalty (to Dungeon), or captured Monsters (to Monster Defense Slots, flipping their Faction Banner color).
+	Clears live flight weight before next Day.
+	Digest Cargo
+	Free
+	Unlimited (post-sortie)
+	Consumes swallowed Sheep/Royalty (XP + HP heal + Infamy), Ingots (Metal dragons), or Magic Gems (arms breeding catalyst).
+	Irreversible; triggers immediate Level/Size growth if XP threshold is met.
+	Feed (Sheep / Ingots / Bone)
+	1 Sheep (1 Ingot for Metal; 1 Bulk Bone for Skeleton)
+	1x per dragon per Day
+	Grants flat XP (+25) and restores 25% HP from Lair stores.
+	Keeps injured mounts combat-ready between sorties; Royalty can also be fed from Dungeon for massive XP & Infamy.
+	Reanimate Intact Bone
+	1 Intact Remains + 1 Darkness Gem
+	Requires open Garrison slot
+	Raises a sterile Skeleton Dragon preserving exact Level, Size, Body (X), Head (Z), and Active Propulsion (W).
+	Available in any Lair or Castle Crypt.
+	Assemble Scratch Skeleton
+	(4 x Desired Level) Bulk Dragon Bone + 1 Darkness Gem
+	Requires open Garrison slot
+	Constructs a generic winged sterile Skeleton with no genetic history.
+	Scales all the way to Max Level (no level cap) as long as sufficient Bulk Dragon Bone is spent.
+	Break Down Intact Bone
+	Free
+	Unlimited (at Forge)
+	Destroys Intact Remains to yield (Level x 2) Bulk Dragon Bone.
+	Irreversible; permanently erases that dragon's genetic template.
+	Strip Regalia (Crown / Tiara)
+	Free
+	Unlimited (in Dungeon)
+	Removes Crown or Tiara from a captive Royal into your Vault/Equipment.
+	Immediately cuts off a captured King's linked Castle tax income.
+	Wed Royals
+	50 Silver Coins (or 10 Gold Coins)
+	Both Royals in same Lair / Castle
+	Weds adult Prince + Princess (or Crowned Knight + Prince/Princess) into King & Queen; converts captive via Diplomatic or Forced Wedding.
+	Unlocks weekly Royal Child birth rolls.
+	Perform Dragon-Bonding Ritual
+	1 matching Magic Gem (or 1 Arcane Gem)
+	1:1 permanent bond
+	Links an adult Dynasty Royal to one owned dragon; enables Rider Matrix gear, mounted defense waves, and parallel auto-sorties.
+	Bond severs permanently if bonded dragon suffers permadeath.
+	Forge Rider Gear / Relic
+	Material Ingots/Bone + Secondary Ingredients (+ Magic Gems for Left Hand)
+	1 craft per Forge per Day
+	Forges Helmet, Armour, Right-Hand Weapon, or Left-Hand Elemental Relic.
+	Discounted in Forge Cavern; full tiers require Castle Forge or Forge Cavern.
+	Ransom / Trade Hostage
+	Free
+	1 offer per Week per faction
+	Returns captive Royal (with or without Crown) for Coins/Gems, standing gain, and optional truce.
+	Stationed Lair Governor adds +15% payout margin.
+	9.2 Dragon Gene Splicing & Dormant Inheritance Rules
+* (Natural Mainland Lairs & Noble Breeding Lairs only — NO dragon breeding or hatching inside Mortal, Noble, or Planar Castles.)
+* Breeding Fee & Turn Cooldown: 30 Silver Coins per pairing; both Sire and Dam must be stationed in the same Natural Lair and spend their Day's action (3-Day breeding cooldown per parent).
+* Sterility Lock Rule: Skeleton, Angel, and Demon dragons are strictly sterile and cannot enter the Breeding Den.
+* Body (X) Inheritance & Cross-Tier (Common x Noble) Odds: 50% Sire Body / 50% Dam Body. Inside a Noble Breeding Lair, if either parent matches (or carries) that realm's Noble lineage, odds tilt to 70% toward the local Noble Body.
+* Active vs. Dormant Propulsion (W — Wing vs. Noble Aura Trail) Odds:
+   * Matching Mode (Winged x Winged or Loop x Loop): 50/50 inheritance of active propulsion between parents; if both parents carry the same dormant propulsion mode, there is a 35% Dormant Awakening Chance (50% in a Noble Breeding Lair) for the dormant mode to express actively.
+   * Cross-Mode (Winged Common x Wingless Noble): 50% chance Active Wing (storing Dormant Noble Aura) / 50% chance Active Noble Aura (storing Dormant Wing).
+* Color (Y) Inheritance, Rare/Mythic Mutation Odds & Catalyst Rules:
+   * Baseline Roll: 45% Sire Color / 45% Dam Color / 10% Dormant Color throwback (if either parent carries a dormant color). The unexpressed parent color is stored in the offspring's 1-slot Dormant Color memory.
+   * Magic Gem Catalyst (Digested Pre-Breeding): Feeding a parent 1 Magic Gem immediately before breeding overrides 40% of the roll toward that Gem's Rare or Elemental color (Holy, Dark, Arcane, Ghost, or Common Element).
+   * Metal (Y-M03) Trigger: 30% chance if both parents digested an Ingot pre-breeding (+20% inside a Forge Cavern).
+   * Star Void (Y-M02) Trigger: 25% chance when cross-breeding two different Rare colors (Holy, Dark, Arcane, Ghost) in a Highland Roost or Noble Breeding Lair.
+   * Co-Dominant Dual-Color Hybrid (Tiger Stripe Y-M04) Trigger: 15% base chance whenever Sire and Dam have different active colors (30% inside the West Realm Noble Breeding Lair or if either parent is already Tiger Stripe), locking both colors as Color A + Color B.
+* Head (Z) Inheritance Odds: Clean 50% Sire Head / 50% Dam Head.
+9.3 Hatchery, Pens, Dungeons, Royal Court & Crypt Capacities
+* Egg Incubation Progression Rule: 4 Turns (Days) base incubation time in a Hatchery nest, modifiable by specific Lairs and conditions (for example: -1 Turn in Highland Roost or South Realm Noble Breeding Lair, or modified by specific biome/governor/catalyst conditions; minimum 1 Turn).
+Facility
+	Natural Lair (LAIR-01..04, LAIR-06)
+	Royal / Noble Castle (LAIR-05, LAIR-07)
+	Mid-Sea Mini-Lair (LAIR-M01)
+	Weekly Refresh / Tick Rule
+	Dragon Garrison Slots
+	4
+	4
+	2
+	Rests daily; slot order governs defensive gauntlet waves.
+	Hatchery Nest Slots
+	2 (upgradeable to 3)
+	0 (no dragon breeding)
+	0
+	4 Turns (Days) base incubation, modified by Lair/conditions (min 1 Turn).
+	Sheep Pens
+	6
+	8
+	0
+	Every pair (2 Sheep) produces +1 Sheep and +1 Wool/Hide weekly up to cap.
+	Hostage Dungeon
+	2
+	6
+	0
+	Generates weekly ransom pressure & Hoard Threat; no passive escape while garrisoned.
+	Royal Court (Active Dynasty)
+	4
+	6
+	0
+	Wedded King & Queen roll weekly (15% Lair / 25% Castle) for a Royal Child (matures in 14 Days).
+	Lair Crypt (Intact Remains)
+	4 (8 in Crypt Hollow)
+	6
+	0
+	Stores genetic Intact Remains indefinitely with zero decay.
+	
+
+Monster Defense Slots
+	4
+	6
+	2
+	Defend alongside assigned Dragon Garrison Slots 1-4 (default even spread); both Lairs and Castles can hold Monsters.
+	10. UI Layout, Controls & Prism Verification Invariants [LOCKED]
+10.1 Screen Navigation, Controls & Mobile Ergonomics
+* Core Screen Flow (4 One-Tap Layers):
+   * World Map / Planar Map: Toggle between the Mortal Hex Map (Mainland + 4 Cardinal Noble Realms across the sea) and Heaven / Hell planar sectors whenever temporary gates or owned Planar Castles are active.
+   * Lair & Royal Court Manager: Single-screen airbase dashboard displaying the 4 drag-to-reorder Garrison Slots (Wave 1-4), Stomach Regurgitate/Digest tray, Breeding Den & Hatchery (Natural Lairs only), Forge, Sheep Pens, Hostage Dungeon, Royal Court, Crypt, and drag-to-assign Monster Defense Slots (defaulting to an even spread across Waves 1-4).
+   * 4-Axis Matrix Inspector: Visual loadout grid displaying Dragon Genetics (Active + Dormant gene icons) and Rider Matrix slots (Helmet/Regalia, Armour, Right-Hand Weapon, Left-Hand Gem Relic).
+   * 2D Joust Arena: Full-bleed pixel canvas with minimal top HUD (Dragon HP, Rider Poise, Focus bar, Stomach weight pips, and Wave 1/4 indicator).
+* Arena Control Scheme (Shared 4-Button Arcade Core):
+   * Keyboard: A / D (or Left / Right) to steer or pitch Noble loops; W / Space to Flap (Common) or Thrust (Noble); S on ledges to Crouch-to-Eat or grab a floating Crown; Shift / J to activate the Left-Hand Elemental Relic; Q to Jettison heaviest cargo.
+   * Touch / Mobile: Left thumb split LEFT / RIGHT pad (with downward swipe/hold on ledges for Crouch-to-Eat); Right thumb large FLAP / THRUST button + satellite RELIC button + compact top-corner JETTISON / RETREAT tap.
+* Crouch-to-Eat, Crown Grab & Mid-Air Jettison Input Bindings: Holding DOWN / EAT on a ledge starts the 0.8s gulp (0.5s with Heavy Maw or Flight Harness) to swallow Sheep, Royalty, Bones, Metals, Gems, or grab a floating Crown; pressing JETTISON mid-air spits out the heaviest swallowed cargo item to immediately restore flight agility or safe Return Hex Range.
+* World Map Sortie Radius Overlay, Auto-Battle Dispatch & End-Turn UX: Selecting any stationed dragon renders two hex rings on the map — a solid Return Sortie Radius and a dashed 2x Ferry Rebase Radius linking owned Lairs, Castles, and Mid-Sea Mini-Lairs. Rested Bonded Dynasty Riders display a quick-dispatch badge to queue parallel auto-battle sorties before flying the Player Knight's manual sortie and ending the Day. Wild Dragon POIs holding stolen Crowns pulse with a global Crown-Recovery beacon.
+* Physics / Matrix Tuning Controls (Verdant Engine Dev Drawer): Collapsible sandbox drawer for live-tuning gravity, flap impulse, Noble loop turn-rate, clash weights, and spawning arbitrary X x Y x Z x W Dragon + Rider matchups directly in the arena.
+10.2 Prism Verification Invariants & Formal Decision Rules
+Core simulation guarantees compiled directly into the Prism specification (must never be violated by any state transition).
+
+
+Invariant ID
+	Target System
+	Plain-Language Rule / Guarantee
+	P1
+	Bone & Afterlife Conservation
+	A living dragon drops Intact Remains at most once on permadeath; Skeleton, Angel, and Demon dragons strictly drop 0 bones on defeat (preventing infinite afterlife loops).
+	P2
+	Crown Uniqueness
+	Every Castle Crown, Cardinal Noble Crown, and Planar Artifact Crown exists in exactly 1 location at all times (worn by a Rider, stored in a Vault, floating in an active Arena, or held by a flagged Wild Dragon POI) — never duplicated or destroyed.
+	P3
+	Two-Key Castle Taxation
+	Weekly Castle tax income is paid (> 0) if and only if the same faction owns BOTH the Castle and its linked Crown (100% when worn inside the Castle; 50% when vaulted elsewhere; 0% if either key is missing).
+	P4
+	Garrison Cap & Slot Order
+	Full Lairs and Castles never exceed 4 stationed dragons (2 for Mid-Sea Island Mini-Lairs); defensive gauntlets strictly execute in exact Slot 1 -> N order, with a stationed Dragon Knight automatically riding the strongest stationed dragon in the final wave.
+	P5
+	Castle No-Breeding Boundary
+	Hatchery capacity and Breeding Den actions are strictly 0 / rejected inside Mortal Castles, Noble Castles, Mid-Sea Mini-Lairs, and Planar Castles; dragon breeding is legal only in Natural Mainland Lairs and Noble Breeding Lairs.
+	P6
+	Afterlife Sterility & Noble Propulsion
+	Dragons with active state Skeleton, Angel, or Demon are rejected from entering the Breeding Den as Sire or Dam; wingless Noble dragons consecrated or desecrated strictly retain wingless loop propulsion.
+	P7
+	Stomach Weight & Raid Loot Bound
+	Swallowed cargo weight never exceeds Stomach(L); live Return Hex Range strictly reflects (RiderGearWeight + StomachCargoWeight) / Stomach(L) (0 cargo weight penalty for Star Void dragons); breaching NPC raiders can only steal treasury items up to their surviving mounts' combined stomach capacity.
+	P8
+	Hex Sortie & Ferry Range Bound
+	Manual and auto-battle sorties only execute on hexes within hexDist <= ReturnHexRange; one-way Rebasing between owned Lairs, Castles, or Mini-Lairs only executes within hexDist <= 2 x ReturnHexRange.
+	P9
+	1:1 Dynasty Bond & Recapture Reversion
+	Each adult Dynasty Royal binds to at most 1 dragon (1:1), and dragon permadeath atomically severs the bond on the same tick; force-wed Royals exhibit full loyalty until physically recaptured, reverting cleanly to their origin faction upon recapture.
+	P10
+	Dynamic Planar Top-4 Roster
+	Kingdom of Heaven and Kingdom of Hell always rank their 4 gauntlet waves from the match's Top 4 highest-level consecrated/desecrated dragons (backfilled by Level 4 Guardians/Fiends if fewer than 4 exist), assigning Dragon God / Draco Diablo strictly to Wave 4's strongest mount.
+	P11
+	Strict Faction Symmetry
+	All rival NPC Dragon Knight factions (FAC-01 through FAC-07) execute under identical physics, forging costs, hex-range formulas, and combat math as the player — zero hidden AI stat multipliers or cheats.
+	P12
+	Deterministic Auto-Battle Replay
+	Given identical RNG seed, world-state snapshot, and sortie command, headless Dynasty auto-battle resolution produces bit-identical HP, XP, casualty, and swallowed-cargo outcomes.
+
+
+P13
+	Monster Cap, Banner Flip & Wave Spread
+	Stored Monsters never exceed 4 in Natural Lairs, 6 in Castles, or 2 in Mid-Sea Mini-Lairs; regurgitating a swallowed Monster atomically flips its secondary Faction Banner to the new owner; newly stored Monsters default to an even spread across occupied Dragon Garrison Slots 1-4.
+	
+
+	11. Open Brainstorming & Scratchpad Notes
+* *

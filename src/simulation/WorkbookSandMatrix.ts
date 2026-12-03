@@ -1,0 +1,3294 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Dragon Joust — Workbook-Locked Cellular Falling-Sand & PixelFX Simulation Engine (v3.1)
+ *
+ * Pack each cell in `cells: Uint32Array` as:
+ *   [8-bit MaterialID (bits 0..7) | 8-bit Temp/Charge/Owner (bits 8..15) | 8-bit Lifetime/Variant (bits 16..23) | 1-bit UpdatedClock (bit 24)]
+ *
+ * Every material maps directly to the Dragon Joust v3.1 Workbook:
+ * - Axis Y Dragon Elements (12 Mortal + 2 Planar, including Y-M04 Tiger Stripe dual-color alternation)
+ * - Axis Z Breath Geometries (Z-01 Cone, Z-02 Screen-Wrapping DDA Beam, Z-03 Mortar Orb, Z-04 Lingering Cloud)
+ * - Axis W Noble Aura Wakes (W-A01 Cloud Mist, W-A02 Sea Water, W-A03 Wind Plume, W-A04 Rime Ash)
+ * - Axis LH Left-Hand Relics (LH-01 Relic Ward Shield, LH-02 Orbiting Satellites, LH-03 Vertical Staff, LH-04 DDA Javelin)
+ * - Section 3.5 Rider Gear Metallurgy (MAT-01 Bronze, MAT-02 Silver, MAT-03 Super-Conductive Gold, MAT-04 Insulated Dragon Bone)
+ * - Section 5.1 8 Biome Environments (ENV-01..ENV-P02)
+ * - Prism Invariants P1 (Bone Conservation), P2 (Floating Crown Buoyancy), P12 (Seeded Determinism)
+ */
+
+import { hex, PixelFxFrame } from 'pixelfx';
+import {
+  ColorSlotId,
+  EnvironmentId,
+  GemElement,
+  HeadSlotId,
+  LeftHandFormId,
+  MaterialSlotId,
+  PropulsionSlotId,
+} from '../game/types';
+
+export enum CellMat {
+  Empty = 0,
+  // Dragon Axis Y Elements (12 Mortal + 2 Planar)
+  Fire = 1, // Y-C01 Crimson / GEM-01
+  CinderAsh = 2, // Y-C01 byproduct / W-A04
+  Frost = 3, // Y-C02 Cobalt / GEM-02
+  RimeIce = 4, // Y-C02 frozen water / ENV-02
+  Lightning = 5, // Y-C03 Gold / GEM-03
+  VenomAcid = 6, // Y-C04 Emerald / GEM-04
+  HolyLight = 7, // Y-R01 Holy / Y-P01 Angel / GEM-05
+  DarkShadow = 8, // Y-R02 Dark / GEM-06
+  Hellfire = 9, // Y-P02 Demon / W-P02
+  ArcaneAether = 10, // Y-R03 Arcane / GEM-07
+  GhostMist = 11, // Y-R04 Ghost / GEM-08
+
+  // Axis W Noble Aura Wakes
+  CloudMist = 12, // W-A01 East Lung
+  SeaWater = 13, // W-A02 South Sea Dragon
+  WindPlume = 14, // W-A03 West Feathered Serpent
+  Steam = 15, // Fire + Water/Ice phase change
+
+  // Section 5.1 Biome Terrain & Hazards (ENV-01..ENV-P02)
+  Basalt = 16, // ENV-01 / ENV-05 solid stone
+  CrackedBasalt = 17, // ENV-01 smashable by Drake (X-C01) / Linnorm (X-N04)
+  Lava = 18, // ENV-01 / ENV-P02 floor hazard
+  ThermalUpdraft = 19, // ENV-01 / ENV-03 / ENV-P01 lift column
+  TimberBough = 20, // ENV-04 blocks vertical LH-03 Staff strikes
+  Obsidian = 21, // ENV-P02 crumbling platform
+  CloudLedge = 22, // ENV-P01 cycling solid/translucent platform
+
+  // Section 3.5 Rider Gear Material Masks & Physical Sprite Pixels (Transient per-frame stamps)
+  GearBronze = 23, // MAT-01 (1.15x weight, conductive)
+  GearSilver = 24, // MAT-02 (1.00x weight, conductive, bane vs Dark/Undead/Demon)
+  GearGold = 25, // MAT-03 (1.40x weight, SUPER-CONDUCTIVE vs Lightning)
+  GearDragonBone = 26, // MAT-04 (0.60x weight, insulated, acid-immune)
+  RelicWard = 27, // LH-01 Shield parry/ward barrier
+
+  // Physical Dragon / Monster Body Pixels & Protected Invariant Tokens (P1, P2)
+  DragonBody = 28, // Generic Monster / fallback physical voxel stamped per-frame
+  CrownToken = 29, // P2 Invulnerable Floating Crown anchor pixel
+  BoneToken = 30, // P1 Invulnerable Intact Remains / Sheep pickup pixel
+  IcicleShard = 31, // ENV-02 Falling high-damage icicle crystal
+
+  // Axis-Y Color-Specific "Dragon Sand" Body & Wing Materials (Transient living voxels;
+  // resistant/immune to own breath element, weak to counter-elements, NO chemical reaction
+  // until death when they transmute into elemental sand & drop Intact Bones per P1!)
+  DragonSandCrimson = 32, // Y-C01 Crimson (Fire)
+  DragonSandCobalt = 33, // Y-C02 Cobalt (Frost)
+  DragonSandGold = 34, // Y-C03 Gold (Lightning)
+  DragonSandEmerald = 35, // Y-C04 Emerald (Venom)
+  DragonSandHoly = 36, // Y-R01 Holy
+  DragonSandDark = 37, // Y-R02 Dark
+  DragonSandArcane = 38, // Y-R03 Arcane
+  DragonSandGhost = 39, // Y-R04 Ghost
+  DragonSandSkeleton = 40, // Y-M01 Skeleton
+  DragonSandStarVoid = 41, // Y-M02 Star Void
+  DragonSandMetal = 42, // Y-M03 Metal
+  DragonSandTiger = 43, // Y-M04 Tiger Stripe
+  DragonSandAngel = 44, // Y-P01 Angel
+  DragonSandDemon = 45, // Y-P02 Demon
+
+  // Physical Arena Resource & Gem Sand Sprite Materials
+  GemCrystal = 46, // GEM-01..GEM-08 crystalline sand sprite (explodes in Energy Nova if swallowed & jettisoned)
+  SheepWool = 47, // Live wandering/skipping Sheep wool sand (roasts into RoastLamb on Fire or Lightning contact!)
+  RoastLamb = 48, // Roasted sheep meal sand sprite (eat-only resource)
+  InvulnMetal = 49, // MET-01..MET-06 invulnerable coins & ingots (immune to destruction; physically kickable/explodable)
+}
+
+export type ReactionFxEvent =
+  | 'SPARK_BURST'
+  | 'STEAM_CLOUD'
+  | 'SHATTER_SHARDS'
+  | 'HOLY_PURGE';
+
+export type ReactionStatusEvent =
+  | 'BURN'
+  | 'CHILL'
+  | 'STUN'
+  | 'SUPER_STUN'
+  | 'CORRODE'
+  | 'DRAIN_FOCUS'
+  | 'GAIN_FOCUS'
+  | 'SILVER_BANE';
+
+export interface WorkbookReaction {
+  nextSource: CellMat;
+  nextTarget: CellMat;
+  fxSpawn?: ReactionFxEvent;
+  statusTarget?: ReactionStatusEvent;
+}
+
+// O(1) lookup key: (sourceMat << 8) | targetMat (supports full 8-bit 0..255 material ID space)
+export const WORKBOOK_REACTIONS = new Map<number, WorkbookReaction>();
+
+export function reactionKey(src: CellMat, dst: CellMat): number {
+  return ((src & 0xff) << 8) | (dst & 0xff);
+}
+
+export function bindReaction(
+  src: CellMat,
+  dst: CellMat,
+  rule: WorkbookReaction
+): void {
+  WORKBOOK_REACTIONS.set(reactionKey(src, dst), rule);
+}
+
+// 1. Elemental & Biome Synergies
+bindReaction(CellMat.Fire, CellMat.RimeIce, {
+  nextSource: CellMat.Steam,
+  nextTarget: CellMat.SeaWater,
+  fxSpawn: 'STEAM_CLOUD',
+});
+bindReaction(CellMat.Fire, CellMat.Frost, {
+  nextSource: CellMat.Steam,
+  nextTarget: CellMat.Steam,
+  fxSpawn: 'STEAM_CLOUD',
+});
+bindReaction(CellMat.Frost, CellMat.Fire, {
+  nextSource: CellMat.Steam,
+  nextTarget: CellMat.Steam,
+  fxSpawn: 'STEAM_CLOUD',
+});
+bindReaction(CellMat.Fire, CellMat.SeaWater, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.Steam,
+  fxSpawn: 'STEAM_CLOUD',
+});
+bindReaction(CellMat.SeaWater, CellMat.Fire, {
+  nextSource: CellMat.Steam,
+  nextTarget: CellMat.Empty,
+  fxSpawn: 'STEAM_CLOUD',
+});
+bindReaction(CellMat.SeaWater, CellMat.Lava, {
+  nextSource: CellMat.Steam,
+  nextTarget: CellMat.Obsidian,
+  fxSpawn: 'STEAM_CLOUD',
+});
+bindReaction(CellMat.Frost, CellMat.SeaWater, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.RimeIce,
+});
+bindReaction(CellMat.Fire, CellMat.TimberBough, {
+  nextSource: CellMat.Fire,
+  nextTarget: CellMat.CinderAsh, // Opens vertical lane for LH-03 Staffs in ENV-04
+});
+bindReaction(CellMat.Hellfire, CellMat.TimberBough, {
+  nextSource: CellMat.Hellfire,
+  nextTarget: CellMat.Fire,
+});
+bindReaction(CellMat.VenomAcid, CellMat.TimberBough, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.Empty,
+});
+bindReaction(CellMat.HolyLight, CellMat.DarkShadow, {
+  nextSource: CellMat.HolyLight,
+  nextTarget: CellMat.Empty,
+  fxSpawn: 'HOLY_PURGE',
+});
+bindReaction(CellMat.HolyLight, CellMat.Hellfire, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.Empty,
+  fxSpawn: 'HOLY_PURGE',
+});
+bindReaction(CellMat.DarkShadow, CellMat.HolyLight, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.Empty,
+  fxSpawn: 'HOLY_PURGE',
+});
+
+// 2. Rider Gear Metallurgy Reactions (MAT-01..MAT-04)
+bindReaction(CellMat.Lightning, CellMat.GearBronze, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.GearBronze,
+  fxSpawn: 'SPARK_BURST',
+  statusTarget: 'STUN',
+});
+bindReaction(CellMat.Lightning, CellMat.GearSilver, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.GearSilver,
+  fxSpawn: 'SPARK_BURST',
+  statusTarget: 'STUN',
+});
+bindReaction(CellMat.Lightning, CellMat.GearGold, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.GearGold,
+  fxSpawn: 'SPARK_BURST',
+  statusTarget: 'SUPER_STUN', // Gold's locked Lightning weakness (Section 3.5)
+});
+bindReaction(CellMat.Lightning, CellMat.GearDragonBone, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.GearDragonBone, // Non-conductive: zero stun
+});
+bindReaction(CellMat.VenomAcid, CellMat.GearDragonBone, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.GearDragonBone, // Acid-immune bone gear
+});
+bindReaction(CellMat.VenomAcid, CellMat.GearBronze, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.GearBronze,
+  statusTarget: 'CORRODE',
+});
+bindReaction(CellMat.VenomAcid, CellMat.GearSilver, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.GearSilver,
+  statusTarget: 'CORRODE',
+});
+bindReaction(CellMat.VenomAcid, CellMat.GearGold, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.GearGold,
+  statusTarget: 'CORRODE',
+});
+bindReaction(CellMat.DarkShadow, CellMat.GearSilver, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.GearSilver,
+  fxSpawn: 'HOLY_PURGE',
+  statusTarget: 'SILVER_BANE',
+});
+bindReaction(CellMat.Hellfire, CellMat.GearSilver, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.GearSilver,
+  fxSpawn: 'HOLY_PURGE',
+  statusTarget: 'SILVER_BANE',
+});
+bindReaction(CellMat.Fire, CellMat.GearBronze, {
+  nextSource: CellMat.CinderAsh,
+  nextTarget: CellMat.GearBronze,
+  statusTarget: 'BURN',
+});
+bindReaction(CellMat.Frost, CellMat.GearBronze, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.GearBronze,
+  statusTarget: 'CHILL',
+});
+bindReaction(CellMat.DarkShadow, CellMat.GearBronze, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.GearBronze,
+  statusTarget: 'DRAIN_FOCUS',
+});
+
+// 3. Physical Dragon & Monster Body Voxel Reactions (CellMat.DragonBody)
+bindReaction(CellMat.Fire, CellMat.DragonBody, {
+  nextSource: CellMat.CinderAsh,
+  nextTarget: CellMat.DragonBody,
+  fxSpawn: 'SPARK_BURST',
+  statusTarget: 'BURN',
+});
+bindReaction(CellMat.Lava, CellMat.DragonBody, {
+  nextSource: CellMat.Fire,
+  nextTarget: CellMat.DragonBody,
+  fxSpawn: 'SPARK_BURST',
+  statusTarget: 'BURN',
+});
+bindReaction(CellMat.Hellfire, CellMat.DragonBody, {
+  nextSource: CellMat.CinderAsh,
+  nextTarget: CellMat.DragonBody,
+  fxSpawn: 'SPARK_BURST',
+  statusTarget: 'BURN',
+});
+bindReaction(CellMat.Frost, CellMat.DragonBody, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.DragonBody,
+  statusTarget: 'CHILL',
+});
+bindReaction(CellMat.Lightning, CellMat.DragonBody, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.DragonBody,
+  fxSpawn: 'SPARK_BURST',
+  statusTarget: 'STUN',
+});
+bindReaction(CellMat.VenomAcid, CellMat.DragonBody, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.DragonBody,
+  statusTarget: 'CORRODE',
+});
+bindReaction(CellMat.HolyLight, CellMat.DragonBody, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.DragonBody,
+  fxSpawn: 'HOLY_PURGE',
+  statusTarget: 'SILVER_BANE',
+});
+bindReaction(CellMat.DarkShadow, CellMat.DragonBody, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.DragonBody,
+  statusTarget: 'DRAIN_FOCUS',
+});
+bindReaction(CellMat.ArcaneAether, CellMat.DragonBody, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.DragonBody,
+  fxSpawn: 'SPARK_BURST',
+  statusTarget: 'STUN',
+});
+bindReaction(CellMat.GhostMist, CellMat.DragonBody, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.DragonBody,
+  statusTarget: 'CHILL',
+});
+bindReaction(CellMat.IcicleShard, CellMat.DragonBody, {
+  nextSource: CellMat.Frost,
+  nextTarget: CellMat.DragonBody,
+  fxSpawn: 'SHATTER_SHARDS',
+  statusTarget: 'CHILL',
+});
+
+// ============================================================================
+// CELL PACKING & UNPACKING HELPERS
+// ============================================================================
+
+export function packCell(
+  mat: CellMat,
+  ownerOrCharge = 0,
+  lifeOrVariant = 120,
+  clockBit = 0
+): number {
+  return (
+    (mat & 0xff) |
+    ((ownerOrCharge & 0xff) << 8) |
+    ((lifeOrVariant & 0xff) << 16) |
+    ((clockBit & 1) << 24)
+  ) >>> 0;
+}
+
+export function unpackMat(cell: number): CellMat {
+  return (cell & 0xff) as CellMat;
+}
+
+export function unpackOwner(cell: number): number {
+  return (cell >>> 8) & 0xff;
+}
+
+export function unpackLife(cell: number): number {
+  return (cell >>> 16) & 0xff;
+}
+
+export function unpackClock(cell: number): number {
+  return (cell >>> 24) & 1;
+}
+
+/**
+ * Owner bitmask flags stored in bits 8..15:
+ * 1 = Player-owned cell/sprite, 2 = Enemy-owned cell/sprite, 0 = Neutral/Biome
+ */
+export const CELL_OWNER_NEUTRAL = 0;
+export const CELL_OWNER_PLAYER = 1;
+export const CELL_OWNER_ENEMY = 2;
+
+/**
+ * Returns true if the material is one of the 14 Axis-Y color-specific Dragon Sand
+ * body/wing materials. Living Dragon Sand never chemically transmutes into water/steam/ash
+ * until the dragon dies (post-mortem death reaction).
+ */
+export function isDragonSandMat(mat: CellMat): boolean {
+  return mat >= CellMat.DragonSandCrimson && mat <= CellMat.DragonSandDemon;
+}
+
+/**
+ * Returns true if the material is a transient per-frame sprite stamp that gets
+ * cleared and re-stamped from the moving 3D rigs each tick.
+ */
+export function isTransientSpriteMat(mat: CellMat): boolean {
+  return (
+    isDragonSandMat(mat) ||
+    mat === CellMat.GearBronze ||
+    mat === CellMat.GearSilver ||
+    mat === CellMat.GearGold ||
+    mat === CellMat.GearDragonBone ||
+    mat === CellMat.RelicWard ||
+    mat === CellMat.DragonBody ||
+    mat === CellMat.CrownToken ||
+    mat === CellMat.BoneToken ||
+    mat === CellMat.GemCrystal ||
+    mat === CellMat.SheepWool ||
+    mat === CellMat.RoastLamb ||
+    mat === CellMat.InvulnMetal
+  );
+}
+
+/**
+ * Returns 'FIRE' or 'LIGHTNING' if a falling-sand material can roast a live Wool Sheep
+ * into a Roast Lamb resource on contact, or null otherwise.
+ */
+export function isRoastingMaterial(mat: CellMat): 'FIRE' | 'LIGHTNING' | null {
+  if (
+    mat === CellMat.Fire ||
+    mat === CellMat.Lava ||
+    mat === CellMat.Hellfire ||
+    mat === CellMat.CinderAsh
+  ) {
+    return 'FIRE';
+  }
+  if (mat === CellMat.Lightning) {
+    return 'LIGHTNING';
+  }
+  return null;
+}
+
+/**
+ * Returns true if the material is a static or phase-solid terrain platform cell.
+ */
+export function isSolidTerrainMat(mat: CellMat, cloudPhaseSolid = true): boolean {
+  if (
+    mat === CellMat.Basalt ||
+    mat === CellMat.CrackedBasalt ||
+    mat === CellMat.RimeIce ||
+    mat === CellMat.TimberBough ||
+    mat === CellMat.Obsidian
+  ) {
+    return true;
+  }
+  if (mat === CellMat.CloudLedge) {
+    return cloudPhaseSolid;
+  }
+  return false;
+}
+
+// ============================================================================
+// MATERIAL COLOR PALETTES (ABGR UINT32 FOR PIXELFX FRAMEBUFFER)
+// ============================================================================
+
+const MAT_PALETTES: Record<CellMat, [number, number, number]> = {
+  [CellMat.Empty]: [0, 0, 0],
+  [CellMat.Fire]: [
+    hex('#fef08a') >>> 0,
+    hex('#f97316') >>> 0,
+    hex('#dc2626') >>> 0,
+  ],
+  [CellMat.CinderAsh]: [
+    hex('#fb923c') >>> 0,
+    hex('#57534e') >>> 0,
+    hex('#292524') >>> 0,
+  ],
+  [CellMat.Frost]: [
+    hex('#ffffff') >>> 0,
+    hex('#7dd3fc') >>> 0,
+    hex('#0284c7') >>> 0,
+  ],
+  [CellMat.RimeIce]: [
+    hex('#e0f2fe') >>> 0,
+    hex('#38bdf8') >>> 0,
+    hex('#0369a1') >>> 0,
+  ],
+  [CellMat.Lightning]: [
+    hex('#ffffff') >>> 0,
+    hex('#fef08a') >>> 0,
+    hex('#eab308') >>> 0,
+  ],
+  [CellMat.VenomAcid]: [
+    hex('#dcfce7') >>> 0,
+    hex('#4ade80') >>> 0,
+    hex('#16a34a') >>> 0,
+  ],
+  [CellMat.HolyLight]: [
+    hex('#ffffff') >>> 0,
+    hex('#fef08a') >>> 0,
+    hex('#f59e0b') >>> 0,
+  ],
+  [CellMat.DarkShadow]: [
+    hex('#c4b5fd') >>> 0,
+    hex('#7c3aed') >>> 0,
+    hex('#2e1065') >>> 0,
+  ],
+  [CellMat.Hellfire]: [
+    hex('#fda4af') >>> 0,
+    hex('#e11d48') >>> 0,
+    hex('#881337') >>> 0,
+  ],
+  [CellMat.ArcaneAether]: [
+    hex('#e0e7ff') >>> 0,
+    hex('#818cf8') >>> 0,
+    hex('#4338ca') >>> 0,
+  ],
+  [CellMat.GhostMist]: [
+    hex('#ccfbf1') >>> 0,
+    hex('#2dd4bf') >>> 0,
+    hex('#0f766e') >>> 0,
+  ],
+  [CellMat.CloudMist]: [
+    hex('#f8fafc') >>> 0,
+    hex('#e2e8f0') >>> 0,
+    hex('#94a3b8') >>> 0,
+  ],
+  [CellMat.SeaWater]: [
+    hex('#bae6fd') >>> 0,
+    hex('#0ea5e9') >>> 0,
+    hex('#0369a1') >>> 0,
+  ],
+  [CellMat.WindPlume]: [
+    hex('#f1f5f9') >>> 0,
+    hex('#cbd5e1') >>> 0,
+    hex('#64748b') >>> 0,
+  ],
+  [CellMat.Steam]: [
+    hex('#ffffff') >>> 0,
+    hex('#cbd5e1') >>> 0,
+    hex('#94a3b8') >>> 0,
+  ],
+  [CellMat.Basalt]: [
+    hex('#64748b') >>> 0,
+    hex('#475569') >>> 0,
+    hex('#1e293b') >>> 0,
+  ],
+  [CellMat.CrackedBasalt]: [
+    hex('#fb923c') >>> 0,
+    hex('#64748b') >>> 0,
+    hex('#334155') >>> 0,
+  ],
+  [CellMat.Lava]: [
+    hex('#fef08a') >>> 0,
+    hex('#f97316') >>> 0,
+    hex('#b91c1c') >>> 0,
+  ],
+  [CellMat.ThermalUpdraft]: [
+    hex('#fed7aa') >>> 0,
+    hex('#fb923c') >>> 0,
+    hex('#7c2d12') >>> 0,
+  ],
+  [CellMat.TimberBough]: [
+    hex('#a16207') >>> 0,
+    hex('#713f12') >>> 0,
+    hex('#422006') >>> 0,
+  ],
+  [CellMat.Obsidian]: [
+    hex('#a855f7') >>> 0,
+    hex('#3b0764') >>> 0,
+    hex('#1e1b4b') >>> 0,
+  ],
+  [CellMat.CloudLedge]: [
+    hex('#fef9c3') >>> 0,
+    hex('#fde047') >>> 0,
+    hex('#ca8a04') >>> 0,
+  ],
+  [CellMat.GearBronze]: [
+    hex('#fbbf24') >>> 0,
+    hex('#d97706') >>> 0,
+    hex('#78350f') >>> 0,
+  ],
+  [CellMat.GearSilver]: [
+    hex('#f8fafc') >>> 0,
+    hex('#cbd5e1') >>> 0,
+    hex('#475569') >>> 0,
+  ],
+  [CellMat.GearGold]: [
+    hex('#fef08a') >>> 0,
+    hex('#facc15') >>> 0,
+    hex('#a16207') >>> 0,
+  ],
+  [CellMat.GearDragonBone]: [
+    hex('#ffffff') >>> 0,
+    hex('#e7e5e4') >>> 0,
+    hex('#78716c') >>> 0,
+  ],
+  [CellMat.RelicWard]: [
+    hex('#ffffff') >>> 0,
+    hex('#38bdf8') >>> 0,
+    hex('#0284c7') >>> 0,
+  ],
+  [CellMat.DragonBody]: [
+    hex('#f8fafc') >>> 0,
+    hex('#94a3b8') >>> 0,
+    hex('#334155') >>> 0,
+  ],
+  [CellMat.CrownToken]: [
+    hex('#ffffff') >>> 0,
+    hex('#facc15') >>> 0,
+    hex('#ca8a04') >>> 0,
+  ],
+  [CellMat.BoneToken]: [
+    hex('#ffffff') >>> 0,
+    hex('#e4e4e7') >>> 0,
+    hex('#71717a') >>> 0,
+  ],
+  [CellMat.IcicleShard]: [
+    hex('#ffffff') >>> 0,
+    hex('#bae6fd') >>> 0,
+    hex('#0284c7') >>> 0,
+  ],
+  [CellMat.DragonSandCrimson]: [
+    hex('#fca5a5') >>> 0,
+    hex('#dc2626') >>> 0,
+    hex('#7f1d1d') >>> 0,
+  ],
+  [CellMat.DragonSandCobalt]: [
+    hex('#bae6fd') >>> 0,
+    hex('#0284c7') >>> 0,
+    hex('#0c4a6e') >>> 0,
+  ],
+  [CellMat.DragonSandGold]: [
+    hex('#fef08a') >>> 0,
+    hex('#eab308') >>> 0,
+    hex('#854d0e') >>> 0,
+  ],
+  [CellMat.DragonSandEmerald]: [
+    hex('#86efac') >>> 0,
+    hex('#16a34a') >>> 0,
+    hex('#14532d') >>> 0,
+  ],
+  [CellMat.DragonSandHoly]: [
+    hex('#ffffff') >>> 0,
+    hex('#fef08a') >>> 0,
+    hex('#ca8a04') >>> 0,
+  ],
+  [CellMat.DragonSandDark]: [
+    hex('#c4b5fd') >>> 0,
+    hex('#6d28d9') >>> 0,
+    hex('#2e1065') >>> 0,
+  ],
+  [CellMat.DragonSandArcane]: [
+    hex('#c7d2fe') >>> 0,
+    hex('#6366f1') >>> 0,
+    hex('#312e81') >>> 0,
+  ],
+  [CellMat.DragonSandGhost]: [
+    hex('#99f6e4') >>> 0,
+    hex('#14b8a6') >>> 0,
+    hex('#134e4a') >>> 0,
+  ],
+  [CellMat.DragonSandSkeleton]: [
+    hex('#f5f5f4') >>> 0,
+    hex('#d6d3d1') >>> 0,
+    hex('#57534e') >>> 0,
+  ],
+  [CellMat.DragonSandStarVoid]: [
+    hex('#e0e7ff') >>> 0,
+    hex('#4338ca') >>> 0,
+    hex('#0f172a') >>> 0,
+  ],
+  [CellMat.DragonSandMetal]: [
+    hex('#f8fafc') >>> 0,
+    hex('#94a3b8') >>> 0,
+    hex('#334155') >>> 0,
+  ],
+  [CellMat.DragonSandTiger]: [
+    hex('#fdba74') >>> 0,
+    hex('#ea580c') >>> 0,
+    hex('#1e293b') >>> 0,
+  ],
+  [CellMat.DragonSandAngel]: [
+    hex('#ffffff') >>> 0,
+    hex('#fde047') >>> 0,
+    hex('#d97706') >>> 0,
+  ],
+  [CellMat.DragonSandDemon]: [
+    hex('#fda4af') >>> 0,
+    hex('#e11d48') >>> 0,
+    hex('#4c0519') >>> 0,
+  ],
+  [CellMat.GemCrystal]: [
+    hex('#ffffff') >>> 0,
+    hex('#38bdf8') >>> 0,
+    hex('#0284c7') >>> 0,
+  ],
+  [CellMat.SheepWool]: [
+    hex('#ffffff') >>> 0,
+    hex('#f5f5f4') >>> 0,
+    hex('#d6d3d1') >>> 0,
+  ],
+  [CellMat.RoastLamb]: [
+    hex('#fde68a') >>> 0,
+    hex('#b45309') >>> 0,
+    hex('#78350f') >>> 0,
+  ],
+  [CellMat.InvulnMetal]: [
+    hex('#fef9c3') >>> 0,
+    hex('#eab308') >>> 0,
+    hex('#92400e') >>> 0,
+  ],
+};
+
+// ============================================================================
+// COLOR-SPECIFIC DRAGON SAND PROFILES (IMMUNITIES, WEAKNESSES & DEATH MELTS)
+// ============================================================================
+
+export type DragonSandAffinity = 'IMMUNE' | 'RESIST' | 'NEUTRAL' | 'WEAK';
+
+export interface DragonDeathTransform {
+  burstMat: CellMat;
+  secondaryMat?: CellMat;
+  fxEvent?: ReactionFxEvent;
+  popupLabel: string;
+}
+
+export interface DragonSandProfile {
+  colorId: ColorSlotId;
+  sandMat: CellMat;
+  label: string;
+  immuneMats: readonly CellMat[];
+  resistantMats: readonly CellMat[];
+  weakMats: readonly CellMat[];
+  defaultDeathMat: CellMat;
+  defaultDeathLabel: string;
+  deathTransformByKiller: Partial<Record<CellMat, DragonDeathTransform>>;
+}
+
+export const DRAGON_SAND_PROFILES: Record<ColorSlotId, DragonSandProfile> = {
+  'Y-C01': {
+    colorId: 'Y-C01',
+    sandMat: CellMat.DragonSandCrimson,
+    label: 'Crimson Ember-Scale Sand',
+    immuneMats: [CellMat.Fire, CellMat.CinderAsh, CellMat.Lava],
+    resistantMats: [CellMat.Hellfire, CellMat.Steam],
+    weakMats: [CellMat.Frost, CellMat.RimeIce, CellMat.SeaWater, CellMat.IcicleShard],
+    defaultDeathMat: CellMat.CinderAsh,
+    defaultDeathLabel: 'REDUCED TO CINDERS!',
+    deathTransformByKiller: {
+      [CellMat.Frost]: {
+        burstMat: CellMat.Obsidian,
+        secondaryMat: CellMat.Steam,
+        fxEvent: 'STEAM_CLOUD',
+        popupLabel: 'QUENCHED TO OBSIDIAN!',
+      },
+      [CellMat.RimeIce]: {
+        burstMat: CellMat.Obsidian,
+        secondaryMat: CellMat.Steam,
+        fxEvent: 'STEAM_CLOUD',
+        popupLabel: 'QUENCHED TO OBSIDIAN!',
+      },
+      [CellMat.SeaWater]: {
+        burstMat: CellMat.Obsidian,
+        secondaryMat: CellMat.Steam,
+        fxEvent: 'STEAM_CLOUD',
+        popupLabel: 'QUENCHED TO OBSIDIAN!',
+      },
+      [CellMat.IcicleShard]: {
+        burstMat: CellMat.Obsidian,
+        secondaryMat: CellMat.Steam,
+        fxEvent: 'STEAM_CLOUD',
+        popupLabel: 'QUENCHED TO OBSIDIAN!',
+      },
+    },
+  },
+  'Y-C02': {
+    colorId: 'Y-C02',
+    sandMat: CellMat.DragonSandCobalt,
+    label: 'Cobalt Frost-Scale Sand',
+    immuneMats: [CellMat.Frost, CellMat.RimeIce, CellMat.IcicleShard],
+    resistantMats: [CellMat.SeaWater],
+    weakMats: [CellMat.Fire, CellMat.Lava, CellMat.Hellfire],
+    defaultDeathMat: CellMat.RimeIce,
+    defaultDeathLabel: 'SHATTERED RIME!',
+    deathTransformByKiller: {
+      [CellMat.Fire]: {
+        burstMat: CellMat.SeaWater,
+        secondaryMat: CellMat.Steam,
+        fxEvent: 'STEAM_CLOUD',
+        popupLabel: 'MELTED INTO WATER!',
+      },
+      [CellMat.Lava]: {
+        burstMat: CellMat.SeaWater,
+        secondaryMat: CellMat.Steam,
+        fxEvent: 'STEAM_CLOUD',
+        popupLabel: 'MELTED INTO WATER!',
+      },
+      [CellMat.Hellfire]: {
+        burstMat: CellMat.SeaWater,
+        secondaryMat: CellMat.Steam,
+        fxEvent: 'STEAM_CLOUD',
+        popupLabel: 'MELTED INTO WATER!',
+      },
+      [CellMat.Lightning]: {
+        burstMat: CellMat.IcicleShard,
+        fxEvent: 'SHATTER_SHARDS',
+        popupLabel: 'SHATTERED ICE!',
+      },
+    },
+  },
+  'Y-C03': {
+    colorId: 'Y-C03',
+    sandMat: CellMat.DragonSandGold,
+    label: 'Gold Storm-Scale Sand',
+    immuneMats: [CellMat.Lightning],
+    resistantMats: [CellMat.WindPlume, CellMat.CloudMist],
+    weakMats: [CellMat.VenomAcid, CellMat.DarkShadow],
+    defaultDeathMat: CellMat.CinderAsh,
+    defaultDeathLabel: 'DISCHARGED ASH!',
+    deathTransformByKiller: {
+      [CellMat.VenomAcid]: {
+        burstMat: CellMat.VenomAcid,
+        secondaryMat: CellMat.CinderAsh,
+        fxEvent: 'SPARK_BURST',
+        popupLabel: 'CORRODED TO SLAG!',
+      },
+      [CellMat.Frost]: {
+        burstMat: CellMat.Lightning,
+        secondaryMat: CellMat.Steam,
+        fxEvent: 'SPARK_BURST',
+        popupLabel: 'SHORT-CIRCUITED!',
+      },
+      [CellMat.SeaWater]: {
+        burstMat: CellMat.Lightning,
+        secondaryMat: CellMat.Steam,
+        fxEvent: 'SPARK_BURST',
+        popupLabel: 'SHORT-CIRCUITED!',
+      },
+    },
+  },
+  'Y-C04': {
+    colorId: 'Y-C04',
+    sandMat: CellMat.DragonSandEmerald,
+    label: 'Emerald Venom-Scale Sand',
+    immuneMats: [CellMat.VenomAcid],
+    resistantMats: [CellMat.SeaWater],
+    weakMats: [CellMat.Fire, CellMat.Lava, CellMat.Hellfire, CellMat.HolyLight],
+    defaultDeathMat: CellMat.VenomAcid,
+    defaultDeathLabel: 'DISSOLVED INTO ACID!',
+    deathTransformByKiller: {
+      [CellMat.Fire]: {
+        burstMat: CellMat.CinderAsh,
+        secondaryMat: CellMat.Steam,
+        fxEvent: 'STEAM_CLOUD',
+        popupLabel: 'VAPORIZED TOXIN!',
+      },
+      [CellMat.Lava]: {
+        burstMat: CellMat.CinderAsh,
+        secondaryMat: CellMat.Steam,
+        fxEvent: 'STEAM_CLOUD',
+        popupLabel: 'VAPORIZED TOXIN!',
+      },
+      [CellMat.Hellfire]: {
+        burstMat: CellMat.CinderAsh,
+        secondaryMat: CellMat.Steam,
+        fxEvent: 'STEAM_CLOUD',
+        popupLabel: 'VAPORIZED TOXIN!',
+      },
+      [CellMat.HolyLight]: {
+        burstMat: CellMat.SeaWater,
+        fxEvent: 'HOLY_PURGE',
+        popupLabel: 'PURIFIED TO WATER!',
+      },
+    },
+  },
+  'Y-R01': {
+    colorId: 'Y-R01',
+    sandMat: CellMat.DragonSandHoly,
+    label: 'Holy Radiant-Scale Sand',
+    immuneMats: [CellMat.HolyLight],
+    resistantMats: [CellMat.CloudMist, CellMat.Fire],
+    weakMats: [CellMat.DarkShadow, CellMat.Hellfire],
+    defaultDeathMat: CellMat.HolyLight,
+    defaultDeathLabel: 'DISPERSED RADIANCE!',
+    deathTransformByKiller: {
+      [CellMat.DarkShadow]: {
+        burstMat: CellMat.CinderAsh,
+        secondaryMat: CellMat.DarkShadow,
+        fxEvent: 'HOLY_PURGE',
+        popupLabel: 'ECLIPSED TO ASH!',
+      },
+      [CellMat.Hellfire]: {
+        burstMat: CellMat.CinderAsh,
+        secondaryMat: CellMat.DarkShadow,
+        fxEvent: 'HOLY_PURGE',
+        popupLabel: 'ECLIPSED TO ASH!',
+      },
+    },
+  },
+  'Y-R02': {
+    colorId: 'Y-R02',
+    sandMat: CellMat.DragonSandDark,
+    label: 'Dark Umbral-Scale Sand',
+    immuneMats: [CellMat.DarkShadow],
+    resistantMats: [CellMat.GhostMist, CellMat.Hellfire],
+    weakMats: [CellMat.HolyLight],
+    defaultDeathMat: CellMat.DarkShadow,
+    defaultDeathLabel: 'COLLAPSED SHADOW!',
+    deathTransformByKiller: {
+      [CellMat.HolyLight]: {
+        burstMat: CellMat.CinderAsh,
+        secondaryMat: CellMat.HolyLight,
+        fxEvent: 'HOLY_PURGE',
+        popupLabel: 'PURGED INTO LIGHT!',
+      },
+    },
+  },
+  'Y-R03': {
+    colorId: 'Y-R03',
+    sandMat: CellMat.DragonSandArcane,
+    label: 'Arcane Aether-Scale Sand',
+    immuneMats: [CellMat.ArcaneAether],
+    resistantMats: [CellMat.Lightning],
+    weakMats: [CellMat.DarkShadow, CellMat.GhostMist],
+    defaultDeathMat: CellMat.ArcaneAether,
+    defaultDeathLabel: 'UNRAVELED AETHER!',
+    deathTransformByKiller: {
+      [CellMat.DarkShadow]: {
+        burstMat: CellMat.ArcaneAether,
+        secondaryMat: CellMat.Steam,
+        fxEvent: 'SPARK_BURST',
+        popupLabel: 'AETHER RUPTURE!',
+      },
+      [CellMat.GhostMist]: {
+        burstMat: CellMat.ArcaneAether,
+        secondaryMat: CellMat.Steam,
+        fxEvent: 'SPARK_BURST',
+        popupLabel: 'AETHER RUPTURE!',
+      },
+    },
+  },
+  'Y-R04': {
+    colorId: 'Y-R04',
+    sandMat: CellMat.DragonSandGhost,
+    label: 'Spectral Ectoplasm Sand',
+    immuneMats: [CellMat.GhostMist, CellMat.VenomAcid],
+    resistantMats: [CellMat.Frost],
+    weakMats: [CellMat.HolyLight, CellMat.ArcaneAether],
+    defaultDeathMat: CellMat.GhostMist,
+    defaultDeathLabel: 'DISSIPATED MIST!',
+    deathTransformByKiller: {
+      [CellMat.HolyLight]: {
+        burstMat: CellMat.CloudMist,
+        secondaryMat: CellMat.HolyLight,
+        fxEvent: 'HOLY_PURGE',
+        popupLabel: 'BANISHED TO MIST!',
+      },
+    },
+  },
+  'Y-M01': {
+    colorId: 'Y-M01',
+    sandMat: CellMat.DragonSandSkeleton,
+    label: 'Ossuary Bone-Dust Sand',
+    immuneMats: [CellMat.CinderAsh, CellMat.VenomAcid, CellMat.DarkShadow],
+    resistantMats: [CellMat.Frost, CellMat.Lightning],
+    weakMats: [CellMat.HolyLight, CellMat.Fire, CellMat.Hellfire],
+    defaultDeathMat: CellMat.CinderAsh,
+    defaultDeathLabel: 'CRUMBLED TO DUST!',
+    deathTransformByKiller: {
+      [CellMat.HolyLight]: {
+        burstMat: CellMat.CinderAsh,
+        secondaryMat: CellMat.HolyLight,
+        fxEvent: 'HOLY_PURGE',
+        popupLabel: 'TURNED TO DUST!',
+      },
+    },
+  },
+  'Y-M02': {
+    colorId: 'Y-M02',
+    sandMat: CellMat.DragonSandStarVoid,
+    label: 'Star-Void Cosmic Sand',
+    immuneMats: [CellMat.ArcaneAether, CellMat.DarkShadow],
+    resistantMats: [CellMat.Frost, CellMat.GhostMist],
+    weakMats: [CellMat.HolyLight, CellMat.Lightning],
+    defaultDeathMat: CellMat.ArcaneAether,
+    defaultDeathLabel: 'STARFALL COLLAPSE!',
+    deathTransformByKiller: {
+      [CellMat.HolyLight]: {
+        burstMat: CellMat.Obsidian,
+        secondaryMat: CellMat.ArcaneAether,
+        fxEvent: 'SHATTER_SHARDS',
+        popupLabel: 'COLLAPSED STAR!',
+      },
+    },
+  },
+  'Y-M03': {
+    colorId: 'Y-M03',
+    sandMat: CellMat.DragonSandMetal,
+    label: 'Forged Metal-Scale Sand',
+    immuneMats: [CellMat.Fire, CellMat.CinderAsh, CellMat.Lava],
+    resistantMats: [CellMat.Frost, CellMat.IcicleShard],
+    weakMats: [CellMat.Lightning, CellMat.VenomAcid],
+    defaultDeathMat: CellMat.CinderAsh,
+    defaultDeathLabel: 'SHATTERED IRON!',
+    deathTransformByKiller: {
+      [CellMat.VenomAcid]: {
+        burstMat: CellMat.VenomAcid,
+        secondaryMat: CellMat.CinderAsh,
+        fxEvent: 'STEAM_CLOUD',
+        popupLabel: 'DISSOLVED METAL!',
+      },
+      [CellMat.Lightning]: {
+        burstMat: CellMat.Lava,
+        secondaryMat: CellMat.CinderAsh,
+        fxEvent: 'SPARK_BURST',
+        popupLabel: 'ARC-MELTED SLAG!',
+      },
+      [CellMat.Hellfire]: {
+        burstMat: CellMat.Lava,
+        secondaryMat: CellMat.CinderAsh,
+        fxEvent: 'SPARK_BURST',
+        popupLabel: 'SMELTED TO SLAG!',
+      },
+    },
+  },
+  'Y-M04': {
+    colorId: 'Y-M04',
+    sandMat: CellMat.DragonSandTiger,
+    label: 'Tiger-Stripe Hybrid Sand',
+    immuneMats: [CellMat.Fire, CellMat.CinderAsh],
+    resistantMats: [],
+    weakMats: [CellMat.DarkShadow, CellMat.ArcaneAether],
+    defaultDeathMat: CellMat.CinderAsh,
+    defaultDeathLabel: 'SHATTERED HYBRID!',
+    deathTransformByKiller: {
+      [CellMat.Frost]: {
+        burstMat: CellMat.Steam,
+        secondaryMat: CellMat.CinderAsh,
+        fxEvent: 'STEAM_CLOUD',
+        popupLabel: 'QUENCHED HYBRID!',
+      },
+      [CellMat.SeaWater]: {
+        burstMat: CellMat.Steam,
+        secondaryMat: CellMat.CinderAsh,
+        fxEvent: 'STEAM_CLOUD',
+        popupLabel: 'QUENCHED HYBRID!',
+      },
+    },
+  },
+  'Y-P01': {
+    colorId: 'Y-P01',
+    sandMat: CellMat.DragonSandAngel,
+    label: 'Seraphic Halo-Scale Sand',
+    immuneMats: [CellMat.HolyLight, CellMat.CloudMist],
+    resistantMats: [CellMat.Fire, CellMat.Lightning],
+    weakMats: [CellMat.DarkShadow, CellMat.Hellfire],
+    defaultDeathMat: CellMat.HolyLight,
+    defaultDeathLabel: 'ASCENDED LIGHT!',
+    deathTransformByKiller: {
+      [CellMat.DarkShadow]: {
+        burstMat: CellMat.CinderAsh,
+        secondaryMat: CellMat.CloudMist,
+        fxEvent: 'HOLY_PURGE',
+        popupLabel: 'FALLEN FEATHERS!',
+      },
+      [CellMat.Hellfire]: {
+        burstMat: CellMat.CinderAsh,
+        secondaryMat: CellMat.CloudMist,
+        fxEvent: 'HOLY_PURGE',
+        popupLabel: 'FALLEN FEATHERS!',
+      },
+    },
+  },
+  'Y-P02': {
+    colorId: 'Y-P02',
+    sandMat: CellMat.DragonSandDemon,
+    label: 'Brimstone Infernal-Scale Sand',
+    immuneMats: [CellMat.Hellfire, CellMat.Fire, CellMat.Lava, CellMat.CinderAsh],
+    resistantMats: [CellMat.DarkShadow, CellMat.VenomAcid],
+    weakMats: [CellMat.HolyLight, CellMat.Frost, CellMat.SeaWater],
+    defaultDeathMat: CellMat.Hellfire,
+    defaultDeathLabel: 'RETURNED TO BRIMSTONE!',
+    deathTransformByKiller: {
+      [CellMat.HolyLight]: {
+        burstMat: CellMat.CinderAsh,
+        secondaryMat: CellMat.HolyLight,
+        fxEvent: 'HOLY_PURGE',
+        popupLabel: 'EXORCISED TO ASH!',
+      },
+      [CellMat.Frost]: {
+        burstMat: CellMat.Obsidian,
+        secondaryMat: CellMat.Steam,
+        fxEvent: 'STEAM_CLOUD',
+        popupLabel: 'QUENCHED BRIMSTONE!',
+      },
+      [CellMat.SeaWater]: {
+        burstMat: CellMat.Obsidian,
+        secondaryMat: CellMat.Steam,
+        fxEvent: 'STEAM_CLOUD',
+        popupLabel: 'QUENCHED BRIMSTONE!',
+      },
+    },
+  },
+};
+
+export function dragonColorToDragonSandMat(colorId: ColorSlotId): CellMat {
+  return DRAGON_SAND_PROFILES[colorId]?.sandMat ?? CellMat.DragonSandCrimson;
+}
+
+const DRAGON_SAND_MAT_TO_COLOR: Partial<Record<CellMat, ColorSlotId>> = {
+  [CellMat.DragonSandCrimson]: 'Y-C01',
+  [CellMat.DragonSandCobalt]: 'Y-C02',
+  [CellMat.DragonSandGold]: 'Y-C03',
+  [CellMat.DragonSandEmerald]: 'Y-C04',
+  [CellMat.DragonSandHoly]: 'Y-R01',
+  [CellMat.DragonSandDark]: 'Y-R02',
+  [CellMat.DragonSandArcane]: 'Y-R03',
+  [CellMat.DragonSandGhost]: 'Y-R04',
+  [CellMat.DragonSandSkeleton]: 'Y-M01',
+  [CellMat.DragonSandStarVoid]: 'Y-M02',
+  [CellMat.DragonSandMetal]: 'Y-M03',
+  [CellMat.DragonSandTiger]: 'Y-M04',
+  [CellMat.DragonSandAngel]: 'Y-P01',
+  [CellMat.DragonSandDemon]: 'Y-P02',
+};
+
+export function dragonSandMatToColorSlot(mat: CellMat): ColorSlotId | null {
+  return DRAGON_SAND_MAT_TO_COLOR[mat] ?? null;
+}
+
+export function cellMatToStatusEvent(mat: CellMat): ReactionStatusEvent | undefined {
+  switch (mat) {
+    case CellMat.Fire:
+    case CellMat.Lava:
+    case CellMat.Hellfire:
+    case CellMat.CinderAsh:
+      return 'BURN';
+    case CellMat.Frost:
+    case CellMat.RimeIce:
+    case CellMat.IcicleShard:
+    case CellMat.GhostMist:
+    case CellMat.SeaWater:
+      return 'CHILL';
+    case CellMat.Lightning:
+    case CellMat.ArcaneAether:
+      return 'STUN';
+    case CellMat.VenomAcid:
+      return 'CORRODE';
+    case CellMat.HolyLight:
+      return 'SILVER_BANE';
+    case CellMat.DarkShadow:
+      return 'DRAIN_FOCUS';
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Evaluates living Dragon Sand contact against an incoming elemental CellMat.
+ * Enforces:
+ * 1. Immunity to the dragon's own breath/elemental color (e.g., Crimson & Metal immune to Fire;
+ *    Cobalt immune to Frost/Ice; Tiger Stripe immune to both primary and secondary colors).
+ * 2. Amplified damage (1.55x) from counter-elements (e.g., Cobalt weak to Fire; Metal weak to Lightning/Acid).
+ * 3. NO cellular transmutation reaction while alive — living Dragon Sand stays intact until 0 HP!
+ */
+export function evaluateDragonSandContact(
+  incomingMat: CellMat,
+  defenderColor: ColorSlotId,
+  defenderSecondaryColor?: ColorSlotId
+): {
+  affinity: DragonSandAffinity;
+  damageMult: number;
+  isImmune: boolean;
+  isResisted: boolean;
+  isSuperEffective: boolean;
+  status: ReactionStatusEvent | undefined;
+} {
+  const profile = DRAGON_SAND_PROFILES[defenderColor];
+  if (!profile) {
+    return {
+      affinity: 'NEUTRAL',
+      damageMult: 1.0,
+      isImmune: false,
+      isResisted: false,
+      isSuperEffective: false,
+      status: cellMatToStatusEvent(incomingMat),
+    };
+  }
+
+  // Own breath material is ALWAYS immune
+  const ownBreathMat = dragonColorToCellMat(defenderColor);
+  if (
+    incomingMat === ownBreathMat ||
+    profile.immuneMats.includes(incomingMat)
+  ) {
+    return {
+      affinity: 'IMMUNE',
+      damageMult: 0,
+      isImmune: true,
+      isResisted: false,
+      isSuperEffective: false,
+      status: undefined,
+    };
+  }
+
+  // Y-M04 Tiger Stripe inherits immunity to its secondary striped color's breath weapon too
+  if (defenderColor === 'Y-M04' && defenderSecondaryColor) {
+    const secProfile = DRAGON_SAND_PROFILES[defenderSecondaryColor];
+    if (
+      incomingMat === dragonColorToCellMat(defenderSecondaryColor) ||
+      secProfile?.immuneMats.includes(incomingMat)
+    ) {
+      return {
+        affinity: 'IMMUNE',
+        damageMult: 0,
+        isImmune: true,
+        isResisted: false,
+        isSuperEffective: false,
+        status: undefined,
+      };
+    }
+  }
+
+  if (profile.weakMats.includes(incomingMat)) {
+    return {
+      affinity: 'WEAK',
+      damageMult: 1.55,
+      isImmune: false,
+      isResisted: false,
+      isSuperEffective: true,
+      status: cellMatToStatusEvent(incomingMat),
+    };
+  }
+
+  if (profile.resistantMats.includes(incomingMat)) {
+    return {
+      affinity: 'RESIST',
+      damageMult: 0.35,
+      isImmune: false,
+      isResisted: true,
+      isSuperEffective: false,
+      status: undefined,
+    };
+  }
+
+  return {
+    affinity: 'NEUTRAL',
+    damageMult: 1.0,
+    isImmune: false,
+    isResisted: false,
+    isSuperEffective: false,
+    status: cellMatToStatusEvent(incomingMat),
+  };
+}
+
+/**
+ * Maps a Dragon Axis-Y ColorSlotId to its corresponding cellular falling-sand material.
+ */
+export function dragonColorToCellMat(colorId: ColorSlotId): CellMat {
+  switch (colorId) {
+    case 'Y-C01':
+      return CellMat.Fire;
+    case 'Y-C02':
+      return CellMat.Frost;
+    case 'Y-C03':
+      return CellMat.Lightning;
+    case 'Y-C04':
+      return CellMat.VenomAcid;
+    case 'Y-R01':
+      return CellMat.HolyLight;
+    case 'Y-R02':
+      return CellMat.DarkShadow;
+    case 'Y-R03':
+      return CellMat.ArcaneAether;
+    case 'Y-R04':
+      return CellMat.GhostMist;
+    case 'Y-M01':
+      return CellMat.CinderAsh;
+    case 'Y-M02':
+      return CellMat.ArcaneAether;
+    case 'Y-M03':
+      return CellMat.Fire;
+    case 'Y-M04':
+      return CellMat.Fire;
+    case 'Y-P01':
+      return CellMat.HolyLight;
+    case 'Y-P02':
+      return CellMat.Hellfire;
+    default:
+      return CellMat.Fire;
+  }
+}
+
+export function gemElementToCellMat(elem: GemElement | string): CellMat {
+  switch (elem) {
+    case 'Fire':
+      return CellMat.Fire;
+    case 'Frost':
+      return CellMat.Frost;
+    case 'Lightning':
+      return CellMat.Lightning;
+    case 'Venom':
+      return CellMat.VenomAcid;
+    case 'Holy':
+      return CellMat.HolyLight;
+    case 'Dark':
+    case 'Bone':
+      return CellMat.DarkShadow;
+    case 'Arcane':
+    case 'Void':
+      return CellMat.ArcaneAether;
+    case 'Ghost':
+      return CellMat.GhostMist;
+    default:
+      return CellMat.Fire;
+  }
+}
+
+export const elementToCellMat = gemElementToCellMat;
+
+export function materialSlotToGearCellMat(matSlot: MaterialSlotId): CellMat {
+  switch (matSlot) {
+    case 'MAT-01':
+      return CellMat.GearBronze;
+    case 'MAT-02':
+      return CellMat.GearSilver;
+    case 'MAT-03':
+      return CellMat.GearGold;
+    case 'MAT-04':
+      return CellMat.GearDragonBone;
+    default:
+      return CellMat.GearSilver;
+  }
+}
+
+export function noblePropulsionToAuraMat(propId: PropulsionSlotId): CellMat {
+  switch (propId) {
+    case 'W-A01':
+      return CellMat.CloudMist;
+    case 'W-A02':
+      return CellMat.SeaWater;
+    case 'W-A03':
+      return CellMat.WindPlume;
+    case 'W-A04':
+      return CellMat.Frost; // Alternating Frost + CinderAsh handled in emitter
+    default:
+      return CellMat.CloudMist;
+  }
+}
+
+// ============================================================================
+// DETERMINISTIC SEEDED PRNG (INVARIANT P12)
+// ============================================================================
+
+export class DeterministicPrng {
+  private state: number;
+
+  constructor(seed = 0x517cc1b7) {
+    this.state = seed >>> 0 || 1;
+  }
+
+  public nextUint32(): number {
+    let x = this.state;
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    this.state = x >>> 0;
+    return this.state;
+  }
+
+  public nextFloat(): number {
+    return (this.nextUint32() & 0xffffff) / 0x1000000;
+  }
+
+  public nextBool(): boolean {
+    return (this.nextUint32() & 1) === 1;
+  }
+
+  public range(min: number, max: number): number {
+    return min + this.nextFloat() * (max - min);
+  }
+}
+
+// ============================================================================
+// KINETIC SAND / PIXELFX PARTICLE POOL (CONES, MORTARS, SHARDS, DEBRIS)
+// ============================================================================
+
+export interface SandBallisticParticle {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  mat: CellMat;
+  owner: number;
+  life: number;
+  maxLife: number;
+  isMortarCluster: boolean;
+  mortarRadius: number;
+  ignoreTerrain: boolean;
+  customColor: number; // Optional override color from disassembled sprite pixels
+}
+
+export interface CellularStatusTrigger {
+  targetOwner: number; // CELL_OWNER_PLAYER or CELL_OWNER_ENEMY
+  status: ReactionStatusEvent;
+  x: number;
+  y: number;
+  sourceMat?: CellMat;
+  dragonSandMat?: CellMat;
+  damageMult?: number;
+  isSuperEffective?: boolean;
+}
+
+export interface CellularFxTrigger {
+  fx: ReactionFxEvent;
+  x: number;
+  y: number;
+}
+
+export interface CellularRoastTrigger {
+  x: number;
+  y: number;
+  cause: 'FIRE' | 'LIGHTNING';
+}
+
+// ============================================================================
+// MAIN WORKBOOK SAND MATRIX SIMULATION CLASS (300 x 170 CELLULAR GRID)
+// ============================================================================
+
+export class WorkbookSandMatrix {
+  public readonly width: number;
+  public readonly height: number;
+  public readonly cells: Uint32Array;
+  public readonly spriteColors: Uint32Array;
+  public readonly prng: DeterministicPrng;
+  public clockBit = 0;
+  public tickCount = 0;
+  public environmentId: EnvironmentId = 'ENV-01';
+  public windVx = 0; // ENV-03 Storm Peaks periodic crosswind
+  public cloudPhaseSolid = true; // ENV-P01 Heaven cycling CloudLedge bit
+  public activeCellCount = 0;
+
+  public readonly ballisticPool: SandBallisticParticle[];
+  public readonly statusTriggers: CellularStatusTrigger[] = [];
+  public readonly fxTriggers: CellularFxTrigger[] = [];
+  public readonly roastTriggers: CellularRoastTrigger[] = [];
+  private readonly ownerDragonProfiles = new Map<
+    number,
+    { primary: ColorSlotId; secondary?: ColorSlotId }
+  >();
+
+  constructor(width = 300, height = 170, seed = 1337) {
+    this.width = width;
+    this.height = height;
+    this.cells = new Uint32Array(width * height);
+    this.spriteColors = new Uint32Array(width * height);
+    this.prng = new DeterministicPrng(seed);
+    this.ballisticPool = Array.from({ length: 450 }, () => ({
+      active: false,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      mat: CellMat.Fire,
+      owner: CELL_OWNER_NEUTRAL,
+      life: 0,
+      maxLife: 1,
+      isMortarCluster: false,
+      mortarRadius: 7,
+      ignoreTerrain: false,
+      customColor: 0,
+    }));
+  }
+
+  public index(x: number, y: number): number {
+    const wx = ((Math.floor(x) % this.width) + this.width) % this.width;
+    const wy = Math.max(0, Math.min(this.height - 1, Math.floor(y)));
+    return wy * this.width + wx;
+  }
+
+  public getMat(x: number, y: number): CellMat {
+    if (y < 0 || y >= this.height) return CellMat.Empty;
+    const wx = ((Math.floor(x) % this.width) + this.width) % this.width;
+    return unpackMat(this.cells[Math.floor(y) * this.width + wx]);
+  }
+
+  public isSolidTerrain(x: number, y: number): boolean {
+    return isSolidTerrainMat(this.getMat(x, y), this.cloudPhaseSolid);
+  }
+
+  public setCell(
+    x: number,
+    y: number,
+    mat: CellMat,
+    owner = CELL_OWNER_NEUTRAL,
+    life = 140,
+    customColor = 0
+  ): void {
+    if (y < 0 || y >= this.height) return;
+    const wx = ((Math.floor(x) % this.width) + this.width) % this.width;
+    const idx = Math.floor(y) * this.width + wx;
+    const existing = unpackMat(this.cells[idx]);
+    // Invariant P1, P2 & Invulnerable Metals: Never overwrite protected CrownToken, BoneToken, or InvulnMetal cells
+    if (
+      (existing === CellMat.CrownToken ||
+        existing === CellMat.BoneToken ||
+        existing === CellMat.InvulnMetal) &&
+      mat !== CellMat.Empty &&
+      mat !== CellMat.CrownToken &&
+      mat !== CellMat.BoneToken &&
+      mat !== CellMat.InvulnMetal
+    ) {
+      return;
+    }
+    this.cells[idx] = packCell(mat, owner, life, this.clockBit);
+    this.spriteColors[idx] = customColor >>> 0;
+  }
+
+  /**
+   * Clears all transient per-frame sprite mask cells (GearBronze..GearDragonBone,
+   * RelicWard, DragonBody, DragonSand*, CrownToken, BoneToken, GemCrystal, SheepWool,
+   * RoastLamb, InvulnMetal) prior to stamping the new frame's physical sprites.
+   */
+  public clearTransientSpriteMasks(): void {
+    this.statusTriggers.length = 0;
+    this.fxTriggers.length = 0;
+    this.roastTriggers.length = 0;
+    const len = this.cells.length;
+    for (let i = 0; i < len; i++) {
+      const mat = unpackMat(this.cells[i]);
+      if (isTransientSpriteMat(mat)) {
+        this.cells[i] = 0;
+        this.spriteColors[i] = 0;
+      }
+    }
+  }
+
+  /**
+   * Registers the active Dragon color (and optional Y-M04 Tiger Stripe secondary color)
+   * for a given sprite owner (CELL_OWNER_PLAYER or CELL_OWNER_ENEMY).
+   */
+  public registerDragonOwnerProfile(
+    owner: number,
+    primaryColor: ColorSlotId,
+    secondaryColor?: ColorSlotId
+  ): void {
+    this.ownerDragonProfiles.set(owner, {
+      primary: primaryColor,
+      secondary: secondaryColor,
+    });
+  }
+
+  /**
+   * Evaluates contact between an elemental falling-sand cell (`sourceMat`, `sourceOwner`)
+   * and a living Dragon Sand voxel (`dragonSandMat`, `targetOwner`).
+   *
+   * Invariants enforced:
+   * 1. Friendly-fire / own-breath guard: `sourceOwner === targetOwner` never harms the dragon.
+   * 2. Dragon-color immunity: e.g., Crimson & Metal immune to Fire; Cobalt immune to Frost/Ice.
+   * 3. Counter-element weakness: e.g., Cobalt takes 1.55x damage from Fire; Metal takes 1.55x from Lightning/Venom.
+   * 4. NO cellular transmutation reaction while alive — living Dragon Sand stays solid until 0 HP!
+   *
+   * Returns `true` if the contact was handled (meaning the incoming hostile cell may dissipate
+   * without transmuting the living dragon sand cell).
+   */
+  private handleDragonSandContact(
+    sourceMat: CellMat,
+    sourceOwner: number,
+    dragonSandMat: CellMat,
+    targetOwner: number,
+    gx: number,
+    gy: number
+  ): { consumedSource: boolean; triggeredDamage: boolean } {
+    // 1. Same owner never self-damages (fixes Red & Metal dragons dying from their own breath!)
+    if (sourceOwner !== CELL_OWNER_NEUTRAL && sourceOwner === targetOwner) {
+      return { consumedSource: false, triggeredDamage: false };
+    }
+
+    const dragonColor = dragonSandMatToColorSlot(dragonSandMat);
+    if (!dragonColor) {
+      return { consumedSource: false, triggeredDamage: false };
+    }
+
+    const ownerProfile = this.ownerDragonProfiles.get(targetOwner);
+    const secondaryColor =
+      ownerProfile?.primary === dragonColor ? ownerProfile.secondary : undefined;
+
+    const evalRes = evaluateDragonSandContact(sourceMat, dragonColor, secondaryColor);
+
+    // 2. Immune dragon sand completely shrugs off its own element (0 damage, 0 status, 0 reaction!)
+    if (evalRes.isImmune) {
+      return { consumedSource: true, triggeredDamage: false };
+    }
+
+    // 3. Only actual elemental hazard/breath materials deal sand contact damage
+    const status = evalRes.status ?? cellMatToStatusEvent(sourceMat);
+    if (!status && !evalRes.isSuperEffective) {
+      return { consumedSource: false, triggeredDamage: false };
+    }
+
+    // 4. Emit damage trigger WITHOUT chemically transmuting the living Dragon Sand cell!
+    if (this.statusTriggers.length < 16) {
+      this.statusTriggers.push({
+        targetOwner,
+        status: status ?? 'BURN',
+        x: gx,
+        y: gy,
+        sourceMat,
+        dragonSandMat,
+        damageMult: evalRes.damageMult,
+        isSuperEffective: evalRes.isSuperEffective,
+      });
+    }
+    return { consumedSource: true, triggeredDamage: true };
+  }
+
+  /**
+   * Triggers the post-mortem cellular alchemy reaction when a dragon reaches 0 HP!
+   * Converts all currently stamped living Dragon Sand voxels of that dragon's body & wings
+   * directly into the appropriate falling-sand transformation material (e.g., Cobalt Dragon
+   * killed by Fire melts into falling SeaWater + Steam plume, leaving its Intact Bone pickup!).
+   */
+  public triggerDragonDeathReaction(params: {
+    arenaX: number;
+    arenaY: number;
+    dragonColor: ColorSlotId;
+    killerMat?: CellMat;
+    owner: number;
+  }): {
+    convertedVoxels: number;
+    resultMat: CellMat;
+    secondaryMat?: CellMat;
+    popupLabel: string;
+    fxEvent?: ReactionFxEvent;
+  } {
+    const { arenaX, arenaY, dragonColor, killerMat, owner } = params;
+    const profile = DRAGON_SAND_PROFILES[dragonColor];
+    const dragonSandMat = profile.sandMat;
+    const killerTransform =
+      killerMat !== undefined ? profile.deathTransformByKiller[killerMat] : undefined;
+
+    const resultMat = killerTransform?.burstMat ?? profile.defaultDeathMat;
+    const secondaryMat = killerTransform?.secondaryMat;
+    const popupLabel = killerTransform?.popupLabel ?? profile.defaultDeathLabel;
+    const fxEvent = killerTransform?.fxEvent;
+
+    let convertedVoxels = 0;
+    const len = this.cells.length;
+    for (let i = 0; i < len; i++) {
+      const cell = this.cells[i];
+      if (cell === 0) continue;
+      const mat = unpackMat(cell);
+      const cellOwner = unpackOwner(cell);
+      if (
+        cellOwner === owner &&
+        (mat === dragonSandMat || isDragonSandMat(mat))
+      ) {
+        // Convert living Dragon Sand body & wing pixel in-place into falling transformed sand!
+        const useSecondary =
+          secondaryMat !== undefined && this.prng.nextFloat() < 0.24;
+        const nextMat = useSecondary ? secondaryMat : resultMat;
+        this.cells[i] = packCell(nextMat, CELL_OWNER_NEUTRAL, 220, this.clockBit);
+        this.spriteColors[i] = 0;
+        convertedVoxels++;
+      }
+    }
+
+    // Also emit a kinetic splash burst of the transformed falling sand so the melt flows dramatically
+    const pal = MAT_PALETTES[resultMat];
+    this.spawnPhysicalSpriteDebris(
+      arenaX,
+      arenaY,
+      resultMat,
+      pal ? pal[1] : 0xffffffff,
+      36,
+      140,
+      CELL_OWNER_NEUTRAL
+    );
+    if (secondaryMat !== undefined) {
+      const secPal = MAT_PALETTES[secondaryMat];
+      this.spawnPhysicalSpriteDebris(
+        arenaX,
+        arenaY - 8,
+        secondaryMat,
+        secPal ? secPal[0] : 0xffffffff,
+        14,
+        95,
+        CELL_OWNER_NEUTRAL
+      );
+    }
+
+    // Guarantee a rich pool of transformed falling-sand cells even if dragon died off-frame
+    if (convertedVoxels < 12) {
+      const gx = Math.floor(arenaX / 4);
+      const gy = Math.floor(arenaY / 4);
+      for (let dy = -3; dy <= 3; dy++) {
+        for (let dx = -4; dx <= 4; dx++) {
+          if (dx * dx + dy * dy <= 16) {
+            const tx = gx + dx;
+            const ty = gy + dy;
+            if (!isSolidTerrainMat(this.getMat(tx, ty), this.cloudPhaseSolid)) {
+              this.setCell(tx, ty, resultMat, CELL_OWNER_NEUTRAL, 220);
+              convertedVoxels++;
+            }
+          }
+        }
+      }
+    }
+
+    if (fxEvent && this.fxTriggers.length < 12) {
+      this.fxTriggers.push({
+        fx: fxEvent,
+        x: Math.floor(arenaX / 4),
+        y: Math.floor(arenaY / 4),
+      });
+    }
+
+    return {
+      convertedVoxels,
+      resultMat,
+      secondaryMat,
+      popupLabel,
+      fxEvent,
+    };
+  }
+
+  /**
+   * Stamps a single physical sprite pixel into the cellular grid AND checks for immediate
+   * cellular reactions (e.g., Rider Gear Gold touching Lightning, Dragon Sand touching opposing
+   * elements without transmuting while alive, or Silver Gear touching DarkShadow/Hellfire).
+   */
+  public stampSpritePixel(
+    gx: number,
+    gy: number,
+    spriteMat: CellMat,
+    abgrColor: number,
+    owner: number
+  ): void {
+    if (gy < 0 || gy >= this.height) return;
+    const wx = ((Math.floor(gx) % this.width) + this.width) % this.width;
+    const idx = Math.floor(gy) * this.width + wx;
+    const existingCell = this.cells[idx];
+    const existingMat = unpackMat(existingCell);
+    const existingOwner = unpackOwner(existingCell);
+
+    if (existingMat !== CellMat.Empty && !isTransientSpriteMat(existingMat)) {
+      if (spriteMat === CellMat.SheepWool) {
+        // Live Sheep Wool roasts into Roast Lamb on Fire/Lava/Hellfire/CinderAsh or Lightning contact (any owner!)
+        const roastCause = isRoastingMaterial(existingMat);
+        if (roastCause) {
+          if (this.roastTriggers.length < 12) {
+            this.roastTriggers.push({ x: wx, y: Math.floor(gy), cause: roastCause });
+          }
+          if (this.fxTriggers.length < 12) {
+            this.fxTriggers.push({
+              fx: roastCause === 'LIGHTNING' ? 'SPARK_BURST' : 'STEAM_CLOUD',
+              x: wx,
+              y: Math.floor(gy),
+            });
+          }
+        }
+      } else if (spriteMat === CellMat.InvulnMetal) {
+        // Invulnerable Metal coins & ingots never take damage or dissolve — only spark on Fire/Lightning!
+        if (
+          (existingMat === CellMat.Lightning || existingMat === CellMat.Fire) &&
+          this.fxTriggers.length < 12 &&
+          this.prng.nextFloat() < 0.22
+        ) {
+          this.fxTriggers.push({ fx: 'SPARK_BURST', x: wx, y: Math.floor(gy) });
+        }
+      } else if (existingOwner !== owner) {
+        if (isDragonSandMat(spriteMat)) {
+          // Color-specific living Dragon Sand: evaluate immunity/weakness with NO chemical transmutation
+          this.handleDragonSandContact(
+            existingMat,
+            existingOwner,
+            spriteMat,
+            owner,
+            wx,
+            Math.floor(gy)
+          );
+        } else {
+          // Rider Gear & Generic Monster Body: O(1) WORKBOOK_REACTIONS lookup
+          const rule = WORKBOOK_REACTIONS.get(reactionKey(existingMat, spriteMat));
+          if (rule) {
+            if (rule.fxSpawn && this.fxTriggers.length < 12) {
+              this.fxTriggers.push({ fx: rule.fxSpawn, x: wx, y: Math.floor(gy) });
+            }
+            if (rule.statusTarget && this.statusTriggers.length < 16) {
+              this.statusTriggers.push({
+                targetOwner: owner,
+                status: rule.statusTarget,
+                x: wx,
+                y: Math.floor(gy),
+                sourceMat: existingMat,
+                damageMult: 1.0,
+                isSuperEffective:
+                  rule.statusTarget === 'SUPER_STUN' || rule.statusTarget === 'SILVER_BANE',
+              });
+            }
+          }
+        }
+      }
+    }
+
+    this.cells[idx] = packCell(spriteMat, owner, 255, this.clockBit);
+    this.spriteColors[idx] = abgrColor >>> 0;
+  }
+
+  /**
+   * Disassembles or sheds physical pixels from a sprite into ballistic falling-sand particles
+   * (used on joust clashes, crits, wing-flaps, and dragon/monster death explosions!).
+   */
+  public spawnPhysicalSpriteDebris(
+    arenaX: number,
+    arenaY: number,
+    mat: CellMat,
+    abgrColor: number,
+    count: number,
+    speed = 38,
+    owner = CELL_OWNER_NEUTRAL
+  ): void {
+    const gx = arenaX / 4;
+    const gy = arenaY / 4;
+    let spawned = 0;
+    for (let i = 0; i < this.ballisticPool.length && spawned < count; i++) {
+      const p = this.ballisticPool[i];
+      if (!p.active) {
+        const ang = this.prng.range(0, Math.PI * 2);
+        const spd = this.prng.range(speed * 0.35, speed);
+        p.active = true;
+        p.x = gx + this.prng.range(-4, 4);
+        p.y = gy + this.prng.range(-4, 4);
+        p.vx = Math.cos(ang) * spd;
+        p.vy = Math.sin(ang) * spd - 10;
+        p.mat = mat;
+        p.owner = owner;
+        p.life = 0;
+        p.maxLife = this.prng.range(0.35, 0.85);
+        p.isMortarCluster = false;
+        p.mortarRadius = 0;
+        p.ignoreTerrain = mat === CellMat.GhostMist;
+        p.customColor = abgrColor >>> 0;
+        spawned++;
+      }
+    }
+  }
+
+  // ==========================================================================
+  // SECTION 3: BIOME-SPECIFIC CELLULAR INITIALIZATION (ENV-01 .. ENV-P02)
+  // ==========================================================================
+
+  public initBiomeArena(
+    envId: EnvironmentId,
+    ledges: { x: number; y: number; w: number; h: number; cracked: boolean }[]
+  ): void {
+    this.environmentId = envId;
+    this.cells.fill(0);
+    this.spriteColors.fill(0);
+    for (const p of this.ballisticPool) p.active = false;
+
+    // 1. Seed Sculpted, Beveled Pixel-Art Ledge Platforms (300x170 cellular grid)
+    let ledgeMat = CellMat.Basalt;
+    if (envId === 'ENV-02') ledgeMat = CellMat.RimeIce;
+    else if (envId === 'ENV-04') ledgeMat = CellMat.TimberBough;
+    else if (envId === 'ENV-P01') ledgeMat = CellMat.CloudLedge;
+    else if (envId === 'ENV-P02') ledgeMat = CellMat.Obsidian;
+
+    // Pre-computed ABGR palettes per biome for crisp hand-crafted stone/ice/timber/cloud masonry
+    const C = {
+      // ENV-01 Volcanic Basalt & Cracked Magma Stone
+      vRim: hex('#78716c') >>> 0,
+      vLight: hex('#57534e') >>> 0,
+      vMid: hex('#3f3a36') >>> 0,
+      vDark: hex('#262220') >>> 0,
+      vShadow: hex('#171413') >>> 0,
+      vCrackHot: hex('#fb923c') >>> 0,
+      vCrackCore: hex('#fef08a') >>> 0,
+      // ENV-02 Alpine Glacier Ice & Snow
+      iSnow: hex('#f0f9ff') >>> 0,
+      iRim: hex('#bae6fd') >>> 0,
+      iMid: hex('#38bdf8') >>> 0,
+      iDeep: hex('#0369a1') >>> 0,
+      iShadow: hex('#0c4a6e') >>> 0,
+      // ENV-03 Storm Peaks Slate & Bronze Trim
+      sRim: hex('#94a3b8') >>> 0,
+      sLight: hex('#64748b') >>> 0,
+      sMid: hex('#475569') >>> 0,
+      sDark: hex('#1e293b') >>> 0,
+      sRivet: hex('#d97706') >>> 0,
+      // ENV-04 Acid Canopy Timber & Moss
+      tMossBright: hex('#4ade80') >>> 0,
+      tMossDark: hex('#166534') >>> 0,
+      tBarkLight: hex('#78350f') >>> 0,
+      tBarkMid: hex('#5c280b') >>> 0,
+      tBarkDark: hex('#3b1806') >>> 0,
+      // ENV-05 Pastoral Stone & Lush Turf
+      pGrassBright: hex('#84cc16') >>> 0,
+      pGrassMid: hex('#4d7c0f') >>> 0,
+      pFlower: hex('#fef08a') >>> 0,
+      pStoneLight: hex('#a8a29e') >>> 0,
+      pStoneMid: hex('#78716c') >>> 0,
+      pStoneDark: hex('#44403c') >>> 0,
+      pDirt: hex('#713f12') >>> 0,
+      // ENV-06 Dragon Graveyard Bone-Stone
+      gRim: hex('#cbd5e1') >>> 0,
+      gLight: hex('#94a3b8') >>> 0,
+      gMid: hex('#475569') >>> 0,
+      gDark: hex('#1e293b') >>> 0,
+      gTeal: hex('#2dd4bf') >>> 0,
+      // ENV-P01 Heaven Cloud-Marble & Gold Trim
+      hGold: hex('#facc15') >>> 0,
+      hWhite: hex('#ffffff') >>> 0,
+      hCloud: hex('#e2e8f0') >>> 0,
+      hShade: hex('#94a3b8') >>> 0,
+      // ENV-P02 Hell Obsidian & Brimstone Veins
+      dRim: hex('#4c1d95') >>> 0,
+      dMid: hex('#271738') >>> 0,
+      dDark: hex('#140b20') >>> 0,
+      dVein: hex('#f43f5e') >>> 0,
+      dHot: hex('#fb923c') >>> 0,
+    };
+
+    const pickLedgeColor = (
+      lx: number,
+      ly: number,
+      gw: number,
+      gh: number,
+      cracked: boolean
+    ): number => {
+      const isTop = ly === 0;
+      const isBottom = ly === gh - 1;
+      const isEdge = lx === 0 || lx === gw - 1;
+      const brickRow = ly % 2;
+      const brickShift = brickRow * 4;
+      const isMortar = (lx + brickShift) % 8 === 0 || ly === 2;
+
+      if (envId === 'ENV-02') {
+        if (isTop) return (lx * 7 + ly) % 5 === 0 ? C.iRim : C.iSnow;
+        if (isBottom) return C.iShadow;
+        if (isEdge) return C.iDeep;
+        return (lx + ly * 3) % 7 === 0 ? C.iRim : (lx + ly) % 3 === 0 ? C.iMid : C.iDeep;
+      }
+      if (envId === 'ENV-04') {
+        if (isTop) return lx % 3 === 0 ? C.tMossBright : C.tMossDark;
+        if (isBottom) return C.tBarkDark;
+        const grain = (lx + ly * 5) % 9;
+        return grain === 0 ? C.tBarkLight : grain < 4 ? C.tBarkMid : C.tBarkDark;
+      }
+      if (envId === 'ENV-05') {
+        if (isTop) {
+          if ((lx * 13) % 19 === 0) return C.pFlower;
+          return lx % 2 === 0 ? C.pGrassBright : C.pGrassMid;
+        }
+        if (isBottom || isEdge) return C.pStoneDark;
+        return isMortar ? C.pStoneDark : (lx + ly) % 4 === 0 ? C.pStoneLight : C.pStoneMid;
+      }
+      if (envId === 'ENV-03') {
+        if (isTop) return lx % 6 === 2 ? C.sRivet : C.sRim;
+        if (isBottom || isEdge) return C.sDark;
+        return isMortar ? C.sDark : (lx + ly) % 5 === 0 ? C.sLight : C.sMid;
+      }
+      if (envId === 'ENV-06') {
+        if (isTop) return lx % 9 === 4 ? C.gTeal : C.gRim;
+        if (isBottom || isEdge) return C.gDark;
+        return isMortar ? C.gDark : (lx + ly) % 4 === 0 ? C.gLight : C.gMid;
+      }
+      if (envId === 'ENV-P01') {
+        if (isTop) return lx % 4 === 0 ? C.hGold : C.hWhite;
+        if (isBottom) return C.hShade;
+        return isMortar ? C.hShade : C.hCloud;
+      }
+      if (envId === 'ENV-P02') {
+        if (isTop) return (lx + 2) % 7 === 0 ? C.dHot : C.dRim;
+        if (isBottom || isEdge) return C.dDark;
+        if ((lx * 5 + ly * 7) % 13 === 0) return C.dVein;
+        return isMortar ? C.dDark : C.dMid;
+      }
+      // ENV-01 Volcanic Basalt (with glowing lava cracks on cracked central bridge!)
+      if (cracked && (lx + ly * 3) % 9 === 0) {
+        return ly === 1 ? C.vCrackCore : C.vCrackHot;
+      }
+      if (isTop) return isEdge ? C.vDark : lx % 3 === 0 ? C.vRim : C.vLight;
+      if (isBottom || isEdge) return C.vShadow;
+      return isMortar ? C.vDark : (lx + ly) % 5 === 0 ? C.vLight : C.vMid;
+    };
+
+    for (const l of ledges) {
+      const x0 = Math.floor(l.x / 4);
+      const y0 = Math.floor(l.y / 4);
+      const gw = Math.floor(l.w / 4);
+      const gh = Math.max(4, Math.floor(l.h / 4));
+      const mat = l.cracked && envId === 'ENV-01' ? CellMat.CrackedBasalt : ledgeMat;
+
+      for (let py = y0; py < y0 + gh; py++) {
+        for (let px = x0; px < x0 + gw; px++) {
+          const col = pickLedgeColor(px - x0, py - y0, gw, gh, l.cracked);
+          this.setCell(px, py, mat, CELL_OWNER_NEUTRAL, 255, col);
+        }
+      }
+
+      // Sculpted rocky underside keel / biome stalactites so platforms look like real floating islands!
+      for (let px = x0 + 2; px < x0 + gw - 2; px++) {
+        const lx = px - x0;
+        const edgeDist = Math.min(lx, gw - 1 - lx);
+        const taper = Math.min(2, Math.floor(edgeDist / 4));
+        const cragDepth =
+          envId === 'ENV-02' && lx % 7 === 4
+            ? 3 + (px % 4)
+            : envId === 'ENV-04' && lx % 9 === 3
+            ? 3 + (px % 3)
+            : taper > 0
+            ? ((lx * 7 + y0) % 3 === 0 ? 2 : (lx * 3) % 2 === 0 ? 1 : 0)
+            : 0;
+
+        for (let iy = 0; iy < cragDepth; iy++) {
+          const underCol =
+            envId === 'ENV-02'
+              ? iy === cragDepth - 1
+                ? C.iSnow
+                : C.iMid
+              : envId === 'ENV-04'
+              ? iy === cragDepth - 1
+                ? C.tMossBright
+                : C.tMossDark
+              : envId === 'ENV-P01'
+              ? C.hShade
+              : envId === 'ENV-P02'
+              ? iy === 0 && lx % 5 === 0
+                ? C.dVein
+                : C.dDark
+              : envId === 'ENV-05'
+              ? C.pStoneDark
+              : envId === 'ENV-03'
+              ? C.sDark
+              : envId === 'ENV-06'
+              ? C.gDark
+              : C.vShadow;
+          this.setCell(px, y0 + gh + iy, mat, CELL_OWNER_NEUTRAL, 220, underCol);
+        }
+      }
+    }
+
+    // 2. Seed Bottom 12-Cell Floor / Lava Hazard Sea (y = H - 12 .. H - 1)
+    const floorTop = this.height - 12;
+    for (let py = floorTop; py < this.height; py++) {
+      const depth = py - floorTop; // 0 (surface) .. 11 (deep floor)
+      for (let px = 0; px < this.width; px++) {
+        if (envId === 'ENV-01' || envId === 'ENV-P02') {
+          // Lava animated dynamically in drawToPixelFxFrame (customColor = 0)
+          this.setCell(px, py, CellMat.Lava, CELL_OWNER_NEUTRAL, 255, 0);
+        } else if (envId === 'ENV-02') {
+          const iceCol =
+            depth === 0
+              ? C.iSnow
+              : depth <= 2
+              ? (px + depth) % 3 === 0
+                ? C.iRim
+                : C.iMid
+              : (px * 5 + depth * 3) % 11 === 0
+              ? C.iMid
+              : depth < 7
+              ? C.iDeep
+              : C.iShadow;
+          this.setCell(px, py, CellMat.RimeIce, CELL_OWNER_NEUTRAL, 255, iceCol);
+        } else if (envId === 'ENV-03') {
+          this.setCell(
+            px,
+            py,
+            px % 4 === 0 && depth < 3 ? CellMat.ThermalUpdraft : CellMat.CloudMist,
+            CELL_OWNER_NEUTRAL,
+            240,
+            0
+          );
+        } else if (envId === 'ENV-04') {
+          // Animated bubbling emerald acid mire in drawToPixelFxFrame
+          this.setCell(px, py, CellMat.VenomAcid, CELL_OWNER_NEUTRAL, 255, 0);
+        } else if (envId === 'ENV-05') {
+          // Lush layered Pastoral meadow floor: wildflowers & grass -> rich loam -> bedrock
+          const pastoralCol =
+            depth === 0
+              ? (px * 17) % 23 === 0
+                ? C.pFlower
+                : px % 2 === 0
+                ? C.pGrassBright
+                : C.pGrassMid
+              : depth === 1
+              ? (px + depth) % 3 === 0
+                ? C.pGrassMid
+                : C.pDirt
+              : depth < 5
+              ? (px * 7 + depth) % 5 === 0
+                ? C.pStoneMid
+                : C.pDirt
+              : (px + depth * 4) % 9 === 0
+              ? C.pStoneLight
+              : C.pStoneDark;
+          this.setCell(px, py, CellMat.Basalt, CELL_OWNER_NEUTRAL, 255, pastoralCol);
+        } else if (envId === 'ENV-06') {
+          if (depth > 5) {
+            const flagCol =
+              (px + depth * 4) % 10 === 0 || depth === 6 ? C.gDark : C.gMid;
+            this.setCell(px, py, CellMat.Basalt, CELL_OWNER_NEUTRAL, 255, flagCol);
+          } else {
+            this.setCell(px, py, CellMat.GhostMist, CELL_OWNER_NEUTRAL, 240, 0);
+          }
+        } else if (envId === 'ENV-P01') {
+          const heavenCol =
+            depth === 0
+              ? px % 5 === 0
+                ? C.hGold
+                : C.hWhite
+              : depth < 5
+              ? C.hCloud
+              : C.hShade;
+          this.setCell(
+            px,
+            py,
+            (px + py) % 6 === 0 && depth < 3 ? CellMat.HolyLight : CellMat.CloudMist,
+            CELL_OWNER_NEUTRAL,
+            255,
+            heavenCol
+          );
+        }
+      }
+    }
+  }
+
+  /**
+   * Shatters CrackedBasalt (ENV-01), crumbles Obsidian (ENV-P02), or dislodges hanging
+   * IcicleShards (ENV-02) when struck by a heavy dragon dive (X-C01 Drake / X-N04 Linnorm)
+   * or high-momentum clash shockwave.
+   */
+  public triggerTerrainImpactShockwave(
+    arenaX: number,
+    arenaY: number,
+    radiusPx = 12,
+    isHeavyChopper = false
+  ): void {
+    const cx = Math.floor(arenaX / 4);
+    const cy = Math.floor(arenaY / 4);
+    for (let dy = -radiusPx; dy <= radiusPx; dy++) {
+      for (let dx = -radiusPx; dx <= radiusPx; dx++) {
+        if (dx * dx + dy * dy > radiusPx * radiusPx) continue;
+        const gx = cx + dx;
+        const gy = cy + dy;
+        const mat = this.getMat(gx, gy);
+
+        if (mat === CellMat.CrackedBasalt && isHeavyChopper) {
+          this.setCell(gx, gy, CellMat.CinderAsh, CELL_OWNER_NEUTRAL, 160);
+          if (this.prng.nextBool()) {
+            this.spawnPhysicalSpriteDebris(
+              gx * 4,
+              gy * 4,
+              CellMat.CinderAsh,
+              hex('#fb923c') >>> 0,
+              1,
+              45
+            );
+          }
+        } else if (mat === CellMat.Obsidian) {
+          this.setCell(gx, gy, CellMat.CinderAsh, CELL_OWNER_NEUTRAL, 140);
+        } else if (mat === CellMat.RimeIce && this.environmentId === 'ENV-02' && dy > 0) {
+          // Dislodge hanging icicle into falling IcicleShard
+          if (this.getMat(gx, gy + 1) === CellMat.Empty) {
+            this.setCell(gx, gy, CellMat.IcicleShard, CELL_OWNER_NEUTRAL, 180);
+          }
+        }
+      }
+    }
+  }
+
+  // ==========================================================================
+  // SECTION 2: BREATH GEOMETRY (AXIS Z) & LEFT-HAND RELICS (AXIS LH)
+  // ==========================================================================
+
+  /**
+   * Emits Dragon Breath into the cellular grid + ballistic particle pool according to
+   * the dragon's Axis-Z Head geometry (Z-01 Cone, Z-02 DDA Wrapping Beam, Z-03 Mortar Orb,
+   * Z-04 Lingering Cloud) and Axis-Y Color (including Y-M04 Tiger Stripe dual-color alternation).
+   */
+  public emitDragonBreath(params: {
+    arenaX: number;
+    arenaY: number;
+    aimAngle: number;
+    headSlot: HeadSlotId;
+    primaryColor: ColorSlotId;
+    secondaryColor?: ColorSlotId;
+    owner: number;
+  }): void {
+    const {
+      arenaX,
+      arenaY,
+      aimAngle,
+      headSlot,
+      primaryColor,
+      secondaryColor,
+      owner,
+    } = params;
+
+    const gx = arenaX / 4;
+    const gy = arenaY / 4;
+    const matA = dragonColorToCellMat(primaryColor);
+    const matB =
+      primaryColor === 'Y-M04'
+        ? dragonColorToCellMat(secondaryColor ?? 'Y-C02')
+        : matA;
+    const isGhostOrArcane =
+      matA === CellMat.GhostMist || matA === CellMat.ArcaneAether;
+
+    if (headSlot === 'Z-01') {
+      // Z-01 Horned Head: Wide-angle CONE (25°-40° spread) that settles onto ledges
+      const count = 28;
+      for (let k = 0; k < count; k++) {
+        const chosenMat = k % 2 === 0 ? matA : matB;
+        const spread = this.prng.range(-0.34, 0.34);
+        const speed = this.prng.range(38, 86);
+        this.spawnBallisticParticle({
+          x: gx,
+          y: gy,
+          vx: Math.cos(aimAngle + spread) * speed,
+          vy: Math.sin(aimAngle + spread) * speed,
+          mat: chosenMat,
+          owner,
+          maxLife: this.prng.range(0.35, 0.72),
+          isMortarCluster: false,
+          mortarRadius: 0,
+          ignoreTerrain: isGhostOrArcane,
+        });
+      }
+    } else if (headSlot === 'Z-02') {
+      // Z-02 Frilled Head: Screen-Wrapping DDA Raycast BEAM across the cellular grid
+      this.castScreenWrappingDdaBeam({
+        startX: gx,
+        startY: gy,
+        angle: aimAngle,
+        lengthPx: 145,
+        matA,
+        matB,
+        owner,
+        pierceSolidTerrain: isGhostOrArcane,
+      });
+    } else if (headSlot === 'Z-03') {
+      // Z-03 Heavy Maw Head: Gravity-affected MORTAR ORB that detonates radially into a 6-10px stamp
+      // Horizontal shots get a slight upward lob; vertical/angled Noble shots fire cleanly along aimAngle
+      const horizontalBias = Math.abs(Math.cos(aimAngle));
+      this.spawnBallisticParticle({
+        x: gx,
+        y: gy,
+        vx: Math.cos(aimAngle) * 85,
+        vy: Math.sin(aimAngle) * 85 - 24 * horizontalBias,
+        mat: matA,
+        owner,
+        maxLife: 1.45,
+        isMortarCluster: true,
+        mortarRadius: 8,
+        ignoreTerrain: false,
+      });
+    } else {
+      // Z-04 Armored Crest Head: Lingering low-gravity cellular gas CLOUD along full 360° aimAngle
+      const cloudCenterX = gx + Math.cos(aimAngle) * 22;
+      const cloudCenterY = gy + Math.sin(aimAngle) * 22;
+      for (let dy = -7; dy <= 7; dy++) {
+        for (let dx = -11; dx <= 11; dx++) {
+          if ((dx * dx) / 121 + (dy * dy) / 49 <= 1 && this.prng.nextFloat() < 0.68) {
+            const chosenMat = (dx + dy) % 2 === 0 ? matA : matB;
+            this.setCell(cloudCenterX + dx, cloudCenterY + dy, chosenMat, owner, 210);
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Executes a stepped DDA Raycast across the 300x170 grid with horizontal modulo wrapping
+   * (`gx = (gx + width) % width`), converting traversed cells and depositing active material.
+   * Arcane (`GEM-07` / `Y-R03`) & Ghost (`GEM-08` / `Y-R04`) skip solid terrain checks!
+   */
+  public castScreenWrappingDdaBeam(params: {
+    startX: number;
+    startY: number;
+    angle: number;
+    lengthPx: number;
+    matA: CellMat;
+    matB?: CellMat;
+    owner: number;
+    pierceSolidTerrain: boolean;
+  }): { hitX: number; hitY: number; stoppedByTerrain: boolean; stepsTaken: number } {
+    const {
+      startX,
+      startY,
+      angle,
+      lengthPx,
+      matA,
+      matB = matA,
+      owner,
+      pierceSolidTerrain,
+    } = params;
+
+    const dx = Math.cos(angle);
+    const dy = Math.sin(angle);
+    let currX = startX;
+    let currY = startY;
+
+    for (let step = 0; step < lengthPx; step++) {
+      currX = ((currX + dx) % this.width + this.width) % this.width;
+      currY += dy;
+      if (currY < 2 || currY >= this.height - 2) {
+        return { hitX: currX, hitY: currY, stoppedByTerrain: true, stepsTaken: step };
+      }
+
+      const gx = Math.floor(currX);
+      const gy = Math.floor(currY);
+      const existing = this.getMat(gx, gy);
+
+      // Check if blocked by RelicWard (LH-01 Shield reflects beams!)
+      if (existing === CellMat.RelicWard && unpackOwner(this.cells[this.index(gx, gy)]) !== owner) {
+        return { hitX: gx, hitY: gy, stoppedByTerrain: true, stepsTaken: step };
+      }
+
+      // Trigger cellular reactions along beam path (e.g., boiling SeaWater to Steam or burning TimberBough)
+      if (existing !== CellMat.Empty) {
+        const existingOwner = unpackOwner(this.cells[this.index(gx, gy)]);
+        if (isDragonSandMat(existing)) {
+          // Living Dragon Sand: evaluate immunity/weakness without transmuting the dragon sand!
+          this.handleDragonSandContact(matA, owner, existing, existingOwner, gx, gy);
+        } else if (!isTransientSpriteMat(existing) || existingOwner !== owner) {
+          const rule = WORKBOOK_REACTIONS.get(reactionKey(matA, existing));
+          if (rule) {
+            if (!isTransientSpriteMat(existing)) {
+              this.setCell(gx, gy, rule.nextTarget, owner, 140);
+            }
+            if (rule.statusTarget && isTransientSpriteMat(existing)) {
+              this.statusTriggers.push({
+                targetOwner: existingOwner,
+                status: rule.statusTarget,
+                x: gx,
+                y: gy,
+                sourceMat: matA,
+                damageMult: 1.0,
+              });
+            }
+          }
+        }
+      }
+
+      // Check solid terrain stoppage unless Arcane / Ghost phase-bolt
+      if (!pierceSolidTerrain && isSolidTerrainMat(existing, this.cloudPhaseSolid)) {
+        return { hitX: gx, hitY: gy, stoppedByTerrain: true, stepsTaken: step };
+      }
+
+      // Stamp 3px thick energy beam wake into cellular grid
+      const chosenMat = step % 2 === 0 ? matA : matB;
+      for (let offset = -1; offset <= 1; offset++) {
+        const bx = gx + Math.round(-dy * offset);
+        const by = gy + Math.round(dx * offset);
+        if (this.getMat(bx, by) === CellMat.Empty) {
+          this.setCell(bx, by, chosenMat, owner, 45);
+        }
+      }
+    }
+
+    return { hitX: currX, hitY: currY, stoppedByTerrain: false, stepsTaken: lengthPx };
+  }
+
+  /**
+   * Emits Left-Hand Elemental Relic (LH-01 Shield Ward, LH-02 Orbiting Satellites,
+   * LH-03 Vertical Staff Column, LH-04 Wrapping DDA Javelin) into the cellular grid.
+   */
+  public emitLeftHandRelic(params: {
+    form: LeftHandFormId;
+    element: GemElement;
+    arenaX: number;
+    arenaY: number;
+    facing: 1 | -1;
+    dragonScale: number;
+    animTime: number;
+    owner: number;
+  }): void {
+    const {
+      form,
+      element,
+      arenaX,
+      arenaY,
+      facing,
+      dragonScale,
+      animTime,
+      owner,
+    } = params;
+
+    const gx = Math.floor(arenaX / 4);
+    const gy = Math.floor(arenaY / 4);
+    const elemMat = gemElementToCellMat(element);
+    const isArcaneOrGhost =
+      element === 'Arcane' || element === 'Ghost';
+
+    if (form === 'LH-01') {
+      // LH-01 Shield: Stamps a curved arc of RELIC_WARD cells ahead of the mount
+      const radius = Math.round(11 * dragonScale);
+      for (let a = -1.05; a <= 1.05; a += 0.12) {
+        const wx = gx + Math.round(Math.cos(a) * radius * facing);
+        const wy = gy + Math.round(Math.sin(a) * radius);
+        this.setCell(wx, wy, CellMat.RelicWard, owner, 120);
+        this.setCell(wx + facing, wy, CellMat.RelicWard, owner, 120);
+      }
+    } else if (form === 'LH-02') {
+      // LH-02 Orb: 3 orbiting satellite emitters around the dragon's scaled capsule
+      const orbitR = 11 * dragonScale;
+      for (let s = 0; s < 3; s++) {
+        const ang = animTime * 5 + (s * Math.PI * 2) / 3;
+        const sx = gx + Math.round(Math.cos(ang) * orbitR);
+        const sy = gy + Math.round(Math.sin(ang) * orbitR * 0.78);
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            this.setCell(sx + dx, sy + dy, elemMat, owner, 50);
+          }
+        }
+      }
+    } else if (form === 'LH-03') {
+      // LH-03 Staff: Scans vertically from ceiling or floor until hitting a blocking cell
+      // (TIMBER_BOUGH stops standard vertical Staffs in ENV-04, while GEM-08 Ghost passes through all ledges!)
+      const colX = ((gx + facing * 36) % this.width + this.width) % this.width;
+      const fromFloor =
+        element === 'Fire' || element === 'Venom' || element === 'Dark';
+      const startY = fromFloor ? this.height - 12 : 4;
+      const endY = fromFloor ? 4 : this.height - 12;
+      const stepY = fromFloor ? -1 : 1;
+
+      for (let y = startY; y !== endY; y += stepY) {
+        const existing = this.getMat(colX, y);
+        if (existing !== CellMat.Empty) {
+          const existingOwner = unpackOwner(this.cells[this.index(colX, y)]);
+          if (isDragonSandMat(existing)) {
+            this.handleDragonSandContact(elemMat, owner, existing, existingOwner, colX, y);
+          } else if (!isTransientSpriteMat(existing)) {
+            const rule = WORKBOOK_REACTIONS.get(reactionKey(elemMat, existing));
+            if (rule) {
+              this.setCell(colX, y, rule.nextTarget, owner, 140);
+            }
+          }
+          // Blocked by solid terrain (especially TIMBER_BOUGH in ENV-04) unless Ghost Gem (GEM-08)
+          if (element !== 'Ghost' && isSolidTerrainMat(existing, this.cloudPhaseSolid)) {
+            break;
+          }
+        }
+        for (let dx = -3; dx <= 3; dx++) {
+          if (this.getMat(colX + dx, y) === CellMat.Empty) {
+            this.setCell(colX + dx, y, elemMat, owner, 75);
+          }
+        }
+      }
+    } else if (form === 'LH-04') {
+      // LH-04 Javelin: Screen-Wrapping DDA Raycast Beam (Arcane & Ghost pierce solid terrain!)
+      this.castScreenWrappingDdaBeam({
+        startX: gx + facing * 7,
+        startY: gy - 2,
+        angle: facing === 1 ? 0 : Math.PI,
+        lengthPx: 185,
+        matA: elemMat,
+        owner,
+        pierceSolidTerrain: isArcaneOrGhost,
+      });
+    }
+  }
+
+  /**
+   * Emits Axis-W Noble Wingless Dragon Aura Wakes along their Snake.io path-following spine
+   * (W-A01 CloudMist, W-A02 SeaWater, W-A03 WindPlume, W-A04 RimeAsh dual Frost+CinderAsh),
+   * including Y-M04 Tiger Stripe dual-color blending!
+   */
+  public emitNobleAuraWake(params: {
+    arenaX: number;
+    arenaY: number;
+    propulsion: PropulsionSlotId;
+    primaryColor: ColorSlotId;
+    secondaryColor?: ColorSlotId;
+    owner: number;
+  }): void {
+    const {
+      arenaX,
+      arenaY,
+      propulsion,
+      primaryColor,
+      secondaryColor,
+      owner,
+    } = params;
+
+    const gx = Math.floor(arenaX / 4);
+    const gy = Math.floor(arenaY / 4);
+
+    let wakeMat = noblePropulsionToAuraMat(propulsion);
+    if (propulsion === 'W-A04') {
+      // W-A04 North Linnorm Aura: Dual frost-crystal and hot-cinder wake
+      wakeMat = this.prng.nextBool() ? CellMat.Frost : CellMat.CinderAsh;
+    } else if (primaryColor === 'Y-M04') {
+      // Tiger Stripe Dual-Color Blending
+      wakeMat = this.prng.nextBool()
+        ? dragonColorToCellMat(primaryColor)
+        : dragonColorToCellMat(secondaryColor ?? 'Y-C02');
+    }
+
+    for (let k = 0; k < 2; k++) {
+      const ox = Math.round(this.prng.range(-3, 3));
+      const oy = Math.round(this.prng.range(-2, 2));
+      if (this.getMat(gx + ox, gy + oy) === CellMat.Empty) {
+        this.setCell(gx + ox, gy + oy, wakeMat, owner, 95);
+      }
+    }
+  }
+
+  /**
+   * Stamps a circular explosion of `mat` into the cellular grid (used by Z-03 Mortar Orb detonation).
+   */
+  public stampRadialExplosion(
+    gx: number,
+    gy: number,
+    radius: number,
+    mat: CellMat,
+    owner: number
+  ): void {
+    const r2 = radius * radius;
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        if (dx * dx + dy * dy > r2) continue;
+        const tx = gx + dx;
+        const ty = gy + dy;
+        const existing = this.getMat(tx, ty);
+        if (existing !== CellMat.Empty) {
+          const existingOwner = unpackOwner(this.cells[this.index(tx, ty)]);
+          if (existing === CellMat.InvulnMetal || existing === CellMat.CrownToken || existing === CellMat.BoneToken) {
+            // Invulnerable tokens & metals are never overwritten by explosions!
+            continue;
+          }
+          if (existing === CellMat.SheepWool) {
+            const roastCause = isRoastingMaterial(mat);
+            if (roastCause && this.roastTriggers.length < 12) {
+              this.roastTriggers.push({ x: tx, y: ty, cause: roastCause });
+            }
+            continue;
+          }
+          if (isDragonSandMat(existing)) {
+            this.handleDragonSandContact(mat, owner, existing, existingOwner, tx, ty);
+            continue;
+          }
+          if (!isTransientSpriteMat(existing)) {
+            const rule = WORKBOOK_REACTIONS.get(reactionKey(mat, existing));
+            if (rule) {
+              this.setCell(tx, ty, rule.nextTarget, owner, 160);
+              continue;
+            }
+          }
+        }
+        if (
+          !isSolidTerrainMat(existing, this.cloudPhaseSolid) &&
+          !isTransientSpriteMat(existing)
+        ) {
+          this.setCell(tx, ty, mat, owner, 150);
+        }
+      }
+    }
+  }
+
+  /**
+   * Detonates a swallowed-and-jettisoned Gem (GEM-01..GEM-08) into a violent elemental
+   * Energy Nova inside the cellular falling-sand grid + ballistic sand spray!
+   */
+  public triggerGemEnergyNova(params: {
+    arenaX: number;
+    arenaY: number;
+    gemElement: GemElement;
+    owner: number;
+  }): { mat: CellMat; radiusArena: number; particleCount: number } {
+    const { arenaX, arenaY, gemElement, owner } = params;
+    const mat = gemElementToCellMat(gemElement);
+    const gx = Math.floor(arenaX / 4);
+    const gy = Math.floor(arenaY / 4);
+    const coreRadius = 11; // 44px dense cellular core + ballistic nova ring out to ~152px
+
+    this.stampRadialExplosion(gx, gy, coreRadius, mat, owner);
+
+    const pal = MAT_PALETTES[mat];
+    const primaryCol = pal ? pal[0] : 0xffffffff;
+    const midCol = pal ? pal[1] : 0xffffffff;
+
+    // 48 outward elemental falling-sand projectiles forming the expanding Energy Nova ring
+    let spawned = 0;
+    const ringCount = 48;
+    for (let k = 0; k < ringCount; k++) {
+      const ang = (k / ringCount) * Math.PI * 2 + this.prng.range(-0.08, 0.08);
+      const spd = this.prng.range(52, 136);
+      this.spawnBallisticParticle({
+        x: gx + Math.cos(ang) * 2.5,
+        y: gy + Math.sin(ang) * 2.5,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 14,
+        mat,
+        owner,
+        maxLife: this.prng.range(0.55, 1.15),
+        isMortarCluster: false,
+        mortarRadius: 5,
+        ignoreTerrain: gemElement === 'Ghost' || gemElement === 'Arcane',
+        customColor: k % 2 === 0 ? primaryCol : midCol,
+      });
+      spawned++;
+    }
+
+    // 18 shimmering crystalline gem shards
+    this.spawnPhysicalSpriteDebris(
+      arenaX,
+      arenaY,
+      mat,
+      0xffffffff,
+      18,
+      115,
+      owner
+    );
+    spawned += 18;
+
+    if (this.fxTriggers.length < 12) {
+      this.fxTriggers.push({
+        fx: gemElement === 'Holy' ? 'HOLY_PURGE' : 'SPARK_BURST',
+        x: gx,
+        y: gy,
+      });
+    }
+
+    return {
+      mat,
+      radiusArena: 152,
+      particleCount: spawned,
+    };
+  }
+
+  private spawnBallisticParticle(opts: {
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    mat: CellMat;
+    owner: number;
+    maxLife: number;
+    isMortarCluster: boolean;
+    mortarRadius: number;
+    ignoreTerrain: boolean;
+    customColor?: number;
+  }): void {
+    for (let i = 0; i < this.ballisticPool.length; i++) {
+      const p = this.ballisticPool[i];
+      if (!p.active) {
+        p.active = true;
+        p.x = opts.x;
+        p.y = opts.y;
+        p.vx = opts.vx;
+        p.vy = opts.vy;
+        p.mat = opts.mat;
+        p.owner = opts.owner;
+        p.life = 0;
+        p.maxLife = opts.maxLife;
+        p.isMortarCluster = opts.isMortarCluster;
+        p.mortarRadius = opts.mortarRadius;
+        p.ignoreTerrain = opts.ignoreTerrain;
+        p.customColor = opts.customColor ?? 0;
+        return;
+      }
+    }
+  }
+
+  // ==========================================================================
+  // CELLULAR AUTOMATA & BALLISTIC PARTICLE STEP (60HZ DETERMINISTIC)
+  // ==========================================================================
+
+  public step(dt: number): void {
+    this.tickCount++;
+    this.clockBit ^= 1;
+
+    // ENV-P01 Heaven: Toggle CloudLedge solid/translucent phase every 180 ticks (3 seconds)
+    if (this.environmentId === 'ENV-P01') {
+      this.cloudPhaseSolid = Math.floor(this.tickCount / 150) % 2 === 0;
+    } else {
+      this.cloudPhaseSolid = true;
+    }
+
+    // ENV-03 Storm Peaks: Tuned crosswind pulse & atmospheric rain/lightning spires
+    if (this.environmentId === 'ENV-03') {
+      this.windVx = Math.sin(this.tickCount * 0.024) * 14;
+      if (this.tickCount % 190 === 0) {
+        const spireX = Math.floor(this.prng.range(45, this.width - 45));
+        for (let y = 8; y < this.height - 13; y++) {
+          this.setCell(spireX + (y % 3) - 1, y, CellMat.Lightning, CELL_OWNER_NEUTRAL, 28);
+        }
+      }
+      if (this.tickCount % 12 === 0) {
+        const rainX = Math.floor(this.prng.range(6, this.width - 6));
+        this.setCell(rainX, 3, CellMat.SeaWater, CELL_OWNER_NEUTRAL, 50);
+      }
+    } else if (this.environmentId === 'ENV-02') {
+      // ENV-02 Alpine Glacier: Gentle drifting falling-sand snow flecks
+      this.windVx = Math.sin(this.tickCount * 0.015) * 6;
+      if (this.tickCount % 14 === 0) {
+        const snowX = Math.floor(this.prng.range(6, this.width - 6));
+        this.setCell(snowX, 3, CellMat.Frost, CELL_OWNER_NEUTRAL, 65);
+      }
+    } else {
+      this.windVx = 0;
+    }
+
+    // ENV-01 Volcanic Caldera & ENV-P02 Brimstone Abyss: Tuned molten lava pops & rising ember vents
+    if (
+      (this.environmentId === 'ENV-01' || this.environmentId === 'ENV-P02') &&
+      this.tickCount % 8 === 0
+    ) {
+      const ventX = Math.floor(this.prng.range(10, this.width - 10));
+      this.setCell(
+        ventX,
+        this.height - 13,
+        this.environmentId === 'ENV-P02' && this.prng.nextBool()
+          ? CellMat.Hellfire
+          : CellMat.ThermalUpdraft,
+        CELL_OWNER_NEUTRAL,
+        58
+      );
+      if (this.tickCount % 24 === 0) {
+        // Periodic bubbling molten lava pop jumping 2-3 cells above the surface
+        this.spawnBallisticParticle({
+          x: ventX,
+          y: this.height - 13,
+          vx: this.prng.range(-10, 10),
+          vy: this.prng.range(-36, -20),
+          mat: this.environmentId === 'ENV-P02' ? CellMat.Hellfire : CellMat.Fire,
+          owner: CELL_OWNER_NEUTRAL,
+          maxLife: 0.45,
+          isMortarCluster: false,
+          mortarRadius: 2,
+          ignoreTerrain: false,
+          customColor: hex('#fef08a') >>> 0,
+        });
+      }
+    } else if (this.environmentId === 'ENV-04' && this.tickCount % 18 === 0) {
+      // ENV-04 Acid Marsh: Subtle fizzing venomous mist pops from floor
+      const bubbleX = Math.floor(this.prng.range(12, this.width - 12));
+      this.setCell(bubbleX, this.height - 13, CellMat.Steam, CELL_OWNER_NEUTRAL, 42, hex('#86efac') >>> 0);
+    } else if (this.environmentId === 'ENV-06' && this.tickCount % 16 === 0) {
+      // ENV-06 Dragon Graveyard: Low creeping spectral wisp
+      const wispX = Math.floor(this.prng.range(12, this.width - 12));
+      this.setCell(wispX, this.height - 13, CellMat.GhostMist, CELL_OWNER_NEUTRAL, 54);
+    } else if (this.environmentId === 'ENV-P01' && this.tickCount % 16 === 0) {
+      // ENV-P01 Heaven: Drifting luminous cloud mote
+      const rayX = Math.floor(this.prng.range(12, this.width - 12));
+      this.setCell(rayX, this.height - 13, CellMat.HolyLight, CELL_OWNER_NEUTRAL, 48);
+    }
+
+    // 1. Update Ballistic Particles & Settle into Cellular Grid
+    for (let i = 0; i < this.ballisticPool.length; i++) {
+      const p = this.ballisticPool[i];
+      if (!p.active) continue;
+
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        p.active = false;
+        if (p.isMortarCluster) {
+          this.stampRadialExplosion(
+            Math.floor(p.x),
+            Math.floor(p.y),
+            p.mortarRadius,
+            p.mat,
+            p.owner
+          );
+        } else {
+          this.setCell(p.x, p.y, p.mat, p.owner, 120, p.customColor);
+        }
+        continue;
+      }
+
+      // Gravity vs Buoyancy
+      if (p.isMortarCluster) {
+        p.vy += 95 * dt;
+      } else if (
+        p.mat === CellMat.Fire ||
+        p.mat === CellMat.Steam ||
+        p.mat === CellMat.CloudMist ||
+        p.mat === CellMat.HolyLight
+      ) {
+        p.vy -= 18 * dt;
+        p.vx *= 0.96;
+      } else if (p.mat === CellMat.ArcaneAether || p.mat === CellMat.GhostMist) {
+        p.vx *= 0.98;
+        p.vy *= 0.98;
+      } else {
+        p.vy += 48 * dt;
+        p.vx *= 0.97;
+      }
+
+      p.x = ((p.x + (p.vx + this.windVx) * dt) % this.width + this.width) % this.width;
+      p.y += p.vy * dt;
+
+      if (p.y < 2 || p.y >= this.height - 2) {
+        p.active = false;
+        continue;
+      }
+
+      const gx = Math.floor(p.x);
+      const gy = Math.floor(p.y);
+      const hitMat = this.getMat(gx, gy);
+      const hitOwner = unpackOwner(this.cells[this.index(gx, gy)]);
+
+      // LH-01 Shield RelicWard reflects hostile ballistic particles!
+      if (hitMat === CellMat.RelicWard && hitOwner !== p.owner) {
+        p.vx = -p.vx * 1.15;
+        p.vy = -p.vy;
+        p.owner = hitOwner;
+        continue;
+      }
+
+      if (
+        !p.ignoreTerrain &&
+        hitMat !== CellMat.Empty &&
+        (isSolidTerrainMat(hitMat, this.cloudPhaseSolid) ||
+          (isTransientSpriteMat(hitMat) && hitOwner !== p.owner))
+      ) {
+        p.active = false;
+        if (p.isMortarCluster) {
+          this.stampRadialExplosion(gx, gy, p.mortarRadius, p.mat, p.owner);
+        } else {
+          this.setCell(gx, gy - 1, p.mat, p.owner, 130, p.customColor);
+        }
+      }
+    }
+
+    // 2. Step Cellular Falling-Sand & Gas Grid
+    const W = this.width;
+    const H = this.height;
+    const clock = this.clockBit;
+    const windShift =
+      this.windVx > 5 ? 1 : this.windVx < -5 ? -1 : 0;
+
+    for (let y = H - 12; y >= 1; y--) {
+      const leftToRight = (y + this.tickCount) % 2 === 0;
+      for (let stepX = 0; stepX < W; stepX++) {
+        const x = leftToRight ? stepX : W - 1 - stepX;
+        const idx = y * W + x;
+        const cell = this.cells[idx];
+        if (cell === 0) continue;
+
+        const mat = unpackMat(cell);
+        if (
+          isTransientSpriteMat(mat) ||
+          isSolidTerrainMat(mat, true) ||
+          unpackClock(cell) === clock
+        ) {
+          continue;
+        }
+
+        const owner = unpackOwner(cell);
+        let life = unpackLife(cell);
+
+        // Decay finite-lifetime gases/sparks
+        if (
+          mat === CellMat.Fire ||
+          mat === CellMat.Lightning ||
+          mat === CellMat.Steam ||
+          mat === CellMat.ThermalUpdraft ||
+          mat === CellMat.WindPlume ||
+          mat === CellMat.HolyLight ||
+          mat === CellMat.ArcaneAether ||
+          mat === CellMat.GhostMist ||
+          mat === CellMat.CloudMist ||
+          mat === CellMat.Hellfire
+        ) {
+          const decay = mat === CellMat.Lightning ? 18 : mat === CellMat.Fire ? 4 : 2;
+          life -= decay;
+          if (life <= 0) {
+            // Fire occasionally leaves falling CinderAsh
+            if (mat === CellMat.Fire && this.prng.nextFloat() < 0.08) {
+              this.cells[idx] = packCell(CellMat.CinderAsh, owner, 90, clock);
+            } else {
+              this.cells[idx] = 0;
+              this.spriteColors[idx] = 0;
+            }
+            continue;
+          }
+        }
+
+        // Determine movement delta (dy, dx) by material density/buoyancy
+        let targetY = y;
+        let targetX = x;
+        const dir = this.prng.nextBool() ? 1 : -1;
+
+        if (
+          mat === CellMat.Fire ||
+          mat === CellMat.Steam ||
+          mat === CellMat.ThermalUpdraft ||
+          mat === CellMat.CloudMist ||
+          mat === CellMat.HolyLight
+        ) {
+          // Buoyant rising gas/flame
+          targetY = y - 1;
+          targetX = ((x + (this.prng.nextBool() ? dir : 0) + windShift) % W + W) % W;
+        } else if (
+          mat === CellMat.CinderAsh ||
+          mat === CellMat.Frost ||
+          mat === CellMat.VenomAcid ||
+          mat === CellMat.SeaWater ||
+          mat === CellMat.DarkShadow ||
+          mat === CellMat.Hellfire ||
+          mat === CellMat.IcicleShard
+        ) {
+          // Sinking powder / heavy liquid / icicle shard
+          targetY = y + 1;
+          const belowMat = this.getMat(x, targetY);
+          if (belowMat !== CellMat.Empty) {
+            // Try diagonal slide
+            const diagX1 = ((x + dir) % W + W) % W;
+            const diagX2 = ((x - dir) % W + W) % W;
+            if (this.getMat(diagX1, targetY) === CellMat.Empty) {
+              targetX = diagX1;
+            } else if (this.getMat(diagX2, targetY) === CellMat.Empty) {
+              targetX = diagX2;
+            } else if (
+              (mat === CellMat.SeaWater || mat === CellMat.VenomAcid) &&
+              this.getMat(diagX1, y) === CellMat.Empty
+            ) {
+              // Liquid lateral dispersion
+              targetY = y;
+              targetX = diagX1;
+            } else {
+              targetY = y;
+            }
+          }
+        } else if (mat === CellMat.WindPlume || mat === CellMat.GhostMist) {
+          // Lateral drifting slipstream
+          targetX = ((x + dir + windShift) % W + W) % W;
+        }
+
+        if (targetY < 1 || targetY >= H - 1) {
+          this.cells[idx] = packCell(mat, owner, life, clock);
+          continue;
+        }
+
+        const tIdx = targetY * W + targetX;
+        const targetCell = this.cells[tIdx];
+        const targetMat = unpackMat(targetCell);
+        const targetOwner = unpackOwner(targetCell);
+
+        // Check living Dragon Sand, Sheep Wool, Invulnerable Metal OR O(1) WORKBOOK_REACTIONS
+        if (targetMat !== CellMat.Empty && targetMat !== mat) {
+          if (targetMat === CellMat.SheepWool) {
+            const roastCause = isRoastingMaterial(mat);
+            if (roastCause) {
+              if (this.roastTriggers.length < 12) {
+                this.roastTriggers.push({ x: targetX, y: targetY, cause: roastCause });
+              }
+              if (this.fxTriggers.length < 12) {
+                this.fxTriggers.push({
+                  fx: roastCause === 'LIGHTNING' ? 'SPARK_BURST' : 'STEAM_CLOUD',
+                  x: targetX,
+                  y: targetY,
+                });
+              }
+              this.cells[idx] = 0;
+              this.spriteColors[idx] = 0;
+              continue;
+            }
+          } else if (targetMat === CellMat.InvulnMetal) {
+            if (
+              (mat === CellMat.Lightning || mat === CellMat.Fire) &&
+              this.fxTriggers.length < 12 &&
+              this.prng.nextFloat() < 0.18
+            ) {
+              this.fxTriggers.push({ fx: 'SPARK_BURST', x: targetX, y: targetY });
+            }
+            this.cells[idx] = packCell(mat, owner, life, clock);
+            continue;
+          } else if (isDragonSandMat(targetMat)) {
+            // Never self-damage or chemically transmute living Dragon Sand!
+            if (owner === CELL_OWNER_NEUTRAL || targetOwner !== owner) {
+              const dsRes = this.handleDragonSandContact(
+                mat,
+                owner,
+                targetMat,
+                targetOwner,
+                targetX,
+                targetY
+              );
+              if (dsRes.consumedSource) {
+                this.cells[idx] = 0;
+                this.spriteColors[idx] = 0;
+                continue;
+              }
+            }
+          } else if (
+            !isTransientSpriteMat(targetMat) ||
+            owner === CELL_OWNER_NEUTRAL ||
+            targetOwner !== owner
+          ) {
+            const rule = WORKBOOK_REACTIONS.get(reactionKey(mat, targetMat));
+            if (rule) {
+              if (rule.fxSpawn && this.fxTriggers.length < 12) {
+                this.fxTriggers.push({ fx: rule.fxSpawn, x: targetX, y: targetY });
+              }
+              if (rule.statusTarget && this.statusTriggers.length < 16) {
+                this.statusTriggers.push({
+                  targetOwner,
+                  status: rule.statusTarget,
+                  x: targetX,
+                  y: targetY,
+                  sourceMat: mat,
+                  damageMult: 1.0,
+                  isSuperEffective:
+                    rule.statusTarget === 'SUPER_STUN' ||
+                    rule.statusTarget === 'SILVER_BANE',
+                });
+              }
+              this.cells[idx] =
+                rule.nextSource === CellMat.Empty
+                  ? 0
+                  : packCell(rule.nextSource, owner, life, clock);
+              if (!isTransientSpriteMat(targetMat)) {
+                this.cells[tIdx] =
+                  rule.nextTarget === CellMat.Empty
+                    ? 0
+                    : packCell(rule.nextTarget, owner, 140, clock);
+              }
+              continue;
+            }
+          }
+        }
+
+        // Also check 4-cardinal adjacency against physical sprite voxels (SheepWool, DragonSand*, DragonBody, Rider Gear)
+        const roastMatCause = isRoastingMaterial(mat);
+        if (
+          owner !== CELL_OWNER_NEUTRAL ||
+          mat === CellMat.Lava ||
+          mat === CellMat.IcicleShard ||
+          roastMatCause !== null
+        ) {
+          const neighbors = [
+            (y + 1) * W + x,
+            (y - 1) * W + x,
+            y * W + ((x + 1) % W),
+            y * W + ((x - 1 + W) % W),
+          ];
+          let reactedWithSprite = false;
+          for (let n = 0; n < 4; n++) {
+            const nCell = this.cells[neighbors[n]];
+            if (nCell === 0) continue;
+            const nMat = unpackMat(nCell);
+            const nOwner = unpackOwner(nCell);
+            if (nMat === CellMat.SheepWool && roastMatCause !== null) {
+              if (this.roastTriggers.length < 12) {
+                this.roastTriggers.push({ x, y, cause: roastMatCause });
+              }
+              if (this.fxTriggers.length < 12) {
+                this.fxTriggers.push({
+                  fx: roastMatCause === 'LIGHTNING' ? 'SPARK_BURST' : 'STEAM_CLOUD',
+                  x,
+                  y,
+                });
+              }
+              this.cells[idx] = 0;
+              this.spriteColors[idx] = 0;
+              reactedWithSprite = true;
+              break;
+            }
+            if (isTransientSpriteMat(nMat) && nOwner !== owner) {
+              if (nMat === CellMat.InvulnMetal) {
+                continue;
+              }
+              if (isDragonSandMat(nMat)) {
+                const dsRes = this.handleDragonSandContact(
+                  mat,
+                  owner,
+                  nMat,
+                  nOwner,
+                  x,
+                  y
+                );
+                if (dsRes.consumedSource) {
+                  this.cells[idx] = 0;
+                  this.spriteColors[idx] = 0;
+                  reactedWithSprite = true;
+                  break;
+                }
+              } else {
+                const rule = WORKBOOK_REACTIONS.get(reactionKey(mat, nMat));
+                if (rule) {
+                  if (rule.fxSpawn && this.fxTriggers.length < 12) {
+                    this.fxTriggers.push({ fx: rule.fxSpawn, x, y });
+                  }
+                  if (rule.statusTarget && this.statusTriggers.length < 16) {
+                    this.statusTriggers.push({
+                      targetOwner: nOwner,
+                      status: rule.statusTarget,
+                      x,
+                      y,
+                      sourceMat: mat,
+                      damageMult: 1.0,
+                      isSuperEffective:
+                        rule.statusTarget === 'SUPER_STUN' ||
+                        rule.statusTarget === 'SILVER_BANE',
+                    });
+                  }
+                  this.cells[idx] =
+                    rule.nextSource === CellMat.Empty
+                      ? 0
+                      : packCell(rule.nextSource, owner, life, clock);
+                  reactedWithSprite = true;
+                  break;
+                }
+              }
+            }
+          }
+          if (reactedWithSprite) continue;
+        }
+
+        if (targetMat === CellMat.Empty && tIdx !== idx) {
+          this.cells[tIdx] = packCell(mat, owner, life, clock);
+          this.spriteColors[tIdx] = this.spriteColors[idx];
+          this.cells[idx] = 0;
+          this.spriteColors[idx] = 0;
+        } else {
+          this.cells[idx] = packCell(mat, owner, life, clock);
+        }
+      }
+    }
+
+    let liveCount = 0;
+    for (let i = 0; i < this.cells.length; i++) {
+      if (this.cells[i] !== 0) liveCount++;
+    }
+    for (let i = 0; i < this.ballisticPool.length; i++) {
+      if (this.ballisticPool[i].active) liveCount++;
+    }
+    this.activeCellCount = liveCount;
+  }
+
+  // ==========================================================================
+  // RENDER CELLULAR GRID & BALLISTIC PIXELS INTO PIXELFX FRAMEBUFFER
+  // ==========================================================================
+
+  public drawToPixelFxFrame(frame: PixelFxFrame): void {
+    const W = Math.min(this.width, frame.w);
+    const H = Math.min(this.height, frame.h);
+    const colorBuf = frame.color;
+    const lightBuf = frame.light;
+    let count = 0;
+
+    const floorTop = H - 12;
+    const t = this.tickCount;
+    const lavaWhite = hex('#fef9c3') >>> 0;
+    const lavaYellow = hex('#facc15') >>> 0;
+    const lavaOrange = hex('#f97316') >>> 0;
+    const lavaRed = hex('#dc2626') >>> 0;
+    const lavaDeep = hex('#7f1d1d') >>> 0;
+    const lavaCrust = hex('#291614') >>> 0;
+    const hellCore = hex('#fde047') >>> 0;
+    const hellMid = hex('#e11d48') >>> 0;
+    const hellDeep = hex('#500724') >>> 0;
+    const acidFoam = hex('#d9f99d') >>> 0;
+    const acidBright = hex('#4ade80') >>> 0;
+    const acidMid = hex('#16a34a') >>> 0;
+    const acidDeep = hex('#14532d') >>> 0;
+    const stormCrest = hex('#7dd3fc') >>> 0;
+    const stormMid = hex('#334155') >>> 0;
+    const stormDeep = hex('#0f172a') >>> 0;
+
+    for (let y = 0; y < H; y++) {
+      const rowOffset = y * this.width;
+      const frameOffset = y * frame.w;
+      for (let x = 0; x < W; x++) {
+        const idx = rowOffset + x;
+        const cell = this.cells[idx];
+        if (cell === 0) continue;
+        count++;
+
+        const mat = unpackMat(cell);
+        if (
+          mat === CellMat.CloudLedge &&
+          !this.cloudPhaseSolid &&
+          (x + y) % 2 === 1
+        ) {
+          // Translucent phased-out CloudLedge in Heaven (ENV-P01)
+          continue;
+        }
+
+        const customCol = this.spriteColors[idx];
+        let col = customCol;
+        let emitLight = false;
+
+        if (mat === CellMat.Lava && !col) {
+          // Presentable animated molten lava sea with undulating wave crest, drifting basalt crust & glowing convection currents!
+          const depth = Math.max(0, y - floorTop);
+          const wave =
+            Math.sin(x * 0.08 + t * 0.055) * 1.15 +
+            Math.sin(x * 0.19 - t * 0.075) * 0.65;
+          const surfRow = Math.round(wave);
+          if (depth === 0 && surfRow > 0) {
+            // Undulating wave trough carves an organic rippling lava silhouette!
+            continue;
+          }
+          const relD = depth - Math.min(0, surfRow);
+          const conv =
+            Math.sin(x * 0.11 + t * 0.035 + depth * 0.55) +
+            Math.cos(x * 0.06 - t * 0.025 - depth * 0.35);
+          const isCrust =
+            relD <= 1 && Math.sin(x * 0.14 - t * 0.02) > 0.72;
+
+          if (isCrust) {
+            col = lavaCrust;
+          } else if (this.environmentId === 'ENV-P02') {
+            if (relD <= 1) {
+              col = conv > 0.6 ? hellCore : lavaOrange;
+              emitLight = true;
+            } else if (relD <= 4) {
+              col = conv > 0.35 ? lavaOrange : hellMid;
+              emitLight = conv > 0.55;
+            } else {
+              col = conv > 0.4 ? hellMid : hellDeep;
+            }
+          } else {
+            if (relD <= 1) {
+              col = conv > 0.7 ? lavaWhite : lavaYellow;
+              emitLight = true;
+            } else if (relD <= 3) {
+              col = conv > 0.3 ? lavaYellow : lavaOrange;
+              emitLight = conv > 0.45;
+            } else if (relD <= 7) {
+              col = conv > 0.4 ? lavaOrange : lavaRed;
+              emitLight = conv > 0.9;
+            } else {
+              col = conv > 0.5 ? lavaRed : lavaDeep;
+            }
+          }
+        } else if (mat === CellMat.VenomAcid && y >= floorTop && !col) {
+          const depth = y - floorTop;
+          const wave = Math.sin(x * 0.09 + t * 0.05) + Math.cos(x * 0.21 - t * 0.06) * 0.5;
+          if (depth === 0 && wave > 0.55) continue;
+          const swirl = Math.sin(x * 0.13 + t * 0.04 + depth * 0.5);
+          if (depth <= 1) {
+            col = swirl > 0.35 ? acidFoam : acidBright;
+            emitLight = swirl > 0.35;
+          } else if (depth <= 5) {
+            col = swirl > 0.25 ? acidBright : acidMid;
+          } else {
+            col = swirl > 0.4 ? acidMid : acidDeep;
+          }
+        } else if (this.environmentId === 'ENV-03' && y >= floorTop && !col) {
+          const depth = y - floorTop;
+          const billow = Math.sin(x * 0.07 + t * 0.045) + Math.cos(x * 0.15 - t * 0.03);
+          if (depth === 0 && billow > 0.4) continue;
+          col = depth <= 2 && billow > 0.5 ? stormCrest : depth < 6 ? stormMid : stormDeep;
+          emitLight = depth <= 1 && billow > 0.85;
+        } else if (!col) {
+          const pal = MAT_PALETTES[mat];
+          const hash = ((x * 37 + y * 17 + (t >> 1)) & 3) % 3;
+          col = pal ? pal[hash] : 0xffffffff;
+        }
+
+        colorBuf[frameOffset + x] = col;
+
+        // Emissive cells write selective additive glow into the PixelFX light buffer!
+        if (
+          emitLight ||
+          mat === CellMat.Fire ||
+          mat === CellMat.Lightning ||
+          mat === CellMat.HolyLight ||
+          mat === CellMat.Hellfire ||
+          mat === CellMat.ArcaneAether ||
+          mat === CellMat.RelicWard ||
+          mat === CellMat.CrownToken ||
+          mat === CellMat.GemCrystal
+        ) {
+          lightBuf[frameOffset + x] = col;
+        }
+      }
+    }
+
+    // Draw in-flight ballistic falling-sand particles into the PixelFX framebuffer
+    for (let i = 0; i < this.ballisticPool.length; i++) {
+      const p = this.ballisticPool[i];
+      if (!p.active) continue;
+      const px = Math.floor(p.x);
+      const py = Math.floor(p.y);
+      if (px < 0 || px >= W || py < 0 || py >= H) continue;
+
+      const pal = MAT_PALETTES[p.mat];
+      const col = p.customColor || (pal ? pal[0] : 0xffffffff);
+      if (p.isMortarCluster) {
+        // Draw 2x2 glowing mortar cluster core
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const tx = px + dx;
+            const ty = py + dy;
+            if (tx >= 0 && tx < W && ty >= 0 && ty < H) {
+              const fIdx = ty * frame.w + tx;
+              colorBuf[fIdx] = col;
+              lightBuf[fIdx] = col;
+            }
+          }
+        }
+      } else {
+        const fIdx = py * frame.w + px;
+        colorBuf[fIdx] = col;
+        lightBuf[fIdx] = col;
+      }
+      count++;
+    }
+    this.activeCellCount = count;
+  }
+}

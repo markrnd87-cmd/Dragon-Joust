@@ -1,0 +1,6 @@
+{
+  "name": "Dragon Joust",
+  "description": "Strategic HoMM-inspired aerial dragon-jousting and dynastic warfare featuring 4-axis dragon genetics, biological stomach-cargo logistics, two-key Crown + Castle sovereignty, and Heaven/Hell afterlife escalation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
