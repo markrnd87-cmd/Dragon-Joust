@@ -14,7 +14,7 @@
  */
 
 import { hex } from 'pixelfx';
-import { GEM_CATALOG, METAL_CATALOG } from './catalogs';
+import { COLOR_CATALOG, GEM_CATALOG, METAL_CATALOG } from './catalogs';
 import { CargoItem, MetalResourceId } from './types';
 import {
   CELL_OWNER_NEUTRAL,
@@ -280,6 +280,23 @@ const ROYAL_BITMAP: readonly string[] = [
   '.........',
 ];
 
+// 13x13 Spotted Dragon Egg resting in a warm elemental nest cradle
+const DRAGON_EGG_BITMAP: readonly string[] = [
+  '.....OOO.....',
+  '....OHSHO....',
+  '...OHMMMPO...',
+  '..OHMMPMMDO..',
+  '..OMMMMPMDO..',
+  '.OHPMMMMMMDO.',
+  '.OMMMMMMPMDO.',
+  '.OMMPMMMMDDO.',
+  '..OMMMMMDDO..',
+  '.NNOOMMDOONN.',
+  'NWWNNNNNNNWWn',
+  '.NWWWWWWWWWn.',
+  '..NNNNNNNNN..',
+];
+
 function stampBitmap(
   sandMatrix: WorkbookSandMatrix,
   centerGx: number,
@@ -508,6 +525,31 @@ export function stampResourcePickupSprite(params: {
         D: hex('#78716c') >>> 0,
       };
       return stampBitmap(sandMatrix, gx, gy, SCALE_BITMAP, palette, CellMat.BoneToken);
+    }
+
+    case 'DRAGON_EGG': {
+      const colorSpec = COLOR_CATALOG[item.egg.offspringTemplate.color] ?? COLOR_CATALOG['Y-C01'];
+      const pulse = Math.sin(animTime * 6) > 0.3;
+      const rarityTrimHex =
+        item.rarity === 'Planar'
+          ? '#f43f5e'
+          : item.rarity === 'Mythic'
+          ? '#c084fc'
+          : item.rarity === 'Rare'
+          ? '#38bdf8'
+          : '#facc15';
+      const palette: Record<string, number> = {
+        O: hex(colorSpec.outlineHex) >>> 0,
+        H: pulse ? hex('#ffffff') >>> 0 : hex(colorSpec.highlightHex) >>> 0,
+        S: hex('#ffffff') >>> 0,
+        M: hex(colorSpec.primaryHex) >>> 0,
+        P: pulse ? hex(rarityTrimHex) >>> 0 : hex(colorSpec.accentHex) >>> 0,
+        D: scaleHexColor(colorSpec.primaryHex, 0.55),
+        N: hex('#451a03') >>> 0,
+        W: hex('#d97706') >>> 0,
+        n: hex('#78350f') >>> 0,
+      };
+      return stampBitmap(sandMatrix, gx, gy, DRAGON_EGG_BITMAP, palette, CellMat.CrownToken);
     }
 
     default: {

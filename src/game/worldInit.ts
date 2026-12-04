@@ -26,6 +26,7 @@ import {
   resolveDragonPermadeathBoneDrop,
   severBondOnDragonDeath,
 } from './rules';
+import { createBiomeEggPoiConfig } from './eggStealing';
 import {
   BodySlotId,
   CargoItem,
@@ -1010,6 +1011,132 @@ export function createInitialWorldState(seed = 20261202): WorldState {
       planarGateOpenTurns: 0,
       depletedThisWeek: false,
     },
+    ...([
+      {
+        id: 'poi-egg-nest-env05',
+        envId: 'ENV-05' as const,
+        plane: 'Mortal' as const,
+        realm: 'Mainland' as const,
+        hexQ: 1,
+        hexR: 0,
+        rarity: 'Common' as const,
+        monsterType: 'M-T03' as const,
+      },
+      {
+        id: 'poi-egg-nest-env01',
+        envId: 'ENV-01' as const,
+        plane: 'Mortal' as const,
+        realm: 'Mainland' as const,
+        hexQ: -2,
+        hexR: 0,
+        rarity: 'Rare' as const,
+        monsterType: 'M-T05' as const,
+      },
+      {
+        id: 'poi-egg-nest-env02',
+        envId: 'ENV-02' as const,
+        plane: 'Mortal' as const,
+        realm: 'North' as const,
+        hexQ: 0,
+        hexR: -5,
+        rarity: 'Rare' as const,
+        monsterType: 'M-B02' as const,
+      },
+      {
+        id: 'poi-egg-nest-env03',
+        envId: 'ENV-03' as const,
+        plane: 'Mortal' as const,
+        realm: 'East' as const,
+        hexQ: 3,
+        hexR: -1,
+        rarity: 'Rare' as const,
+        monsterType: 'M-T01' as const,
+      },
+      {
+        id: 'poi-egg-nest-env04',
+        envId: 'ENV-04' as const,
+        plane: 'Mortal' as const,
+        realm: 'South' as const,
+        hexQ: -1,
+        hexR: 3,
+        rarity: 'Mythic' as const,
+        monsterType: 'M-B03' as const,
+      },
+      {
+        id: 'poi-egg-nest-env06',
+        envId: 'ENV-06' as const,
+        plane: 'Mortal' as const,
+        realm: 'Mainland' as const,
+        hexQ: 1,
+        hexR: 2,
+        rarity: 'Mythic' as const,
+        monsterType: 'M-T08' as const,
+      },
+      {
+        id: 'poi-egg-nest-envp01',
+        envId: 'ENV-P01' as const,
+        plane: 'Heaven' as const,
+        realm: 'Heaven' as const,
+        hexQ: 1,
+        hexR: -1,
+        rarity: 'Planar' as const,
+        monsterType: 'M-T04' as const,
+      },
+      {
+        id: 'poi-egg-nest-envp02',
+        envId: 'ENV-P02' as const,
+        plane: 'Hell' as const,
+        realm: 'Hell' as const,
+        hexQ: -1,
+        hexR: 1,
+        rarity: 'Planar' as const,
+        monsterType: 'M-T07' as const,
+      },
+    ].map((spec, idx): MapPoi => {
+      const bundle = createBiomeEggPoiConfig({
+        environmentId: spec.envId,
+        seed: seed + (idx + 1) * 197,
+        rarityOverride: spec.rarity,
+        idSuffix: spec.id,
+      });
+      return {
+        id: spec.id,
+        name: bundle.biomeSetup.lairTitle,
+        archetypeId: 'POI-09',
+        environmentId: spec.envId,
+        plane: spec.plane,
+        cardinalRealm: spec.realm,
+        hexQ: spec.hexQ,
+        hexR: spec.hexR,
+        guardianDragons: [bundle.motherDragon],
+        guardianMonsters: [
+          makeWildMonster(
+            `m-${spec.id}`,
+            spec.monsterType,
+            bundle.motherDragon.color
+          ),
+        ],
+        lootCargo: [
+          bundle.eggCargo,
+          {
+            id: `loot-scale-${spec.id}`,
+            kind: 'INGREDIENT',
+            ingId: 'ING-02',
+            name: 'Dragon Scale',
+            weight: 2,
+          },
+        ],
+        stolenCrownId: null,
+        planarGateOpenTurns: 0,
+        depletedThisWeek: false,
+        nestEgg: {
+          egg: bundle.eggItem,
+          rarity: bundle.rarity,
+          escapeLengthPx: bundle.escapeLengthPx,
+          lairTitle: bundle.biomeSetup.lairTitle,
+        },
+      };
+    })),
   ];
 
   const factions: Record<FactionId, FactionState> = {
@@ -1369,11 +1496,42 @@ export function advanceWorldTurn(state: WorldState): WorldState {
   });
 
   // 2. Update POIs (Planar Gate countdowns & Weekly replenishment)
-  const updatedPois = state.pois.map((poi) => ({
-    ...poi,
-    planarGateOpenTurns: Math.max(0, poi.planarGateOpenTurns - 1),
-    depletedThisWeek: isWeeklyRefresh ? false : poi.depletedThisWeek,
-  }));
+  const updatedPois = state.pois.map((poi) => {
+    if (isWeeklyRefresh && poi.archetypeId === 'POI-09') {
+      const freshBundle = createBiomeEggPoiConfig({
+        environmentId: poi.environmentId,
+        seed: state.seed + nextWeek * 313 + poi.hexQ * 19 + poi.hexR * 37,
+        idSuffix: `${poi.id}-w${nextWeek}`,
+      });
+      return {
+        ...poi,
+        guardianDragons: [freshBundle.motherDragon],
+        lootCargo: [
+          freshBundle.eggCargo,
+          {
+            id: `loot-scale-${poi.id}-w${nextWeek}`,
+            kind: 'INGREDIENT' as const,
+            ingId: 'ING-02' as const,
+            name: 'Dragon Scale',
+            weight: 2,
+          },
+        ],
+        planarGateOpenTurns: Math.max(0, poi.planarGateOpenTurns - 1),
+        depletedThisWeek: false,
+        nestEgg: {
+          egg: freshBundle.eggItem,
+          rarity: freshBundle.rarity,
+          escapeLengthPx: freshBundle.escapeLengthPx,
+          lairTitle: freshBundle.biomeSetup.lairTitle,
+        },
+      };
+    }
+    return {
+      ...poi,
+      planarGateOpenTurns: Math.max(0, poi.planarGateOpenTurns - 1),
+      depletedThisWeek: isWeeklyRefresh ? false : poi.depletedThisWeek,
+    };
+  });
 
   // 3. Update Factions & Symmetrical Rival AI Turn (P11)
   const updatedFactions: Record<FactionId, FactionState> = { ...state.factions };

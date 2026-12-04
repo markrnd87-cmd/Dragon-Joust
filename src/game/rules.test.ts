@@ -1967,3 +1967,804 @@ test('3-Tab Lair Breeding Genetics Calculator: Mendelian Inheritance, Gem/Ingot 
   assert.equal(eastOdds.mutationCatalysts.dormantAwakenPct, 50);
 });
 
+test('PixelFX World Map Hex Terrain Tiles & Animated Dragon Flight / Ferry Trajectories', async () => {
+  const { clearFrame, composite, createFrame, createFx } = await import('pixelfx');
+  const {
+    ALL_HEX_TERRAIN_KEYS,
+    getHexTerrainPixelFxId,
+    getHexTerrainVariant,
+    HEX_TILE_TEX_H,
+    HEX_TILE_TEX_W,
+    HEX_TILE_VARIANTS,
+    isInsidePointyHex,
+  } = await import('./hexTilePixelFx');
+  const { PIXELFX_EFFECTS } = await import('./pixelfxMaps');
+  const {
+    createActiveWorldFlight,
+    evaluateWorldFlightSample,
+    stepActiveWorldFlight,
+  } = await import('./worldMapFlight');
+
+  // 1. Deterministic spatial terrain variation across hex coordinates
+  const seenVariants = new Set<number>();
+  for (let q = -4; q <= 4; q++) {
+    for (let r = -4; r <= 4; r++) {
+      const v1 = getHexTerrainVariant(q, r);
+      const v2 = getHexTerrainVariant(q, r);
+      assert.equal(v1, v2, 'getHexTerrainVariant is deterministic');
+      assert.ok(v1 >= 0 && v1 < HEX_TILE_VARIANTS, 'Variant lies in 0..3');
+      seenVariants.add(v1);
+    }
+  }
+  assert.equal(seenVariants.size, HEX_TILE_VARIANTS, 'All 4 spatial variants appear across the map');
+
+  // 2. All 9 biome/sea joust-hex/* PixelFX modules register, render strictly inside pointy-top hex mask, and vary across variants
+  for (const key of ALL_HEX_TERRAIN_KEYS) {
+    const fxId = getHexTerrainPixelFxId(key);
+    const mod = PIXELFX_EFFECTS[fxId];
+    assert.ok(mod, `PIXELFX_EFFECTS registers ${fxId}`);
+
+    const variantSnapshots: Uint8ClampedArray[] = [];
+    for (let variant = 0; variant < HEX_TILE_VARIANTS; variant++) {
+      const fx = createFx(mod, {
+        x: Math.floor(HEX_TILE_TEX_W / 2),
+        y: Math.floor(HEX_TILE_TEX_H / 2),
+        variant,
+        seed: 1009 + variant * 137,
+      });
+      const frame = createFrame(HEX_TILE_TEX_W, HEX_TILE_TEX_H);
+      const rgba = new Uint8ClampedArray(HEX_TILE_TEX_W * HEX_TILE_TEX_H * 4);
+      fx.update(0.25);
+      clearFrame(frame);
+      fx.draw(frame);
+      composite(frame, rgba, null, 1.15);
+
+      let opaqueInside = 0;
+      let leakedOutside = 0;
+      const cx = HEX_TILE_TEX_W / 2;
+      const cy = HEX_TILE_TEX_H / 2;
+      for (let py = 0; py < HEX_TILE_TEX_H; py++) {
+        for (let px = 0; px < HEX_TILE_TEX_W; px++) {
+          const alpha = rgba[(py * HEX_TILE_TEX_W + px) * 4 + 3];
+          if (alpha > 0) {
+            if (isInsidePointyHex(px - cx + 0.5, py - cy + 0.5, 25.4)) {
+              opaqueInside++;
+            } else {
+              leakedOutside++;
+            }
+          }
+        }
+      }
+      assert.ok(opaqueInside > 600, `${fxId} variant ${variant} fills hex interior (${opaqueInside} px)`);
+      assert.equal(leakedOutside, 0, `${fxId} variant ${variant} has zero pixel bleed outside hex mask`);
+      variantSnapshots.push(rgba);
+    }
+
+    // Verify variant 0 and variant 1 have genuinely distinct terrain pixels
+    let diffBytes = 0;
+    for (let i = 0; i < variantSnapshots[0].length; i += 4) {
+      if (
+        variantSnapshots[0][i] !== variantSnapshots[1][i] ||
+        variantSnapshots[0][i + 1] !== variantSnapshots[1][i + 1] ||
+        variantSnapshots[0][i + 2] !== variantSnapshots[1][i + 2]
+      ) {
+        diffBytes++;
+      }
+    }
+    assert.ok(diffBytes >= 40, `${fxId} variants 0 and 1 produce distinct pixel terrain (${diffBytes} differing px)`);
+  }
+
+  // 3. Outbound Sortie & Return Sortie trajectories curve cleanly and return to home hex
+  const outboundMid = evaluateWorldFlightSample({
+    kind: 'OUTBOUND_SORTIE',
+    fromX: 400,
+    fromY: 300,
+    toX: 640,
+    toY: 220,
+    elapsedSec: 0.5,
+    durationSec: 1.0,
+    isNoble: false,
+  });
+  assert.ok(outboundMid.altitudePx > 25, 'Outbound sortie lifts dragon smoothly above terrain');
+  assert.ok(outboundMid.shadowY > outboundMid.y + 30, 'Ground shadow tracks below elevated dragon');
+  assert.equal(outboundMid.facing, 1, 'Flying east faces right (+1)');
+
+  const returnMid = evaluateWorldFlightSample({
+    kind: 'RETURN_SORTIE',
+    fromX: 640,
+    fromY: 220,
+    toX: 400,
+    toY: 300,
+    elapsedSec: 0.5,
+    durationSec: 1.0,
+    isNoble: false,
+  });
+  assert.equal(returnMid.isReturning, true);
+  assert.equal(returnMid.facing, -1, 'Returning west faces left (-1)');
+
+  // 4. AUTO_ROUNDTRIP flies out, triggers midpoint clash event, then returns home and completes
+  const nobleDragon = makeTestDragon({ id: 'drg-lung', body: 'X-N01', propulsion: 'W-A01' });
+  const roundTrip = createActiveWorldFlight(
+    {
+      id: 'flight-auto-1',
+      kind: 'AUTO_ROUNDTRIP',
+      plane: 'Mortal',
+      dragon: nobleDragon,
+      loadout: null,
+      fromQ: 0,
+      fromR: 0,
+      toQ: 3,
+      toR: -1,
+      label: 'Lung Auto-Sortie',
+      durationSec: 0.6,
+    },
+    510,
+    335,
+    700,
+    260
+  );
+
+  let hitMidpointCount = 0;
+  let completedCount = 0;
+  let finalSample = evaluateWorldFlightSample({
+    kind: 'AUTO_ROUNDTRIP',
+    fromX: 510,
+    fromY: 335,
+    toX: 700,
+    toY: 260,
+    elapsedSec: 0,
+    durationSec: 0.6,
+    isNoble: true,
+  });
+
+  for (let i = 0; i < 60; i++) {
+    const step = stepActiveWorldFlight(roundTrip, 0.03, 510, 335, 700, 260);
+    finalSample = step.sample;
+    if (step.justHitMidpoint) hitMidpointCount++;
+    if (step.justCompleted) completedCount++;
+  }
+  assert.equal(hitMidpointCount, 1, 'AUTO_ROUNDTRIP triggers midpoint clash event exactly once');
+  assert.equal(completedCount, 1, 'AUTO_ROUNDTRIP completes cleanly after return leg');
+  assert.ok(Math.hypot(finalSample.x - 510, finalSample.y - 335) < 2, 'Round-trip lands back at origin airbase');
+  assert.ok(roundTrip.serpentineHistory.breadcrumbs.length >= 10, 'Noble dragon updates serpentine spine history during flight');
+
+  // 5. FERRY_REBASE climbs to higher cruise altitude than standard sorties
+  const ferryPeak = evaluateWorldFlightSample({
+    kind: 'FERRY_REBASE',
+    fromX: 200,
+    fromY: 300,
+    toX: 800,
+    toY: 300,
+    elapsedSec: 0.5,
+    durationSec: 1.0,
+    isNoble: false,
+  });
+  assert.ok(ferryPeak.altitudePx > outboundMid.altitudePx, '2x Ferry Rebase flies at higher strategic altitude');
+});
+
+test('PixelFX Title Screen Artwork Animator: Landmark Alignment & Animated Frame Output', async () => {
+  const { clearFrame, composite, createFrame, createFx } = await import('pixelfx');
+  const { PIXELFX_EFFECTS } = await import('./pixelfxMaps');
+  const {
+    TITLE_ART_LANDMARKS,
+    TITLE_ARTWORK_PATH,
+    TITLE_FX_HEIGHT,
+    TITLE_FX_WIDTH,
+    TITLE_PIXELFX_ID,
+  } = await import('./titleScreenPixelFx');
+
+  assert.equal(
+    TITLE_ARTWORK_PATH,
+    '/assets/aistudio/image_ddd1634b-1994-420e-9550-ee8e3a3931f7_05bde508.jpg',
+    'Title screen uses exact attached pixel-art illustration path'
+  );
+  const mod = PIXELFX_EFFECTS[TITLE_PIXELFX_ID];
+  assert.ok(mod, `${TITLE_PIXELFX_ID} is registered in PIXELFX_EFFECTS`);
+
+  const fx = createFx(mod, {
+    x: Math.floor(TITLE_FX_WIDTH / 2),
+    y: Math.floor(TITLE_FX_HEIGHT / 2),
+    seed: 777,
+  });
+  const frame = createFrame(TITLE_FX_WIDTH, TITLE_FX_HEIGHT);
+  const rgbaA = new Uint8ClampedArray(TITLE_FX_WIDTH * TITLE_FX_HEIGHT * 4);
+  const rgbaB = new Uint8ClampedArray(TITLE_FX_WIDTH * TITLE_FX_HEIGHT * 4);
+
+  fx.update(0.2);
+  clearFrame(frame);
+  fx.draw(frame);
+  composite(frame, rgbaA, null, 1.2);
+
+  fx.update(0.45);
+  clearFrame(frame);
+  fx.draw(frame);
+  composite(frame, rgbaB, null, 1.2);
+
+  // Verify central cyan star landmark has active animated PixelFX pixels
+  const starX = Math.round(TITLE_ART_LANDMARKS.centerStar.u * TITLE_FX_WIDTH);
+  const starY = Math.round(TITLE_ART_LANDMARKS.centerStar.v * TITLE_FX_HEIGHT);
+  const starAlpha = rgbaA[(starY * TITLE_FX_WIDTH + starX) * 4 + 3];
+  assert.ok(starAlpha > 0, 'Central cyan star landmark emits radiant PixelFX flare pixels');
+
+  // Verify frame animates over time across landmarks (falling sand embers, border flames, purple smoke)
+  let activePixels = 0;
+  let animatedDiffPixels = 0;
+  for (let i = 0; i < rgbaA.length; i += 4) {
+    if (rgbaA[i + 3] > 0) activePixels++;
+    if (
+      rgbaA[i] !== rgbaB[i] ||
+      rgbaA[i + 1] !== rgbaB[i + 1] ||
+      rgbaA[i + 2] !== rgbaB[i + 2]
+    ) {
+      animatedDiffPixels++;
+    }
+  }
+  assert.ok(activePixels > 250, `Title screen PixelFX emits rich particle & glow coverage (${activePixels} px)`);
+  assert.ok(animatedDiffPixels > 120, `Title screen PixelFX animates dynamically across frames (${animatedDiffPixels} changed px)`);
+});
+
+test('Infinite Dragons Mode: Random 4-Axis Dragon/Rider Generation (P6 Compliance) & 4-Wave Rotating Biome Arena Stages', async () => {
+  const {
+    generateInfiniteArenaStage,
+    generateRandomDragonAndRider,
+    generateRandomWingmanMonster,
+  } = await import('./infiniteDragons');
+
+  const rng = createDeterministicRng(777888);
+
+  // 1. Verify random dragon & rider generator produces diverse 4-axis combinations obeying P6 propulsion pairing
+  const seenBodies = new Set<string>();
+  const seenColors = new Set<string>();
+  const seenWeapons = new Set<string>();
+
+  for (let i = 0; i < 60; i++) {
+    const bundle = generateRandomDragonAndRider(rng, {
+      level: 3,
+      factionId: 'PLAYER',
+      idPrefix: `test-inf-${i}`,
+    });
+    seenBodies.add(bundle.dragon.body);
+    seenColors.add(bundle.dragon.color);
+    seenWeapons.add(bundle.loadout.weapon);
+
+    const isNoble = bundle.dragon.body.startsWith('X-N');
+    if (isNoble) {
+      assert.ok(
+        bundle.dragon.propulsion.startsWith('W-A'),
+        `Noble body ${bundle.dragon.body} always pairs with an Aura propulsion (${bundle.dragon.propulsion})`
+      );
+    } else {
+      assert.ok(
+        bundle.dragon.propulsion.startsWith('W-W'),
+        `Common body ${bundle.dragon.body} always pairs with a Wing propulsion (${bundle.dragon.propulsion})`
+      );
+    }
+
+    if (bundle.dragon.color === 'Y-M04') {
+      assert.ok(
+        bundle.dragon.secondaryColor && bundle.dragon.secondaryColor !== 'Y-M04',
+        'Tiger Stripe (Y-M04) dragon always receives a valid secondary breath color'
+      );
+    }
+    assert.ok(bundle.riderName.length > 3, 'Random rider receives a generated title and name');
+  }
+
+  assert.ok(seenBodies.size >= 6, 'Random generator samples across both Common and Noble dragon bodies');
+  assert.ok(seenColors.size >= 8, 'Random generator samples across diverse dragon colors');
+  assert.ok(seenWeapons.size >= 3, 'Random generator samples across rider weapons');
+
+  // 2. Verify 4-wave Infinite Arena Stage generation and guaranteed biome rotation across stages
+  let prevEnv: import('./types').EnvironmentId | undefined = undefined;
+  for (let stageNum = 1; stageNum <= 6; stageNum++) {
+    const stage = generateInfiniteArenaStage(rng, stageNum, prevEnv);
+    assert.equal(stage.stageNumber, stageNum);
+    assert.equal(stage.waves.length, 4, `Stage ${stageNum} always has exactly 4 waves of random dragons`);
+    if (prevEnv) {
+      assert.notEqual(
+        stage.environmentId,
+        prevEnv,
+        `Stage ${stageNum} rotates to a new arena biome (${stage.environmentId} !== ${prevEnv})`
+      );
+    }
+    prevEnv = stage.environmentId;
+
+    for (let w = 0; w < 4; w++) {
+      const wave = stage.waves[w];
+      assert.equal(wave.waveIndex, w + 1);
+      assert.ok(wave.dragon && wave.dragon.maxHp > 0);
+      assert.ok(wave.loadout, 'Infinite wave enemy dragon rider has a valid 4-axis loadout');
+    }
+    assert.ok(stage.pickups.length >= 3, 'Each infinite stage spawns fresh sheep, gem, and metal arena pickups');
+  }
+
+  const wingman = generateRandomWingmanMonster(rng, 2, 4);
+  assert.equal(wingman.assignedWaveSlot, 4);
+  assert.ok(wingman.maxHp > 0);
+});
+
+test('WP-03 Warhammer: 360° Spin, Auto-Targeting Short-Range Projectile Throw & Return to Knight Hand', async () => {
+  const {
+    createWarhammerState,
+    stampWarhammerToSandMatrix,
+    stepWarhammer,
+    WARHAMMER_SPIN_DURATION,
+  } = await import('./warhammer');
+  const { WorkbookSandMatrix } = await import('../simulation/WorkbookSandMatrix');
+
+  const hammer = createWarhammerState();
+  const anchorX = 300;
+  const anchorY = 260;
+
+  // 1. Out of short range (> 235px) -> stays IDLE in knight's hand
+  const farEvents = stepWarhammer({
+    hammer,
+    dt: 0.05,
+    anchorX,
+    anchorY,
+    facing: 1,
+    arenaW: 1200,
+    arenaH: 680,
+    enemyDragon: { x: 800, y: 260, hp: 120, radius: 28 },
+    monsters: [],
+  });
+  assert.equal(hammer.phase, 'IDLE', 'Hammer stays IDLE when enemy is outside short range');
+  assert.equal( Boolean(farEvents.startedSpin360), false);
+
+  // 2. Enemy enters short range (dist = 180px <= 235px) -> auto-targets and starts 360° spin!
+  const enemy = { x: 480, y: 250, hp: 120, radius: 28 };
+  const startSpinEv = stepWarhammer({
+    hammer,
+    dt: 0.02,
+    anchorX,
+    anchorY,
+    facing: 1,
+    arenaW: 1200,
+    arenaH: 680,
+    enemyDragon: enemy,
+    monsters: [],
+  });
+  assert.equal(startSpinEv.startedSpin360, true, 'Auto-triggers 360° spin when enemy enters short range');
+  assert.equal(hammer.phase, 'SPINNING_360');
+  assert.equal(hammer.targetKind, 'ENEMY_DRAGON');
+
+  // Verify 360-degree spin stamps metallic arc & hammer into WorkbookSandMatrix
+  const sand = new WorkbookSandMatrix(300, 170, 8899);
+  sand.clearTransientSpriteMasks();
+  const stampedSpin = stampWarhammerToSandMatrix({
+    sandMatrix: sand,
+    hammer,
+    anchorX,
+    anchorY,
+    weaponMaterial: 'MAT-03',
+    arenaW: 1200,
+  });
+  assert.ok(stampedSpin >= 20, 'Stamps spinning Warhammer & 360° arc into sand matrix');
+
+  // 3. Step through full 360° spin (WARHAMMER_SPIN_DURATION = 0.34s) -> launches projectile
+  let launched = false;
+  for (let i = 0; i < 20; i++) {
+    const ev = stepWarhammer({
+      hammer,
+      dt: WARHAMMER_SPIN_DURATION / 10,
+      anchorX,
+      anchorY,
+      facing: 1,
+      arenaW: 1200,
+      arenaH: 680,
+      enemyDragon: enemy,
+      monsters: [],
+    });
+    if (ev.launchedProjectile) {
+      launched = true;
+      break;
+    }
+  }
+  assert.equal(launched, true, 'Completing the 360° spin launches the hammer projectile');
+  assert.equal(hammer.phase, 'THROWN');
+  assert.ok(Math.abs(hammer.spinAngle) >= Math.PI * 2 - 0.01, 'Knight spun the hammer a full 360 degrees (2π rad)');
+
+  // 4. Step thrown projectile: auto-targets enemy, strikes it, and transitions to RETURNING
+  let struckEnemy = false;
+  for (let i = 0; i < 30; i++) {
+    const ev = stepWarhammer({
+      hammer,
+      dt: 0.02,
+      anchorX,
+      anchorY,
+      facing: 1,
+      arenaW: 1200,
+      arenaH: 680,
+      enemyDragon: enemy,
+      monsters: [],
+    });
+    if (ev.struckEnemyDragon) {
+      struckEnemy = true;
+      break;
+    }
+  }
+  assert.equal(struckEnemy, true, 'Thrown Warhammer auto-targets and strikes the short-range enemy');
+  assert.equal(hammer.phase, 'RETURNING', 'Warhammer transitions to RETURNING immediately after striking target');
+
+  // 5. Step returning projectile: flies back and returns to the knight's hand
+  let returned = false;
+  for (let i = 0; i < 40; i++) {
+    const ev = stepWarhammer({
+      hammer,
+      dt: 0.02,
+      anchorX,
+      anchorY,
+      facing: 1,
+      arenaW: 1200,
+      arenaH: 680,
+      enemyDragon: enemy,
+      monsters: [],
+    });
+    if (ev.returnedToHand) {
+      returned = true;
+      break;
+    }
+  }
+  assert.equal(returned, true, 'Warhammer returns cleanly to the knight hand');
+  assert.equal(hammer.phase, 'IDLE');
+  assert.ok(hammer.cooldown > 0, 'Warhammer enters brief cooldown after returning to hand');
+});
+
+// ============================================================================
+// 24. FALLING-SAND DENSITY STRATIFICATION (WATER & OIL) & ALCHEMICAL REACTIONS
+// ============================================================================
+test('Falling-Sand Chemistry: Density Stratification (Oil/Water/Acid Layering), Phase Transforms & Alchemical Detonations', async () => {
+  const {
+    CellMat,
+    WORKBOOK_REACTIONS,
+    WorkbookSandMatrix,
+    canDensitySwap,
+    getMaterialDensity,
+    reactionKey,
+  } = await import('../simulation/WorkbookSandMatrix');
+
+  // 1. Verify relative density scale for liquid & powder stratification (Oil < Frost < Ash < Water < Acid < Napalm < Magma)
+  assert.ok(
+    getMaterialDensity(CellMat.DarkShadow) < getMaterialDensity(CellMat.SeaWater),
+    'DarkShadow (Shadow-Oil) is lighter than SeaWater and floats on top'
+  );
+  assert.ok(
+    getMaterialDensity(CellMat.Frost) < getMaterialDensity(CellMat.SeaWater),
+    'Frost slush is lighter than SeaWater'
+  );
+  assert.ok(
+    getMaterialDensity(CellMat.SeaWater) < getMaterialDensity(CellMat.VenomAcid),
+    'VenomAcid (Vitriol) is denser than SeaWater and sinks beneath it'
+  );
+  assert.ok(
+    getMaterialDensity(CellMat.VenomAcid) < getMaterialDensity(CellMat.Hellfire),
+    'Hellfire (Liquid Napalm) is denser than VenomAcid'
+  );
+  assert.ok(
+    getMaterialDensity(CellMat.Hellfire) < getMaterialDensity(CellMat.Lava),
+    'Lava (Molten Magma) is the densest liquid'
+  );
+
+  // Verify canDensitySwap rules
+  assert.equal(
+    canDensitySwap(CellMat.SeaWater, CellMat.DarkShadow),
+    true,
+    'Denser SeaWater above lighter DarkShadow oil swaps downward'
+  );
+  assert.equal(
+    canDensitySwap(CellMat.DarkShadow, CellMat.SeaWater),
+    false,
+    'Lighter DarkShadow oil already on top of SeaWater does not sink'
+  );
+  assert.equal(
+    canDensitySwap(CellMat.VenomAcid, CellMat.SeaWater),
+    true,
+    'Denser VenomAcid above SeaWater sinks through water'
+  );
+  assert.equal(
+    canDensitySwap(CellMat.SeaWater, CellMat.Steam),
+    true,
+    'Buoyant Steam trapped beneath SeaWater bubbles upward'
+  );
+
+  // 2. Simulate Water & Oil (DarkShadow) + Acid (VenomAcid) stratification in a confined basin
+  const basinSand = new WorkbookSandMatrix(300, 170, 4242);
+  const bx = 120;
+  const floorY = 120;
+  // Build an indestructible U-shaped basin at x in [119..121], y in [115..120]
+  for (let y = 114; y <= floorY; y++) {
+    basinSand.setCell(bx - 1, y, CellMat.Obsidian, 0, 255);
+    basinSand.setCell(bx + 1, y, CellMat.Obsidian, 0, 255);
+  }
+  basinSand.setCell(bx, floorY, CellMat.Obsidian, 0, 255);
+
+  // Place lighter DarkShadow (Shadow-Oil, density 35) at the bottom of the column (y=119)
+  // Place medium SeaWater (Water, density 50) in the middle (y=118)
+  // Place heavy VenomAcid (Vitriol, density 68) at the top (y=117)
+  basinSand.setCell(bx, 119, CellMat.DarkShadow, 1, 220);
+  basinSand.setCell(bx, 118, CellMat.SeaWater, 1, 220);
+  basinSand.setCell(bx, 117, CellMat.VenomAcid, 1, 220);
+
+  // Step simulation several ticks so density stratification swaps them into equilibrium
+  for (let i = 0; i < 8; i++) {
+    basinSand.step(0.016);
+  }
+
+  assert.equal(
+    basinSand.getMat(bx, 119),
+    CellMat.VenomAcid,
+    'Heaviest liquid (VenomAcid) sinks to the bottom of the basin'
+  );
+  assert.equal(
+    basinSand.getMat(bx, 118),
+    CellMat.SeaWater,
+    'Medium-density liquid (SeaWater) settles in the middle layer'
+  );
+  assert.equal(
+    basinSand.getMat(bx, 117),
+    CellMat.DarkShadow,
+    'Lightest liquid (DarkShadow Shadow-Oil) floats to the top layer'
+  );
+
+  // 3. Verify Chemical Phase Transformations (Non-Explosive)
+  // 3a. Frost + SeaWater -> RimeIce (Cryo Flash-Freeze)
+  const freezeReaction = WORKBOOK_REACTIONS.get(reactionKey(CellMat.Frost, CellMat.SeaWater));
+  assert.ok(freezeReaction, 'Frost + SeaWater reaction exists');
+  assert.equal(freezeReaction.nextSource, CellMat.RimeIce);
+  assert.equal(freezeReaction.nextTarget, CellMat.RimeIce);
+
+  const freezeSand = new WorkbookSandMatrix(300, 170, 5151);
+  freezeSand.setCell(140, 130, CellMat.Obsidian, 0, 255);
+  freezeSand.setCell(140, 129, CellMat.SeaWater, 1, 200);
+  freezeSand.setCell(140, 128, CellMat.Frost, 2, 200);
+  freezeSand.step(0.016);
+  assert.equal(
+    freezeSand.getMat(140, 129),
+    CellMat.RimeIce,
+    'Pooled SeaWater touched by Frost flash-freezes into solid RimeIce'
+  );
+
+  // 3b. HolyLight + VenomAcid -> SeaWater (Alchemical Purification)
+  const purifySand = new WorkbookSandMatrix(300, 130, 6161);
+  purifySand.setCell(150, 100, CellMat.Obsidian, 0, 255);
+  purifySand.setCell(150, 99, CellMat.VenomAcid, 2, 200);
+  purifySand.setCell(150, 98, CellMat.HolyLight, 1, 200);
+  purifySand.step(0.016);
+  assert.equal(
+    purifySand.getMat(150, 99),
+    CellMat.SeaWater,
+    'VenomAcid purified by HolyLight transforms into clean SeaWater'
+  );
+
+  // 4. Verify Volatile Alchemical Detonations (Explosive Sand Chemistry)
+  // 4a. VenomAcid + Fire -> Volatile Acid Detonation
+  const acidFireSand = new WorkbookSandMatrix(300, 170, 7171);
+  acidFireSand.setCell(160, 130, CellMat.Obsidian, 0, 255);
+  acidFireSand.setCell(160, 129, CellMat.VenomAcid, 2, 210);
+  acidFireSand.setCell(160, 128, CellMat.Fire, 1, 210);
+  acidFireSand.step(0.016);
+
+  assert.ok(
+    acidFireSand.explosionTriggers.length >= 1,
+    'VenomAcid + Fire triggers a physical alchemical detonation in explosionTriggers'
+  );
+  assert.equal(
+    acidFireSand.explosionTriggers[0]?.label,
+    'VOLATILE ACID IGNITION!',
+    'Alchemical detonation records VOLATILE ACID IGNITION! reaction label'
+  );
+  assert.ok(
+    acidFireSand.fxTriggers.some((f) => f.fx === 'ALCHEMICAL_DETONATION'),
+    'Alchemical detonation emits ALCHEMICAL_DETONATION PixelFX trigger'
+  );
+
+  // 4b. Lateral 4-cardinal explosion: DarkShadow (Shadow-Oil) + Fire side-by-side on a ledge
+  const oilFireSand = new WorkbookSandMatrix(300, 170, 8181);
+  oilFireSand.setCell(170, 130, CellMat.Obsidian, 0, 255);
+  oilFireSand.setCell(171, 130, CellMat.Obsidian, 0, 255);
+  oilFireSand.setCell(170, 129, CellMat.DarkShadow, 2, 210);
+  oilFireSand.setCell(171, 129, CellMat.Fire, 1, 210);
+  oilFireSand.step(0.016);
+
+  assert.ok(
+    oilFireSand.explosionTriggers.some((e) => e.label === 'SHADOW-OIL IGNITION!'),
+    'Adjacent DarkShadow oil and Fire on a ledge ignite laterally into a SHADOW-OIL IGNITION!'
+  );
+});
+
+test('Suite 25: Egg-Stealing POI (POI-09), 8 Biome Lair Setups, Rarity Escape Lengths, Mother Dragon Pursuit & Flappy Side-Scroll Gauntlet', async () => {
+  const {
+    BIOME_EGG_LAIR_SETUPS,
+    EGG_RARITY_ESCAPE_CONFIG,
+    createBiomeEggPoiConfig,
+    createEggEscapeState,
+    stepEggEscapeScroll,
+    triggerEggSnatchEscape,
+  } = await import('./eggStealing');
+  const { createInitialWorldState } = await import('./worldInit');
+
+  // 1. Verify Rarity Escape Lengths increase monotonically: Common < Rare < Mythic < Planar
+  assert.ok(
+    EGG_RARITY_ESCAPE_CONFIG.Common.escapeLengthPx < EGG_RARITY_ESCAPE_CONFIG.Rare.escapeLengthPx &&
+      EGG_RARITY_ESCAPE_CONFIG.Rare.escapeLengthPx < EGG_RARITY_ESCAPE_CONFIG.Mythic.escapeLengthPx &&
+      EGG_RARITY_ESCAPE_CONFIG.Mythic.escapeLengthPx < EGG_RARITY_ESCAPE_CONFIG.Planar.escapeLengthPx,
+    'Escape length scales strictly with Egg Rarity (Common < Rare < Mythic < Planar)'
+  );
+
+  // 2. Verify all 8 Biomes have unique Lair Setups, Nest Pedestals, Obstacle Styles & Mother Templates
+  const allBiomes = [
+    'ENV-01',
+    'ENV-02',
+    'ENV-03',
+    'ENV-04',
+    'ENV-05',
+    'ENV-06',
+    'ENV-P01',
+    'ENV-P02',
+  ] as const;
+  const lairTitles = new Set<string>();
+  const columnStyles = new Set<string>();
+
+  for (const envId of allBiomes) {
+    const setup = BIOME_EGG_LAIR_SETUPS[envId];
+    assert.ok(setup, `BIOME_EGG_LAIR_SETUPS defines setup for ${envId}`);
+    assert.equal(setup.environmentId, envId);
+    assert.ok(setup.protectorLedges.length >= 2, `${envId} has biome-specific protector ledges`);
+    assert.ok(setup.nestPedestalRect.w > 0, `${envId} has a nest pedestal ledge`);
+    assert.equal(lairTitles.has(setup.lairTitle), false, `${envId} has unique lairTitle`);
+    assert.equal(columnStyles.has(setup.escapeColumnStyle), false, `${envId} has unique escapeColumnStyle`);
+    lairTitles.add(setup.lairTitle);
+    columnStyles.add(setup.escapeColumnStyle);
+
+    const poiConfig = createBiomeEggPoiConfig(envId, `test-${envId}`, 1);
+    assert.equal(poiConfig.eggCargo.kind, 'DRAGON_EGG');
+    assert.equal(poiConfig.eggCargo.environmentId, envId);
+    assert.equal(
+      poiConfig.escapeLengthPx,
+      EGG_RARITY_ESCAPE_CONFIG[poiConfig.rarity].escapeLengthPx,
+      `${envId} egg escape length matches its rarity tier (${poiConfig.rarity})`
+    );
+    assert.ok(poiConfig.motherDragon.maxHp > 0, `${envId} spawns a defending Mother Dragon`);
+  }
+
+  // 3. Verify Fight vs. Snatch-and-Run choice in triggerEggSnatchEscape
+  const volcanicConfig = createBiomeEggPoiConfig('ENV-05', 'nest-volcanic', 1);
+
+  // Case A: Snatch egg while Mother Dragon is still alive -> motherChasing = true
+  const initialAliveState = createEggEscapeState({
+    environmentId: 'ENV-05',
+    rarity: volcanicConfig.rarity,
+    targetDistancePx: volcanicConfig.escapeLengthPx,
+  });
+  assert.equal(initialAliveState.phase, 'NEST');
+  const snatchedAliveState = triggerEggSnatchEscape(initialAliveState, {
+    motherAlive: true,
+    arenaW: 900,
+    arenaH: 500,
+    seed: 12345,
+  });
+  assert.equal(snatchedAliveState.phase, 'ESCAPING');
+  assert.equal(
+    snatchedAliveState.motherChasing,
+    true,
+    'Snatching the egg while Mother Dragon is alive triggers hot pursuit during the Flappy escape'
+  );
+
+  // Case B: Defeat Mother Dragon first, then pick up egg -> motherChasing = false
+  const initialDefeatedState = createEggEscapeState({
+    environmentId: 'ENV-05',
+    rarity: volcanicConfig.rarity,
+    targetDistancePx: volcanicConfig.escapeLengthPx,
+  });
+  const snatchedAfterKillState = triggerEggSnatchEscape(initialDefeatedState, {
+    motherAlive: false,
+    arenaW: 900,
+    arenaH: 500,
+    seed: 12345,
+  });
+  assert.equal(snatchedAfterKillState.phase, 'ESCAPING');
+  assert.equal(
+    snatchedAfterKillState.motherChasing,
+    false,
+    'Defeating Mother Dragon before taking the egg disables Mother Dragon chase during the escape'
+  );
+
+  // 4. Verify Flappy-style side-scroll obstacle collision, gate passage, and escape completion
+  const firstGate = snatchedAliveState.obstacles[0];
+  assert.ok(firstGate, 'Escape gauntlet generates scrolling obstacle gates');
+
+  // Position first gate right at playerX so a 0.25s step scrolls it past playerX
+  firstGate.x = 345;
+  const safeStep = stepEggEscapeScroll(snatchedAliveState, {
+    dt: 0.25,
+    playerX: 350,
+    playerY: firstGate.gapCenterY,
+    playerRadius: 20,
+    arenaH: 500,
+    motherAlive: true,
+  });
+  assert.equal(safeStep.hitObstacle, false, 'Flying through the vertical gap avoids pillar collision');
+  assert.equal(safeStep.justClearedGate, true, 'Passing gate x marks gate as cleared');
+  assert.ok(safeStep.deltaScrollPx > 40, 'Side-scroll step returns positive deltaScrollPx');
+  assert.equal(snatchedAliveState.gatesCleared, 1);
+
+  // Verify scrollSpeedMultiplier modulates scroll speed smoothly
+  const boostedStep = stepEggEscapeScroll(snatchedAfterKillState, {
+    dt: 0.25,
+    playerX: 400,
+    playerY: 250,
+    playerRadius: 20,
+    arenaH: 500,
+    motherAlive: false,
+    scrollSpeedMultiplier: 1.3,
+  });
+  assert.ok(
+    boostedStep.deltaScrollPx > safeStep.deltaScrollPx,
+    'Pushing right accelerates side-scroll deltaScrollPx smoothly'
+  );
+
+  // Verify WorkbookSandMatrix.scrollArenaSandLeft shifts airborne sand left while keeping biome floor intact
+  const { CellMat, WorkbookSandMatrix } = await import('../simulation/WorkbookSandMatrix');
+  const scrollSand = new WorkbookSandMatrix(300, 170, 9988);
+  scrollSand.initBiomeArena('ENV-01', []);
+  scrollSand.setCell(120, 60, CellMat.Fire, 1, 200);
+  scrollSand.scrollArenaSandLeft(5);
+  assert.equal(
+    scrollSand.getMat(115, 60),
+    CellMat.Fire,
+    'scrollArenaSandLeft shifts airborne falling-sand cells leftward by exact column count'
+  );
+  assert.equal(scrollSand.getMat(120, 60), CellMat.Empty);
+  assert.notEqual(
+    scrollSand.getMat(298, 165),
+    CellMat.Empty,
+    'scrollArenaSandLeft wrap-scrolls the biome floor seamlessly with no right-edge gap'
+  );
+
+  // Step with player colliding into the top pillar of the second gate
+  const secondGate = snatchedAliveState.obstacles[1];
+  secondGate.x = 352;
+  snatchedAliveState.hitCooldown = 0;
+  const lagBeforeHit = snatchedAliveState.motherPursuitLagPx;
+  const hitStep = stepEggEscapeScroll(snatchedAliveState, {
+    dt: 0.01,
+    playerX: 350,
+    playerY: 18, // inside top pillar
+    playerRadius: 22,
+    arenaH: 500,
+    motherAlive: true,
+  });
+  assert.equal(hitStep.hitObstacle, true, 'Colliding with top obstacle pillar triggers hitObstacle');
+  assert.ok(hitStep.damage > 0, 'Obstacle collision deals damage');
+  assert.ok(
+    snatchedAliveState.motherPursuitLagPx < lagBeforeHit,
+    'Clipping an obstacle pillar allows the chasing Mother Dragon to close distance'
+  );
+
+  // Step across targetDistancePx to complete the escape
+  snatchedAliveState.distanceScrolledPx = snatchedAliveState.targetDistancePx - 5;
+  const finishStep = stepEggEscapeScroll(snatchedAliveState, {
+    dt: 0.2,
+    playerX: 350,
+    playerY: 240,
+    playerRadius: 20,
+    arenaH: 500,
+    motherAlive: true,
+  });
+  assert.equal(finishStep.justEscaped, true, 'Crossing targetDistancePx triggers justEscaped');
+  assert.equal(snatchedAliveState.phase, 'ESCAPED');
+
+  // 5. Verify WorldState initializes POI-09 Egg-Stealing Brood-Nests across biomes
+  const world = createInitialWorldState(777);
+  const eggPois = world.pois.filter((p) => p.archetypeId === 'POI-09');
+  assert.equal(eggPois.length, 8, 'World map initializes 8 biome-specific POI-09 Egg-Stealing Nests');
+  for (const poi of eggPois) {
+    assert.ok(poi.nestEgg, `${poi.id} has nestEgg metadata`);
+    assert.ok(
+      poi.lootCargo.some((c) => c.kind === 'DRAGON_EGG'),
+      `${poi.id} contains a physical DRAGON_EGG cargo pickup`
+    );
+  }
+});
+
+
+

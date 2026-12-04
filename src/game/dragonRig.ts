@@ -523,6 +523,8 @@ function stampPixelFxRiderIntoBuffer(params: {
   isCrouching: boolean;
   loadout: RiderLoadout;
   hitFlash: boolean;
+  weaponSpinAngle?: number;
+  weaponThrownOutOfHand?: boolean;
 }) {
   const {
     saddleX,
@@ -534,6 +536,8 @@ function stampPixelFxRiderIntoBuffer(params: {
     isCrouching,
     loadout,
     hitFlash,
+    weaponSpinAngle,
+    weaponThrownOutOfHand = false,
   } = params;
 
   const weaponMap: Record<string, PixelFxPose['weapon']> = {
@@ -545,7 +549,12 @@ function stampPixelFxRiderIntoBuffer(params: {
 
   // Jousting saddle pose: y = -2 keeps rig in airborne mode (no ground clipping)
   const bob = Math.round(Math.sin(flapPhase) * 1.2);
-  const attackAngle = isCrouching ? 0.32 : Math.max(-0.45, Math.min(0.45, pitchAngle * 0.35));
+  const attackAngle =
+    weaponSpinAngle !== undefined
+      ? weaponSpinAngle
+      : isCrouching
+      ? 0.32
+      : Math.max(-0.45, Math.min(0.45, pitchAngle * 0.35));
 
   const riderPose: PixelFxPose = {
     y: -2,
@@ -581,6 +590,12 @@ function stampPixelFxRiderIntoBuffer(params: {
   // Plot every pixel from posed(riderPose) scaled cleanly to dragon saddle proportions (0.72x)
   const R_SCALE = 0.72;
   for (let i = 0; i < posedRider.n; i++) {
+    // Weapon pixels (further out horizontally from torso) keep steel/gold weapon tones
+    const isWeaponPixel = Math.abs(posedRider.xs[i]) > 11 || posedRider.ys[i] < -34;
+    if (weaponThrownOutOfHand && isWeaponPixel) {
+      continue;
+    }
+
     const rx = posedRider.xs[i] * facing * R_SCALE;
     const ry = posedRider.ys[i] * R_SCALE;
     const wx = footX + rx;
@@ -600,8 +615,6 @@ function stampPixelFxRiderIntoBuffer(params: {
     const lum = (0.3 * r8 + 0.59 * g8 + 0.11 * b8) / 255;
     const toneIdx = lum > 0.78 ? 0 : lum > 0.55 ? 1 : lum > 0.32 ? 2 : 3;
 
-    // Weapon pixels (further out horizontally from torso) keep steel/gold weapon tones
-    const isWeaponPixel = Math.abs(posedRider.xs[i]) > 11 || posedRider.ys[i] < -34;
     const isHeadPixel = posedRider.ys[i] < -23 && Math.abs(posedRider.xs[i]) <= 8;
     const mappedColor = hitFlash
       ? whiteCol
@@ -1200,6 +1213,8 @@ export function drawModularDragonAndRider(params: {
   serpentineHistory?: SerpentinePathHistory;
   sandMatrix?: WorkbookSandMatrix;
   sandOwner?: number;
+  weaponSpinAngle?: number;
+  weaponThrownOutOfHand?: boolean;
 }) {
   const {
     ctx,
@@ -1220,6 +1235,8 @@ export function drawModularDragonAndRider(params: {
     serpentineHistory,
     sandMatrix,
     sandOwner = CELL_OWNER_NEUTRAL,
+    weaponSpinAngle,
+    weaponThrownOutOfHand,
   } = params;
 
   const off = ensureOffscreen();
@@ -1400,6 +1417,8 @@ export function drawModularDragonAndRider(params: {
         isCrouching,
         loadout,
         hitFlash,
+        weaponSpinAngle,
+        weaponThrownOutOfHand,
       });
     }
   } else {
@@ -1599,6 +1618,8 @@ export function drawModularDragonAndRider(params: {
         isCrouching,
         loadout,
         hitFlash,
+        weaponSpinAngle,
+        weaponThrownOutOfHand,
       });
     }
 

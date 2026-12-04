@@ -15,6 +15,7 @@ import {
   GEM_CATALOG,
   HEAD_CATALOG,
   LEFT_HAND_CATALOG,
+  MATERIAL_CATALOG,
   MONSTER_CATALOG,
   PROPULSION_CATALOG,
   WEAPON_CATALOG,
@@ -60,6 +61,13 @@ import {
   triggerChainHookAction,
 } from '../game/chainHook';
 import {
+  createWarhammerState,
+  resetWarhammerState,
+  stampWarhammerToSandMatrix,
+  stepWarhammer,
+  WarhammerState,
+} from '../game/warhammer';
+import {
   advanceSerpentineHistory,
   createSerpentineHistory,
   drawModularDragonAndRider,
@@ -82,6 +90,7 @@ import {
   CargoItem,
   ColorSlotId,
   DragonEntity,
+  EggRarityTier,
   EnvironmentId,
   GemElement,
   HeadSlotId,
@@ -103,6 +112,19 @@ import {
   elementToCellMat,
   WorkbookSandMatrix,
 } from '../simulation/WorkbookSandMatrix';
+import {
+  generateInfiniteArenaStage,
+  generateRandomDragonAndRider,
+} from '../game/infiniteDragons';
+import {
+  BiomeEggLairSetup,
+  createEggEscapeState,
+  EGG_RARITY_ESCAPE_CONFIG,
+  EggEscapeState,
+  EggEscapeStepResult,
+  stepEggEscapeScroll,
+  triggerEggSnatchEscape,
+} from '../game/eggStealing';
 
 export interface ArenaSessionConfig {
   title: string;
@@ -116,6 +138,14 @@ export interface ArenaSessionConfig {
   initialPickups: CargoItem[];
   floatingCrownId: string | null;
   floatingCrownName: string | null;
+  infiniteMode?: boolean;
+  initialStageNumber?: number;
+  eggStealConfig?: {
+    biomeSetup: BiomeEggLairSetup;
+    eggCargo: Extract<CargoItem, { kind: 'DRAGON_EGG' }>;
+    rarity: EggRarityTier;
+    escapeLengthPx: number;
+  };
 }
 
 export interface ArenaOutcome {
@@ -128,6 +158,11 @@ export interface ArenaOutcome {
   droppedPlayerCrownId: string | null;
   playerDragonRemains: IntactRemains | null;
   enemyRemainsDropped: IntactRemains[];
+  infiniteStats?: {
+    stageNumber: number;
+    dragonsSlain: number;
+    mountsUsed: number;
+  };
 }
 
 interface JoustArenaProps {
@@ -263,9 +298,42 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
     statusBanner: '',
     betweenWavesPrompt: false,
     activeSandCells: 0,
+    riderName: session.playerRiderName,
+    dragonName: session.playerDragon.name,
+    dragonLevel: session.playerDragon.level,
+    dragonColorName: COLOR_CATALOG[session.playerDragon.color].name,
+    dragonBodyName: BODY_CATALOG[session.playerDragon.body].name,
+    weaponId: session.playerLoadout?.weapon ?? 'WP-01',
+    arenaTitle: session.title,
+    environmentName: ENVIRONMENT_CATALOG[session.environmentId].name,
+    infiniteMode: Boolean(session.infiniteMode),
+    infiniteStage: session.initialStageNumber ?? 1,
+    dragonsSlain: 0,
+    mountsUsed: 1,
+    startCountdownSec: 3.0,
+    victoryCountdownSec: 0,
+    eggStealMode: Boolean(session.eggStealConfig),
+    eggPhase: (session.eggStealConfig ? 'NEST' : 'NONE') as
+      | 'NONE'
+      | 'NEST'
+      | 'ESCAPING'
+      | 'ESCAPED',
+    eggRarity: (session.eggStealConfig?.rarity ?? 'Common') as EggRarityTier,
+    eggName: session.eggStealConfig?.eggCargo.name ?? '',
+    eggLairTitle: session.eggStealConfig?.biomeSetup.lairTitle ?? '',
+    eggProgressRatio: 0,
+    eggRemainingMeters: session.eggStealConfig
+      ? Math.ceil(session.eggStealConfig.escapeLengthPx / 10)
+      : 0,
+    eggTotalMeters: session.eggStealConfig
+      ? Math.ceil(session.eggStealConfig.escapeLengthPx / 10)
+      : 0,
+    eggMotherChasing: false,
+    eggGatesCleared: 0,
+    eggTotalGates: 0,
   });
 
-  // Mutable simulation ref so 60Hz loop never tears down on HUD updates
+  // Mutable simulation ref so 60Hz loop never tears down on HUD updates or Infinite Mode transitions
   const simRef = useRef({
     finished: false,
     betweenWaves: false,
@@ -274,6 +342,32 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
     hitstopTimer: 0,
     shakeTrauma: 0,
     animTime: 0,
+    startCountdownTimer: 3.0,
+    victoryCountdownTimer: 0,
+    victoryTimerActive: false,
+    infiniteMode: Boolean(session.infiniteMode),
+    infiniteStage: session.initialStageNumber ?? 1,
+    dragonsSlain: 0,
+    mountsUsed: 1,
+    transitionTimer: 0,
+    transitionKind: null as 'NEXT_WAVE' | 'NEXT_ARENA' | null,
+    eggStealConfig: session.eggStealConfig ?? null,
+    eggEscape: (session.eggStealConfig
+      ? createEggEscapeState({
+          environmentId: session.environmentId,
+          rarity: session.eggStealConfig.rarity,
+          targetDistancePx: session.eggStealConfig.escapeLengthPx,
+        })
+      : null) as EggEscapeState | null,
+    eggScrollSandAccum: 0,
+    eggGapHazardTimer: 0,
+    lastEggEscapeStep: null as EggEscapeStepResult | null,
+    playerDragon: session.playerDragon,
+    playerRiderName: session.playerRiderName,
+    playerLoadout: session.playerLoadout,
+    environmentId: session.environmentId,
+    title: session.title,
+    waves: session.waves,
     player: {
       x: 240,
       y: 260,
@@ -293,6 +387,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
       orbTickTimer: 0,
       tetherTimer: 0,
       chainHook: createChainHookState(),
+      warhammer: createWarhammerState(),
       chillTimer: 0,
       sandDmgCooldown: 0,
       auraFxTimer: 0,
@@ -335,6 +430,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
       jawGlow: number;
       hitFlashTimer: number;
       lastHitMat?: CellMat;
+      warhammer: WarhammerState;
       serpentineHistory: SerpentinePathHistory;
     } | null,
     monsters: [] as {
@@ -369,6 +465,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
       ttl?: number;
       zoneId?: string;
       isBreathFx?: boolean;
+      isWeatherFx?: boolean;
     }[]
   >([]);
 
@@ -393,6 +490,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
       owner?: number;
       zoneId?: string;
       isBreathFx?: boolean;
+      isWeatherFx?: boolean;
     } = {}
   ) => {
     const mod = getPixelFxModule(fxId);
@@ -421,9 +519,14 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
     if (opts.weaponMaterial) fxOpts.weaponMaterial = opts.weaponMaterial;
 
     const instance = createFx(mod, fxOpts);
-    // Cap concurrent effects to 18 to keep 60fps rock-solid
+    // Cap concurrent non-weather effects to 18 to keep 60fps rock-solid
     if (activePixelFxRef.current.length >= 18) {
-      activePixelFxRef.current.shift();
+      const nonWeatherIdx = activePixelFxRef.current.findIndex((e) => !e.isWeatherFx);
+      if (nonWeatherIdx !== -1) {
+        activePixelFxRef.current.splice(nonWeatherIdx, 1);
+      } else {
+        activePixelFxRef.current.shift();
+      }
     }
     activePixelFxRef.current.push({
       id: `${fxId}-${Date.now()}-${Math.random()}`,
@@ -432,6 +535,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
       ttl: opts.ttl,
       zoneId: opts.zoneId,
       isBreathFx: opts.isBreathFx,
+      isWeatherFx: opts.isWeatherFx,
     });
   };
 
@@ -490,21 +594,29 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
   // Load a specific wave into simRef
   const loadWave = (idx: number) => {
     const sim = simRef.current;
-    const wave = session.waves[idx];
+    const wave = sim.waves[idx];
     sim.waveIndex = idx;
     sim.betweenWaves = false;
+    sim.transitionTimer = 0;
+    sim.transitionKind = null;
+    sim.victoryTimerActive = false;
+    sim.victoryCountdownTimer = 0;
     sim.player.spawnInvulnTimer = 2.5;
     sim.player.tetherTimer = 0;
     resetChainHookState(sim.player.chainHook);
+    resetWarhammerState(sim.player.warhammer);
     sim.combatZones = [];
 
     if (wave) {
+      const motherStart = sim.eggStealConfig?.biomeSetup.motherStartPos;
+      const startX = motherStart ? motherStart.x : 920;
+      const startY = motherStart ? motherStart.y : 230;
       sim.enemyDragon = {
         entity: wave.dragon,
         loadout: wave.loadout,
         riderName: wave.riderName,
-        x: 920,
-        y: 230,
+        x: startX,
+        y: startY,
         vx: -40,
         vy: 0,
         facing: -1,
@@ -521,7 +633,8 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
         jawGlow: 0,
         hitFlashTimer: 0,
         lastHitMat: undefined,
-        serpentineHistory: createSerpentineHistory(920, 230, Math.PI),
+        warhammer: createWarhammerState(),
+        serpentineHistory: createSerpentineHistory(startX, startY, Math.PI),
       };
       sim.monsters = wave.wingmanMonsters.map((m, mIdx) => ({
         entity: m,
@@ -538,7 +651,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
         sandDmgCooldown: 0,
       }));
       // Spawn wave arrival PixelFX portal
-      spawnArenaPixelFx('spawn/spawn-portal', 920, 240);
+      spawnArenaPixelFx('spawn/spawn-portal', startX, startY);
     } else {
       sim.enemyDragon = null;
       sim.monsters = [];
@@ -550,38 +663,91 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
     const sim = simRef.current;
     activePixelFxRef.current = [];
 
-    const ledges = [
+    const defaultLedges = [
       { x: 140, y: 450, w: 240, h: 18, cracked: false },
       { x: 480, y: 340, w: 240, h: 18, cracked: true },
       { x: 820, y: 450, w: 240, h: 18, cracked: false },
       { x: 260, y: 210, w: 200, h: 16, cracked: false },
       { x: 740, y: 210, w: 200, h: 16, cracked: false },
     ];
-    sandMatrixRef.current.initBiomeArena(session.environmentId, ledges);
+    const activeMountLedges = sim.eggStealConfig
+      ? sim.eggStealConfig.biomeSetup.protectorLedges.map((l) => ({
+          ...l,
+          cracked: false,
+        }))
+      : defaultLedges;
+
+    sandMatrixRef.current.initBiomeArena(sim.environmentId, activeMountLedges);
+
+    // If this is an Egg-Stealing Nest POI, sculpt the physical Dragon Nest bowl in the sand matrix!
+    if (sim.eggStealConfig) {
+      const setup = sim.eggStealConfig.biomeSetup;
+      const nestGx0 = Math.floor((setup.eggSpawnX - 48) / 4);
+      const nestGx1 = Math.floor((setup.eggSpawnX + 48) / 4);
+      const nestBaseGy = Math.floor(setup.nestPedestalRect.y / 4);
+      for (let gx = nestGx0; gx <= nestGx1; gx++) {
+        const dxNorm = (gx - Math.floor(setup.eggSpawnX / 4)) / 12;
+        const rimHeight = Math.round(dxNorm * dxNorm * 4);
+        for (let h = 1; h <= Math.max(1, rimHeight); h++) {
+          sandMatrixRef.current.setCell(
+            gx,
+            nestBaseGy - h,
+            h === rimHeight ? setup.nestBeddingMaterial : setup.nestRimMaterial,
+            CELL_OWNER_NEUTRAL,
+            180
+          );
+        }
+      }
+      spawnArenaPixelFx('arcane/rune-circle', setup.eggSpawnX, setup.eggSpawnY + 6);
+    }
 
     // Spawn full-screen original biome weather PixelFX centered cleanly at (600, 340) -> (150, 85)
-    const envFx = ENVIRONMENT_PIXELFX[session.environmentId];
-    spawnArenaPixelFx(envFx.weatherFxId, 600, 340);
+    const envFx = ENVIRONMENT_PIXELFX[sim.environmentId];
+    spawnArenaPixelFx(envFx.weatherFxId, 600, 340, { isWeatherFx: true });
 
-    const pickupPositions = [
-      { x: 220, y: 432 }, // Left ledge
-      { x: 580, y: 322 }, // Center cracked ledge
-      { x: 920, y: 432 }, // Right ledge
-      { x: 350, y: 192 }, // Upper left ledge
-    ];
-    sim.pickups = session.initialPickups.map((item, i) => {
-      const pos = pickupPositions[i % pickupPositions.length];
-      return createArenaPickupActor({
-        id: `pk-${i}-${item.id}`,
-        x: pos.x + (i >= 4 ? (i - 3) * 38 : 0),
-        y: pos.y,
-        vy: 0,
-        item,
-        isFloatingCrown: item.kind === 'CROWN',
-        crownId: item.kind === 'CROWN' ? item.crownId : undefined,
-        facing: i % 2 === 0 ? 1 : -1,
+    const pickupPositions = sim.eggStealConfig
+      ? sim.eggStealConfig.biomeSetup.protectorLedges.map((l) => ({
+          x: l.x + Math.round(l.w * 0.35),
+          y: l.y - 18,
+        }))
+      : [
+          { x: 220, y: 432 }, // Left ledge
+          { x: 580, y: 322 }, // Center cracked ledge
+          { x: 920, y: 432 }, // Right ledge
+          { x: 350, y: 192 }, // Upper left ledge
+        ];
+
+    sim.pickups = session.initialPickups
+      .filter((item) => item.kind !== 'DRAGON_EGG')
+      .map((item, i) => {
+        const pos = pickupPositions[i % pickupPositions.length];
+        return createArenaPickupActor({
+          id: `pk-${i}-${item.id}`,
+          x: pos.x + (i >= 4 ? (i - 3) * 38 : 0),
+          y: pos.y,
+          vy: 0,
+          item,
+          isFloatingCrown: item.kind === 'CROWN',
+          crownId: item.kind === 'CROWN' ? item.crownId : undefined,
+          facing: i % 2 === 0 ? 1 : -1,
+        });
       });
-    });
+
+    if (sim.eggStealConfig) {
+      const setup = sim.eggStealConfig.biomeSetup;
+      sim.pickups.unshift(
+        createArenaPickupActor({
+          id: `pk-nest-egg-${sim.eggStealConfig.eggCargo.id}`,
+          x: setup.eggSpawnX,
+          y: setup.eggSpawnY,
+          vy: 0,
+          item: sim.eggStealConfig.eggCargo,
+          isFloatingCrown: false,
+          facing: 1,
+        })
+      );
+      spawnArenaPixelFx('pickups/loot-beam', setup.eggSpawnX, setup.eggSpawnY);
+    }
 
     if (session.floatingCrownId) {
       sim.pickups.push(
@@ -662,7 +828,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
     let lastTime = performance.now();
     let hudTick = 0;
 
-    const ledges = [
+    const defaultArenaLedges = [
       { x: 140, y: 450, w: 240, h: 18, cracked: false },
       { x: 480, y: 340, w: 240, h: 18, cracked: true },
       { x: 820, y: 450, w: 240, h: 18, cracked: false },
@@ -679,7 +845,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
       const unclaimedCrown = sim.pickups.find((p) => p.isFloatingCrown && p.crownId);
       let playerRemains: IntactRemains | null = null;
       if (status === 'DEFEATED') {
-        const res = resolveDragonPermadeathBoneDrop(session.playerDragon);
+        const res = resolveDragonPermadeathBoneDrop(sim.playerDragon);
         playerRemains = res.droppedRemains;
       }
 
@@ -691,10 +857,17 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
         claimedCrownId: sim.player.claimedCrownId,
         unclaimedCrownOnFloorId: unclaimedCrown?.crownId ?? null,
         droppedPlayerCrownId: sim.player.droppedOwnCrown
-          ? session.playerLoadout?.equippedCrownId ?? null
+          ? sim.playerLoadout?.equippedCrownId ?? null
           : null,
         playerDragonRemains: playerRemains,
         enemyRemainsDropped: sim.enemyRemainsList,
+        infiniteStats: sim.infiniteMode
+          ? {
+              stageNumber: sim.infiniteStage,
+              dragonsSlain: sim.dragonsSlain,
+              mountsUsed: sim.mountsUsed,
+            }
+          : undefined,
       });
     };
 
@@ -705,10 +878,19 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
 
       const sim = simRef.current;
       const sandMatrix = sandMatrixRef.current;
-      const envSpec = ENVIRONMENT_CATALOG[session.environmentId];
-      const bodySpec = BODY_CATALOG[session.playerDragon.body];
-      const headSpec = HEAD_CATALOG[session.playerDragon.head];
-      const propSpec = PROPULSION_CATALOG[session.playerDragon.propulsion];
+      const envSpec = ENVIRONMENT_CATALOG[sim.environmentId];
+      const bodySpec = BODY_CATALOG[sim.playerDragon.body];
+      const headSpec = HEAD_CATALOG[sim.playerDragon.head];
+      const propSpec = PROPULSION_CATALOG[sim.playerDragon.propulsion];
+      const ledges =
+        sim.eggEscape && sim.eggEscape.phase !== 'NEST'
+          ? []
+          : sim.eggStealConfig
+          ? sim.eggStealConfig.biomeSetup.protectorLedges.map((l) => ({
+              ...l,
+              cracked: false,
+            }))
+          : defaultArenaLedges;
 
       const W = 1200;
       const H = 680;
@@ -717,11 +899,107 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
         canvas.height = H;
       }
 
+      // Helper: blast nearby physical pickups (especially invulnerable Coins & Ingots!) outward from explosions
+      const blastPickupsFromExplosion = (
+        blastX: number,
+        blastY: number,
+        blastRadius: number,
+        blastStrength: number
+      ) => {
+        for (const pk of sim.pickups) {
+          if (
+            applyExplosionImpulseToPickup(
+              pk,
+              blastX,
+              blastY,
+              blastRadius,
+              blastStrength,
+              W
+            )
+          ) {
+            if (isMetalCargo(pk.item)) {
+              spawnParticles(pk.x, pk.y, '#fef08a', 6, 175);
+              spawnArenaPixelFx('impacts/hit-spark', pk.x, pk.y);
+            }
+          }
+        }
+      };
+
+      // Unified Post-Mortem Enemy Dragon Death Handler:
+      // Triggers Dragon Sand Alchemy Death Reaction (e.g., Cobalt killed by Fire melts into
+      // falling SeaWater + Steam plume) AND drops Intact Bone pickup per Invariant P1!
+      const triggerEnemyDragonDeath = (killerMat?: CellMat) => {
+        const curEd = sim.enemyDragon;
+        if (!curEd) return;
+        sim.dragonsSlain += 1;
+        sim.xpEarned += curEd.entity.level * 65;
+        sim.player.tetherTimer = 0;
+        if (sim.player.chainHook.targetKind === 'ENEMY_DRAGON') {
+          resetChainHookState(sim.player.chainHook);
+        }
+        soundEngine.playClash(true);
+
+        const reaction = sandMatrix.triggerDragonDeathReaction({
+          arenaX: curEd.x,
+          arenaY: curEd.y,
+          dragonColor: curEd.entity.color,
+          killerMat: killerMat ?? curEd.lastHitMat,
+          owner: CELL_OWNER_ENEMY,
+        });
+
+        spawnDamagePopup(
+          curEd.x,
+          curEd.y - 32,
+          reaction.popupLabel,
+          reaction.resultMat === CellMat.SeaWater ? '#38bdf8' : '#facc15'
+        );
+        // Toned down dragon death nova: subtle ascending soul wisp + gentle local pickup nudge
+        spawnArenaPixelFx('spawn/soul-rise', curEd.x, curEd.y);
+        blastPickupsFromExplosion(curEd.x, curEd.y, 85, 115);
+
+        const { droppedRemains } = resolveDragonPermadeathBoneDrop(curEd.entity);
+        if (droppedRemains) {
+          sim.enemyRemainsList.push(droppedRemains);
+          sim.pickups.push(
+            createArenaPickupActor({
+              id: `pk-rem-${droppedRemains.id}`,
+              x: curEd.x,
+              y: Math.min(430, curEd.y + 12),
+              vy: 50,
+              item: {
+                id: `it-${droppedRemains.id}`,
+                kind: 'INTACT_BONE',
+                remains: droppedRemains,
+                name: `Intact Remains (${curEd.entity.name} Lv.${curEd.entity.level})`,
+                weight: droppedRemains.weight,
+              },
+              isFloatingCrown: false,
+            })
+          );
+        }
+      };
+
       if (!isPaused && !sim.finished && !sim.betweenWaves) {
         sim.animTime += dt;
         sim.shakeTrauma = Math.max(0, sim.shakeTrauma - dt * 1.8);
 
-        if (sim.hitstopTimer > 0) {
+        if (sim.startCountdownTimer > 0) {
+          // 3-Second Opening Joust Countdown Timer: dragons hover in ready stance while weather & sand animate
+          sim.startCountdownTimer = Math.max(0, sim.startCountdownTimer - dt);
+          sim.player.flapPhase += 4.2 * dt;
+          if (sim.enemyDragon) {
+            sim.enemyDragon.flapPhase += 4.2 * dt;
+          }
+          for (const m of sim.monsters) {
+            m.flapPhase += 5.0 * dt;
+          }
+          if (sim.startCountdownTimer === 0) {
+            soundEngine.playClash(true);
+            spawnDamagePopup(600, 220, 'JOUST!', '#facc15');
+          }
+          sim.justPressed.clear();
+          sim.pendingHookPointer = null;
+        } else if (sim.hitstopTimer > 0) {
           sim.hitstopTimer = Math.max(0, sim.hitstopTimer - dt);
         } else {
           // --- PLAYER PHYSICS & CONTROLS ---
@@ -742,32 +1020,6 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           p.squashY += (1 - p.squashY) * Math.min(1, dt * 14);
 
           const ed = sim.enemyDragon;
-
-          // Helper: blast nearby physical pickups (especially invulnerable Coins & Ingots!) outward from explosions
-          const blastPickupsFromExplosion = (
-            blastX: number,
-            blastY: number,
-            blastRadius: number,
-            blastStrength: number
-          ) => {
-            for (const pk of sim.pickups) {
-              if (
-                applyExplosionImpulseToPickup(
-                  pk,
-                  blastX,
-                  blastY,
-                  blastRadius,
-                  blastStrength,
-                  W
-                )
-              ) {
-                if (isMetalCargo(pk.item)) {
-                  spawnParticles(pk.x, pk.y, '#fef08a', 6, 175);
-                  spawnArenaPixelFx('impacts/hit-spark', pk.x, pk.y);
-                }
-              }
-            }
-          };
 
           // Helper: roast a live Wool Sheep into an eat-only Roast Lamb when hit by Fire or Lightning!
           const roastPickupToLamb = (
@@ -798,62 +1050,6 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               pk.x,
               pk.y
             );
-          };
-
-          // Unified Post-Mortem Enemy Dragon Death Handler:
-          // Triggers Dragon Sand Alchemy Death Reaction (e.g., Cobalt killed by Fire melts into
-          // falling SeaWater + Steam plume) AND drops Intact Bone pickup per Invariant P1!
-          const triggerEnemyDragonDeath = (killerMat?: CellMat) => {
-            if (!ed) return;
-            sim.xpEarned += ed.entity.level * 65;
-            p.tetherTimer = 0;
-            if (p.chainHook.targetKind === 'ENEMY_DRAGON') {
-              resetChainHookState(p.chainHook);
-            }
-            soundEngine.playClash(true);
-
-            const reaction = sandMatrix.triggerDragonDeathReaction({
-              arenaX: ed.x,
-              arenaY: ed.y,
-              dragonColor: ed.entity.color,
-              killerMat: killerMat ?? ed.lastHitMat,
-              owner: CELL_OWNER_ENEMY,
-            });
-
-            spawnDamagePopup(
-              ed.x,
-              ed.y - 32,
-              reaction.popupLabel,
-              reaction.resultMat === CellMat.SeaWater ? '#38bdf8' : '#facc15'
-            );
-            spawnArenaPixelFx(
-              DRAGON_COLOR_PIXELFX[ed.entity.color].impactFxId,
-              ed.x,
-              ed.y
-            );
-            spawnArenaPixelFx('spawn/soul-rise', ed.x, ed.y);
-            blastPickupsFromExplosion(ed.x, ed.y, 190, 340);
-
-            const { droppedRemains } = resolveDragonPermadeathBoneDrop(ed.entity);
-            if (droppedRemains) {
-              sim.enemyRemainsList.push(droppedRemains);
-              sim.pickups.push(
-                createArenaPickupActor({
-                  id: `pk-rem-${droppedRemains.id}`,
-                  x: ed.x,
-                  y: Math.min(430, ed.y + 12),
-                  vy: 50,
-                  item: {
-                    id: `it-${droppedRemains.id}`,
-                    kind: 'INTACT_BONE',
-                    remains: droppedRemains,
-                    name: `Intact Remains (${ed.entity.name} Lv.${ed.entity.level})`,
-                    weight: droppedRemains.weight,
-                  },
-                  isFloatingCrown: false,
-                })
-              );
-            }
           };
 
           // Helper to apply combat damage to Enemy Dragon (from Breath, Relic, or Cellular Sand contact)
@@ -1035,15 +1231,15 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           };
 
           // Passive Focus (FO) generation (+4/s in flight)
-          const focusRate = 4 + headSpec.focusRateBonus + (session.playerLoadout?.helmet === 'H-03' ? 3 : 0);
+          const focusRate = 4 + headSpec.focusRateBonus + (sim.playerLoadout?.helmet === 'H-03' ? 3 : 0);
           p.focus = Math.min(100, p.focus + focusRate * dt);
 
           // Cargo weight penalty (0 for Star Void Y-M02)
           const tempDragon: DragonEntity = {
-            ...session.playerDragon,
+            ...sim.playerDragon,
             stomachCargo: p.cargo,
           };
-          const loadRatio = calculateLoadRatio(tempDragon, session.playerLoadout);
+          const loadRatio = calculateLoadRatio(tempDragon, sim.playerLoadout);
           const chillMult = p.chillTimer > 0 ? 0.72 : 1.0;
           const agilityMult = Math.max(0.65, 1 - 0.3 * Math.min(1, loadRatio)) * chillMult;
 
@@ -1065,6 +1261,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
             sim.justPressed.has('KeyJ');
           const breathJustPressed = sim.justPressed.has('KeyF');
           const jettisonJustPressed = sim.justPressed.has('KeyQ');
+          const rerollMountJustPressed = sim.infiniteMode && sim.justPressed.has('KeyR');
 
           // Helper: detonate a swallowed & jettisoned Gem into an elemental Energy Nova!
           const detonateGemEnergyNova = (pk: ArenaPickupActor) => {
@@ -1101,7 +1298,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               if (distEd <= radius + 28 * calculateDragonScale(ed.entity.level)) {
                 const dmgRes = calculateElementalCombatDamage({
                   baseDamage: 44,
-                  attackerLevel: session.playerDragon.level,
+                  attackerLevel: sim.playerDragon.level,
                   attackColor: gemSpec.colorLink,
                   attackElement: gemSpec.element,
                   defenderColor: ed.entity.color,
@@ -1131,7 +1328,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               if (distMon <= radius + 22) {
                 const dmgRes = calculateElementalCombatDamage({
                   baseDamage: 48,
-                  attackerLevel: session.playerDragon.level,
+                  attackerLevel: sim.playerDragon.level,
                   attackColor: gemSpec.colorLink,
                   attackElement: gemSpec.element,
                   defenderColor: mon.entity.primaryColor,
@@ -1169,25 +1366,29 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
 
           // Mid-Air Cargo Jettison (Q) — Jettisoned swallowed Gems arm & explode in an Elemental Energy Nova!
           if (jettisonJustPressed && p.cargo.length > 0) {
-            // Prioritize swallowed Gems when jettisoning during combat; otherwise drop heaviest item
+            // Prioritize swallowed Gems when jettisoning during combat; never spit out the objective Dragon Egg during an escape!
+            const escapingWithEgg = sim.eggEscape && sim.eggEscape.phase !== 'NEST';
             let dropIdx = p.cargo.findIndex((c) => c.kind === 'GEM');
             if (dropIdx === -1) {
-              dropIdx = 0;
               let bestW = -1;
               p.cargo.forEach((c, idx) => {
+                if (escapingWithEgg && c.kind === 'DRAGON_EGG') return;
                 if (c.weight > bestW) {
                   bestW = c.weight;
                   dropIdx = idx;
                 }
               });
             }
-            const [spitItem] = p.cargo.splice(dropIdx, 1);
+            if (dropIdx === -1) {
+              spawnDamagePopup(p.x, p.y - 26, 'HOLDING STOLEN EGG — FLY RIGHT TO ESCAPE!', '#facc15');
+            } else {
+              const [spitItem] = p.cargo.splice(dropIdx, 1);
             const spitMouth = computeDragonMouthPose({
               x: p.x,
               y: p.y,
               facing: p.facing,
               pitchAngle: p.pitchAngle,
-              dragon: session.playerDragon,
+              dragon: sim.playerDragon,
               isCrouching: p.isCrouching,
               jawGlowProgress: 0.75,
               squashX: p.squashX,
@@ -1227,12 +1428,13 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                 gSpec.hex
               );
             }
+            }
           }
 
           // Left-Hand Elemental Relic Activation (Shift / J) — Custom Hitbox-Locked PixelFX + Cellular Falling-Sand + Combat Zone!
-          if (relicJustPressed && session.playerLoadout && p.relicCooldown <= 0) {
-            const lhForm = session.playerLoadout.leftHandForm;
-            const lhElem = session.playerLoadout.leftHandElement;
+          if (relicJustPressed && sim.playerLoadout && p.relicCooldown <= 0) {
+            const lhForm = sim.playerLoadout.leftHandForm;
+            const lhElem = sim.playerLoadout.leftHandElement;
             const lhSpec = LEFT_HAND_CATALOG[lhForm];
             if (p.focus >= lhSpec.focusCost) {
               p.focus -= lhSpec.focusCost;
@@ -1249,7 +1451,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                 arenaX: p.x,
                 arenaY: p.y,
                 facing: p.facing,
-                dragonScale: calculateDragonScale(session.playerDragon.level),
+                dragonScale: calculateDragonScale(sim.playerDragon.level),
                 animTime: sim.animTime,
                 owner: CELL_OWNER_PLAYER,
               });
@@ -1373,11 +1575,11 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           }
 
           // Continuous LH-02 Orbiting Satellite Cellular Emission & Hitbox Damage while active
-          if (p.orbTimer > 0 && session.playerLoadout) {
-            const lhElem = session.playerLoadout.leftHandElement;
+          if (p.orbTimer > 0 && sim.playerLoadout) {
+            const lhElem = sim.playerLoadout.leftHandElement;
             const gemEntry = Object.values(GEM_CATALOG).find((g) => g.element === lhElem);
             const elemHex = gemEntry?.hex ?? '#c084fc';
-            const dScale = calculateDragonScale(session.playerDragon.level);
+            const dScale = calculateDragonScale(sim.playerDragon.level);
             sandMatrix.emitLeftHandRelic({
               form: 'LH-02',
               element: lhElem,
@@ -1406,7 +1608,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                   p.orbTickTimer = 0.28;
                   const res = calculateElementalCombatDamage({
                     baseDamage: RELIC_HITBOX_SPEC['LH-02'].baseDamage,
-                    attackerLevel: session.playerDragon.level,
+                    attackerLevel: sim.playerDragon.level,
                     attackElement: lhElem,
                     defenderColor: ed.entity.color,
                     defenderLoadout: ed.loadout,
@@ -1439,7 +1641,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                   p.orbTickTimer = 0.28;
                   const res = calculateElementalCombatDamage({
                     baseDamage: RELIC_HITBOX_SPEC['LH-02'].baseDamage + 6,
-                    attackerLevel: session.playerDragon.level,
+                    attackerLevel: sim.playerDragon.level,
                     attackElement: lhElem,
                     defenderColor: mon.entity.primaryColor,
                     defenderLoadout: null,
@@ -1456,8 +1658,32 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
             }
           }
 
+          const isEggEscaping = Boolean(
+            sim.eggEscape && sim.eggEscape.phase === 'ESCAPING'
+          );
+
           if (p.staggerTimer <= 0) {
-            if (bodySpec.isNoble) {
+            if (isEggEscaping && bodySpec.isNoble) {
+              // Side-Scrolling Flappy Corridor Steering for Noble Dragons (smooth forward pitch, no backward wall-trap)
+              const climbHeld =
+                sim.keysHeld.has('KeyW') ||
+                sim.keysHeld.has('ArrowUp') ||
+                sim.keysHeld.has('Space');
+              const diveHeld =
+                sim.keysHeld.has('KeyS') || sim.keysHeld.has('ArrowDown');
+              const desiredPitch = climbHeld ? -0.62 : diveHeld ? 0.62 : 0;
+              p.pitchAngle += (desiredPitch - p.pitchAngle) * Math.min(1, 7.5 * dt);
+              p.pitchAngle = Math.max(-0.85, Math.min(0.85, p.pitchAngle));
+              const corrAccelX = 520 * agilityMult;
+              if (leftHeld) p.vx -= corrAccelX * dt;
+              else if (rightHeld) p.vx += corrAccelX * dt;
+              else p.vx *= Math.pow(0.9, dt * 60);
+              p.vx = Math.max(-240, Math.min(260, p.vx));
+              const vertSpeed =
+                physicsTuning.nobleLoopSpeed * propSpec.flapLiftMod * agilityMult;
+              p.vy = Math.sin(p.pitchAngle) * vertSpeed * 1.15;
+              p.facing = 1;
+            } else if (bodySpec.isNoble) {
               // Noble Loop-Flight Physics Formula (Snake.io continuous 360-degree path steering)
               const turnRate = physicsTuning.nobleTurnRate * agilityMult;
               if (leftHeld) p.pitchAngle -= turnRate * dt;
@@ -1487,7 +1713,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               const accel = 580 * agilityMult;
               if (leftHeld) {
                 p.vx -= accel * dt;
-                p.facing = -1;
+                if (!isEggEscaping) p.facing = -1;
               }
               if (rightHeld) {
                 p.vx += accel * dt;
@@ -1500,10 +1726,16 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                 p.squashY = 1.16;
                 soundEngine.playFlap();
               }
-              const grav = physicsTuning.gravity * envSpec.gravityMod;
+              const grav =
+                physicsTuning.gravity * envSpec.gravityMod * (isEggEscaping ? 0.82 : 1.0);
               p.vy += grav * dt;
               p.vx *= Math.pow(physicsTuning.glideDrag, dt * 60);
-              p.pitchAngle = Math.atan2(p.vy * 0.25, p.facing * 200);
+              if (isEggEscaping) {
+                p.facing = 1;
+                p.pitchAngle = Math.atan2(p.vy * 0.25, 220);
+              } else {
+                p.pitchAngle = Math.atan2(p.vy * 0.25, p.facing * 200);
+              }
             }
           }
 
@@ -1514,26 +1746,163 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           }
           if (sandMatrix.windVx !== 0) {
             const pMass = calculateDragonMass(
-              session.playerDragon.body,
-              session.playerDragon.color,
-              session.playerDragon.level
+              sim.playerDragon.body,
+              sim.playerDragon.color,
+              sim.playerDragon.level
             );
             const windResistance = Math.max(0.35, 32 / Math.max(20, pMass));
             p.vx += sandMatrix.windVx * windResistance * 0.45 * dt;
           }
 
-          p.flapPhase += (Math.abs(p.vx) * 0.03 + 4) * dt;
+          p.flapPhase += (Math.abs(p.vx) * 0.03 + (isEggEscaping ? 6.5 : 4)) * dt;
           p.x += p.vx * dt;
           p.y += p.vy * dt;
 
-          // Classic Joust Horizontal Screen Wrap (with wrap-safe SerpentinePathHistory shift)
-          if (p.x < 0) {
-            p.x += W;
-            shiftSerpentineHistory(p.serpentineHistory, W, 0);
-          }
-          if (p.x > W) {
-            p.x -= W;
-            shiftSerpentineHistory(p.serpentineHistory, -W, 0);
+          // Classic Joust Horizontal Screen Wrap (or Smooth Side-Scrolling Flight Corridor during Flappy Egg Escape!)
+          if (isEggEscaping && sim.eggEscape) {
+            // Soft aerodynamic screen corridor (no jarring invisible wall — pushing right accelerates the side-scroll!)
+            const minX = 115;
+            const maxX = W - 135;
+            if (p.x < minX) {
+              p.x = minX;
+              if (p.vx < 0) p.vx *= 0.25;
+            } else if (p.x > maxX) {
+              p.x = maxX;
+              if (p.vx > 0) p.vx *= 0.25;
+            }
+            // Gently center forward momentum if flying deep into right side so player sees upcoming obstacles
+            if (p.x > 640 && !rightHeld) {
+              p.vx -= 140 * dt;
+            }
+            p.facing = 1;
+
+            // Step Flappy-Style Side-Scrolling Escape Gauntlet!
+            const scrollMult =
+              1.0 +
+              (rightHeld ? 0.3 : leftHeld ? -0.2 : 0) +
+              Math.max(0, (p.x - 420) / 1400);
+            const escRes = stepEggEscapeScroll(sim.eggEscape, {
+              dt,
+              playerX: p.x,
+              playerY: p.y,
+              playerRadius: Math.round(
+                14 * Math.min(1.15, calculateDragonScale(sim.playerDragon.level))
+              ),
+              arenaH: H,
+              motherAlive: Boolean(ed && ed.hp > 0),
+              scrollSpeedMultiplier: scrollMult,
+            });
+            sim.lastEggEscapeStep = escRes;
+
+            // Scroll the cellular falling-sand matrix, loose nest pickups, non-following PixelFX & Noble serpentine wake leftward!
+            if (escRes.deltaScrollPx > 0) {
+              sim.eggScrollSandAccum += escRes.deltaScrollPx;
+              const shiftCols = Math.floor(sim.eggScrollSandAccum / 4);
+              if (shiftCols > 0) {
+                sim.eggScrollSandAccum -= shiftCols * 4;
+                sandMatrix.scrollArenaSandLeft(shiftCols);
+              }
+              shiftSerpentineHistory(p.serpentineHistory, -escRes.deltaScrollPx * 0.55, 0);
+
+              for (let i = sim.pickups.length - 1; i >= 0; i--) {
+                sim.pickups[i].x -= escRes.deltaScrollPx;
+                if (sim.pickups[i].x < -80) {
+                  sim.pickups.splice(i, 1);
+                }
+              }
+              for (const item of activePixelFxRef.current) {
+                if (!item.isWeatherFx && !item.followTarget && item.fx.options.x !== undefined) {
+                  item.fx.options.x -= escRes.deltaScrollPx / 4;
+                }
+              }
+              for (const pop of sim.damagePopups) {
+                pop.x -= escRes.deltaScrollPx * 0.35;
+              }
+            }
+
+            // Emit atmospheric biome sparks/drips from visible pillar lips (visual telegraph only, never lethal sand)
+            sim.eggGapHazardTimer -= dt;
+            if (sim.eggGapHazardTimer <= 0 && sim.eggStealConfig) {
+              sim.eggGapHazardTimer = 0.2;
+              const dripColor = sim.eggStealConfig.biomeSetup.columnHighlightHex;
+              for (const gate of sim.eggEscape.obstacles) {
+                if (gate.x < -30 || gate.x > W + 30) continue;
+                const gapTop = gate.gapCenterY - gate.gapHeight * 0.5;
+                const gapBottom = gate.gapCenterY + gate.gapHeight * 0.5;
+                const lipX = gate.x + (Math.random() - 0.5) * (gate.width * 0.55);
+                spawnParticles(lipX, gapTop + 2, dripColor, 2, 48);
+                if (Math.random() < 0.55) {
+                  spawnParticles(lipX, gapBottom - 2, dripColor, 2, 42);
+                }
+              }
+            }
+
+            if (escRes.hitObstacle) {
+              p.vx = escRes.bounceVx;
+              p.vy = escRes.bounceVy;
+              if (p.spawnInvulnTimer <= 0) {
+                p.hp = Math.max(0, p.hp - escRes.damage);
+                p.hitFlashTimer = 0.35;
+                sim.shakeTrauma = Math.max(sim.shakeTrauma, 0.38);
+                soundEngine.playClash(false);
+                spawnParticles(
+                  p.x + 18,
+                  p.y,
+                  sim.eggStealConfig?.biomeSetup.columnHighlightHex ?? '#fb923c',
+                  14,
+                  180
+                );
+                spawnArenaPixelFx('impacts/hit-spark', p.x + 16, p.y);
+                spawnDamagePopup(
+                  p.x,
+                  p.y - 26,
+                  `-${escRes.damage} PILLAR GRAZE`,
+                  '#f87171'
+                );
+                if (sim.eggStealConfig) {
+                  sandMatrix.spawnPhysicalSpriteDebris(
+                    p.x + 16,
+                    p.y,
+                    sim.eggStealConfig.biomeSetup.gapHazardMaterial,
+                    hex(sim.eggStealConfig.biomeSetup.columnHighlightHex),
+                    8,
+                    120,
+                    CELL_OWNER_PLAYER
+                  );
+                }
+              }
+            }
+
+            if (escRes.justClearedGate) {
+              sim.xpEarned += 12;
+              spawnDamagePopup(p.x, p.y - 30, '+12 XP GATE CLEARED!', '#4ade80');
+            }
+
+            if (escRes.justEscaped) {
+              sim.xpEarned += EGG_RARITY_ESCAPE_CONFIG[sim.eggEscape.rarity].bonusXp;
+              sim.victoryCountdownTimer = 1.6;
+              soundEngine.playCrownDrop();
+              spawnArenaPixelFx('ui/achievement', p.x, p.y);
+              spawnArenaPixelFx('spawn/spawn-portal', p.x + 28, p.y);
+              spawnDamagePopup(
+                p.x,
+                p.y - 36,
+                'ESCAPED WITH THE STOLEN DRAGON EGG!',
+                '#4ade80'
+              );
+            }
+          } else if (sim.eggEscape && sim.eggEscape.phase === 'ESCAPED') {
+            p.x = Math.max(115, Math.min(W - 115, p.x));
+            p.facing = 1;
+          } else {
+            if (p.x < 0) {
+              p.x += W;
+              shiftSerpentineHistory(p.serpentineHistory, W, 0);
+            }
+            if (p.x > W) {
+              p.x -= W;
+              shiftSerpentineHistory(p.serpentineHistory, -W, 0);
+            }
           }
 
           // Top boundary: clamp
@@ -1553,15 +1922,15 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
             sandMatrix.emitNobleAuraWake({
               arenaX: p.x - Math.cos(headHeading) * 18,
               arenaY: p.y - Math.sin(headHeading) * 18,
-              propulsion: session.playerDragon.propulsion,
-              primaryColor: session.playerDragon.color,
-              secondaryColor: session.playerDragon.secondaryColor ?? session.playerDragon.dormantColor,
+              propulsion: sim.playerDragon.propulsion,
+              primaryColor: sim.playerDragon.color,
+              secondaryColor: sim.playerDragon.secondaryColor ?? sim.playerDragon.dormantColor,
               owner: CELL_OWNER_PLAYER,
             });
             if (p.auraFxTimer <= 0) {
               p.auraFxTimer = 0.55;
               const auraFxId = (NOBLE_AURA_PIXELFX as Record<string, string>)[
-                session.playerDragon.propulsion
+                sim.playerDragon.propulsion
               ];
               if (auraFxId) {
                 spawnArenaPixelFx(
@@ -1570,9 +1939,9 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                   p.y - Math.sin(headHeading) * 20,
                   {
                     flip: p.facing < 0,
-                    colorSlot: session.playerDragon.color,
+                    colorSlot: sim.playerDragon.color,
                     secondaryColorSlot:
-                      session.playerDragon.secondaryColor ?? session.playerDragon.dormantColor,
+                      sim.playerDragon.secondaryColor ?? sim.playerDragon.dormantColor,
                     owner: CELL_OWNER_PLAYER,
                   }
                 );
@@ -1603,8 +1972,8 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               if (stillSolid) {
                 if (p.vy > 130) {
                   const isHeavyChopper =
-                    session.playerDragon.body === 'X-C01' ||
-                    session.playerDragon.body === 'X-N04';
+                    sim.playerDragon.body === 'X-C01' ||
+                    sim.playerDragon.body === 'X-N04';
                   sandMatrix.triggerTerrainImpactShockwave(
                     p.x,
                     ledge.y + 4,
@@ -1616,7 +1985,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                 p.vy = 0;
                 onSlipperyIce =
                   cellUnderFoot === CellMat.RimeIce ||
-                  session.environmentId === 'ENV-02';
+                  sim.environmentId === 'ENV-02';
                 p.vx *= onSlipperyIce ? 0.96 : 0.85;
                 onLedge = true;
                 break;
@@ -1627,27 +1996,33 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           // Floor Hazard Bounce / Damage + PixelFX Hazard Burst + Falling-Sand Splash
           if (p.y > H - 56) {
             p.y = H - 56;
-            p.vy = -210;
-            if (
-              session.environmentId !== 'ENV-05' &&
-              session.playerDragon.color !== 'Y-M01' &&
-              session.playerDragon.color !== 'Y-M03'
-            ) {
-              p.hp = Math.max(0, p.hp - 12);
-              p.hitFlashTimer = 0.12;
-              sim.shakeTrauma = 0.35;
-              spawnParticles(p.x, p.y, envSpec.hazardHex, 12);
-              sandMatrix.spawnPhysicalSpriteDebris(
-                p.x,
-                H - 48,
-                session.environmentId === 'ENV-04' ? CellMat.VenomAcid : CellMat.Fire,
-                hex(envSpec.hazardHex),
-                12,
-                140,
-                CELL_OWNER_NEUTRAL
-              );
+            p.vy = isEggEscaping ? -245 : -210;
+            const canTakeFloorDmg =
+              sim.environmentId !== 'ENV-05' &&
+              sim.playerDragon.color !== 'Y-M01' &&
+              sim.playerDragon.color !== 'Y-M03' &&
+              (!isEggEscaping || (p.spawnInvulnTimer <= 0 && p.hitFlashTimer <= 0));
+            if (canTakeFloorDmg) {
+              const floorDmg = isEggEscaping ? 5 : 12;
+              p.hp = Math.max(0, p.hp - floorDmg);
+              p.hitFlashTimer = isEggEscaping ? 0.55 : 0.12;
+              sim.shakeTrauma = isEggEscaping ? 0.22 : 0.35;
+              spawnParticles(p.x, p.y, envSpec.hazardHex, 10);
+              if (isEggEscaping) {
+                spawnDamagePopup(p.x, p.y - 22, `-${floorDmg} FLOOR SCORCH`, '#fb923c');
+              } else {
+                sandMatrix.spawnPhysicalSpriteDebris(
+                  p.x,
+                  H - 48,
+                  sim.environmentId === 'ENV-04' ? CellMat.VenomAcid : CellMat.Fire,
+                  hex(envSpec.hazardHex),
+                  12,
+                  140,
+                  CELL_OWNER_NEUTRAL
+                );
+              }
               spawnArenaPixelFx(
-                ENVIRONMENT_PIXELFX[session.environmentId].hazardFxId,
+                ENVIRONMENT_PIXELFX[sim.environmentId].hazardFxId,
                 p.x,
                 H - 48
               );
@@ -1671,16 +2046,81 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               return true;
             }
 
-            const cap = calculateStomachCapacity(session.playerDragon);
+            const cap = calculateStomachCapacity(sim.playerDragon);
             const curW = calculateStomachCargoWeight(p.cargo);
-            if (curW + pk.item.weight <= cap) {
+            const isQuestEgg = pk.item.kind === 'DRAGON_EGG';
+            if (isQuestEgg || curW + pk.item.weight <= cap) {
               p.cargo.push(pk.item);
               sim.pickups.splice(idx, 1);
               p.eatAnimTimer = 0.24;
               soundEngine.playGulp();
-              if (pk.item.kind === 'ROAST_LAMB') {
-                p.hp = Math.min(p.maxHp, p.hp + 12);
-                spawnDamagePopup(p.x, p.y - 26, '+12 HP ROAST LAMB!', '#fbbf24');
+              if (pk.item.kind === 'DRAGON_EGG') {
+                const escMeters = EGG_RARITY_ESCAPE_CONFIG[pk.item.rarity].escapeDistanceMeters;
+                if (sim.eggEscape && sim.eggEscape.phase === 'NEST') {
+                  const motherAlive = Boolean(sim.enemyDragon && sim.enemyDragon.hp > 0);
+                  sim.eggEscape = triggerEggSnatchEscape(sim.eggEscape, {
+                    motherAlive,
+                    arenaW: W,
+                    arenaH: H,
+                    seed: session.hexQ * 31 + session.hexR * 17,
+                  });
+                  sim.eggScrollSandAccum = 0;
+                  sim.eggGapHazardTimer = 0.15;
+                  sim.lastEggEscapeStep = null;
+                  // Clear static nest ledges, stray enemy breath zones, and nest wingmen to open the escape corridor!
+                  sandMatrix.initBiomeArena(sim.environmentId, []);
+                  sim.combatZones = sim.combatZones.filter((z) => z.fromPlayer);
+                  sim.monsters = [];
+                  const prevX = p.x;
+                  p.x = Math.min(420, Math.max(280, p.x));
+                  shiftSerpentineHistory(p.serpentineHistory, p.x - prevX, 0);
+                  p.facing = 1;
+                  p.vx = Math.max(40, p.vx);
+                  p.vy = Math.min(0, p.vy);
+                  p.pitchAngle = 0;
+                  p.staggerTimer = 0;
+                  // Launch grace period + adrenaline rally heal so snatching the egg after a nest brawl is always survivable
+                  p.spawnInvulnTimer = Math.max(p.spawnInvulnTimer, 1.8);
+                  p.hp = Math.min(
+                    p.maxHp,
+                    Math.max(Math.round(p.maxHp * 0.45), p.hp + Math.round(p.maxHp * 0.25))
+                  );
+                  if (motherAlive && sim.enemyDragon) {
+                    const prevEdX = sim.enemyDragon.x;
+                    sim.enemyDragon.x = Math.max(84, p.x - 235);
+                    sim.enemyDragon.y = Math.max(100, Math.min(H - 120, p.y - 12));
+                    sim.enemyDragon.facing = 1;
+                    sim.enemyDragon.pitchAngle = 0;
+                    sim.enemyDragon.breathCooldown = Math.max(sim.enemyDragon.breathCooldown, 3.2);
+                    shiftSerpentineHistory(
+                      sim.enemyDragon.serpentineHistory,
+                      sim.enemyDragon.x - prevEdX,
+                      0
+                    );
+                    spawnDamagePopup(
+                      p.x,
+                      p.y - 36,
+                      `EGG SNATCHED! MOTHER CHASING (${escMeters}m ESCAPE)!`,
+                      '#f43f5e'
+                    );
+                  } else {
+                    spawnDamagePopup(
+                      p.x,
+                      p.y - 36,
+                      `EGG SECURED! FLY THE ${escMeters}m GAUNTLET TO ESCAPE!`,
+                      '#38bdf8'
+                    );
+                  }
+                  spawnArenaPixelFx('ui/achievement', p.x, p.y);
+                } else {
+                  spawnDamagePopup(p.x, p.y - 26, `+ ${pk.item.name}`, '#facc15');
+                }
+              } else if (pk.item.kind === 'ROAST_LAMB') {
+                p.hp = Math.min(p.maxHp, p.hp + 16);
+                spawnDamagePopup(p.x, p.y - 26, '+16 HP ROAST LAMB!', '#fbbf24');
+              } else if (pk.item.kind === 'SHEEP') {
+                p.hp = Math.min(p.maxHp, p.hp + 8);
+                spawnDamagePopup(p.x, p.y - 26, '+8 HP FLEECE SHEEP!', '#4ade80');
               } else if (pk.item.kind === 'GEM') {
                 spawnDamagePopup(
                   p.x,
@@ -1704,7 +2144,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
             if (idx < 0 || idx >= sim.monsters.length) return false;
             const mon = sim.monsters[idx];
             if (!mon.isStunnedEgg) return false;
-            const cap = calculateStomachCapacity(session.playerDragon);
+            const cap = calculateStomachCapacity(sim.playerDragon);
             const curW = calculateStomachCargoWeight(p.cargo);
             if (curW + mon.entity.weight <= cap) {
               p.cargo.push({
@@ -1731,7 +2171,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           // Works smoothly on ledges AND mid-air; Fast-Gulp perks expand grab reach from 96px to 116px!
           const fastGulp =
             headSpec.fastGulp ||
-            (session.playerLoadout && ARMOUR_CATALOG[session.playerLoadout.armour].fastGulp);
+            (sim.playerLoadout && ARMOUR_CATALOG[sim.playerLoadout.armour].fastGulp);
           const pickupReachPx = fastGulp ? 116 : 96;
           p.eatAnimTimer = Math.max(0, p.eatAnimTimer - dt);
           p.isCrouching = p.eatAnimTimer > 0;
@@ -1756,7 +2196,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           }
 
           // Active WP-02 Chain-Harpoon / Chain Hook ([C] / [K] / Click Arena / HUD Button)
-          const hasChainHook = session.playerLoadout?.weapon === 'WP-02';
+          const hasChainHook = sim.playerLoadout?.weapon === 'WP-02';
           const hookAnchorX = p.x + p.facing * 12;
           const hookAnchorY = p.y - 6;
 
@@ -1806,7 +2246,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               soundEngine.playRelicCast();
               spawnArenaPixelFx('joust-ability/wp02-harpoon', hookAnchorX, hookAnchorY, {
                 flip: Math.cos(aimAngle) < 0,
-                weaponMaterial: session.playerLoadout?.weaponMaterial,
+                weaponMaterial: sim.playerLoadout?.weaponMaterial,
                 owner: CELL_OWNER_PLAYER,
               });
               spawnDamagePopup(p.x, p.y - 28, 'CHAIN HOOK!', '#e2e8f0');
@@ -1834,9 +2274,9 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
 
           if (hasChainHook || p.chainHook.phase !== 'IDLE') {
             const pMass = calculateDragonMass(
-              session.playerDragon.body,
-              session.playerDragon.color,
-              session.playerDragon.level
+              sim.playerDragon.body,
+              sim.playerDragon.color,
+              sim.playerDragon.level
             );
             const edHookRef =
               ed && ed.hp > 0
@@ -1901,11 +2341,11 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
             // Handle Chain Hook contact & retrieval events
             const ev = hookStep.events;
             if (ev.latchedEnemyDragon && ed && ed.hp > 0) {
-              const hookDmg = 18 + session.playerDragon.level * 2;
+              const hookDmg = 18 + sim.playerDragon.level * 2;
               soundEngine.playClash(true);
               spawnArenaPixelFx('joust-ability/wp02-harpoon', ed.x, ed.y, {
                 flip: p.facing < 0,
-                weaponMaterial: session.playerLoadout?.weaponMaterial,
+                weaponMaterial: sim.playerLoadout?.weaponMaterial,
                 owner: CELL_OWNER_PLAYER,
               });
               applyCombatHitToEnemyDragon(
@@ -1963,6 +2403,152 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
             }
             if (ev.snapped) {
               spawnDamagePopup(p.x, p.y - 26, 'CHAIN SNAPPED!', '#94a3b8');
+            }
+          }
+
+          // Active WP-03 Warhammer: 360° Spin & Auto-Targeting Returning Projectile!
+          const hasWarhammer = sim.playerLoadout?.weapon === 'WP-03';
+          if (hasWarhammer || p.warhammer.phase !== 'IDLE') {
+            const manualHammerTrigger =
+              hasWarhammer && (hookJustPressed || sim.pendingHookPointer !== null);
+            if (hasWarhammer && sim.pendingHookPointer !== null) {
+              sim.pendingHookPointer = null;
+            }
+            const edHammerRef =
+              ed && ed.hp > 0
+                ? {
+                    x: ed.x,
+                    y: ed.y,
+                    hp: ed.hp,
+                    radius: 26 * calculateDragonScale(ed.entity.level),
+                  }
+                : null;
+            const monHammerRefs = sim.monsters.map((m) => ({
+              id: m.entity.id,
+              x: m.x,
+              y: m.y,
+              hp: m.hp,
+              isStunnedEgg: m.isStunnedEgg,
+            }));
+
+            const hammerEvents = stepWarhammer({
+              hammer: p.warhammer,
+              dt,
+              anchorX: hookAnchorX,
+              anchorY: hookAnchorY,
+              facing: p.facing,
+              arenaW: W,
+              arenaH: H,
+              enemyDragon: edHammerRef,
+              monsters: monHammerRefs,
+              manualTrigger: manualHammerTrigger,
+              isSolidTerrainAtArena: (ax, ay) =>
+                sandMatrix.isSolidTerrain(Math.round(ax / 4), Math.round(ay / 4)),
+            });
+
+            if (hammerEvents.startedSpin360) {
+              soundEngine.playFlap();
+              spawnDamagePopup(p.x, p.y - 28, 'WARHAMMER 360° SPIN!', '#fde047');
+            }
+            if (hammerEvents.launchedProjectile) {
+              soundEngine.playRelicCast();
+              spawnArenaPixelFx(WEAPON_PIXELFX['WP-03'], hookAnchorX, hookAnchorY, {
+                flip: p.facing < 0,
+                weaponMaterial: sim.playerLoadout?.weaponMaterial,
+                owner: CELL_OWNER_PLAYER,
+              });
+            }
+            if (hammerEvents.struckEnemyDragon && ed && ed.hp > 0) {
+              const matMult =
+                sim.playerLoadout?.weaponMaterial
+                  ? MATERIAL_CATALOG[sim.playerLoadout.weaponMaterial].powerMultiplier
+                  : 1.0;
+              const hammerDmg = Math.round(
+                (WEAPON_CATALOG['WP-03'].baseDamage + sim.playerDragon.level * 4) *
+                  matMult
+              );
+              soundEngine.playClash(true);
+              sim.shakeTrauma = Math.max(sim.shakeTrauma, 0.45);
+              sandMatrix.triggerTerrainImpactShockwave(ed.x, ed.y, 8, true);
+              spawnArenaPixelFx(WEAPON_PIXELFX['WP-03'], ed.x, ed.y, {
+                flip: p.facing < 0,
+                weaponMaterial: sim.playerLoadout?.weaponMaterial,
+                owner: CELL_OWNER_PLAYER,
+              });
+              applyCombatHitToEnemyDragon(
+                hammerDmg,
+                52,
+                'STUN',
+                false,
+                'WARHAMMER',
+                '#fde047',
+                'Metal'
+              );
+            }
+            for (const mId of hammerEvents.struckMonsterIds) {
+              const mon = sim.monsters.find((m) => m.entity.id === mId);
+              if (mon && !mon.isStunnedEgg && mon.hp > 0) {
+                const hammerMonDmg = 48 + sim.playerDragon.level * 4;
+                soundEngine.playClash(true);
+                spawnArenaPixelFx(WEAPON_PIXELFX['WP-03'], mon.x, mon.y, {
+                  flip: p.facing < 0,
+                  weaponMaterial: sim.playerLoadout?.weaponMaterial,
+                  owner: CELL_OWNER_PLAYER,
+                });
+                applyCombatHitToMonster(mon, hammerMonDmg, false, 'WARHAMMER', '#fde047');
+              }
+            }
+            if (hammerEvents.hitTerrain) {
+              sandMatrix.triggerTerrainImpactShockwave(
+                p.warhammer.x,
+                p.warhammer.y,
+                6,
+                true
+              );
+              spawnParticles(p.warhammer.x, p.warhammer.y, '#fde047', 6, 110);
+            }
+            if (hammerEvents.returnedToHand) {
+              spawnParticles(hookAnchorX, hookAnchorY, '#fef08a', 4, 70);
+            }
+          }
+
+          // Enemy WP-03 Warhammer 360° Spin & Auto-Targeting Returning Projectile!
+          if (
+            ed &&
+            ed.hp > 0 &&
+            (ed.loadout?.weapon === 'WP-03' || ed.warhammer.phase !== 'IDLE')
+          ) {
+            const edAnchorX = ed.x + ed.facing * 12;
+            const edAnchorY = ed.y - 6;
+            const edHammerEv = stepWarhammer({
+              hammer: ed.warhammer,
+              dt,
+              anchorX: edAnchorX,
+              anchorY: edAnchorY,
+              facing: ed.facing,
+              arenaW: W,
+              arenaH: H,
+              enemyDragon: {
+                x: p.x,
+                y: p.y,
+                hp: p.hp,
+                radius: 26 * calculateDragonScale(sim.playerDragon.level),
+              },
+              monsters: [],
+              isSolidTerrainAtArena: (ax, ay) =>
+                sandMatrix.isSolidTerrain(Math.round(ax / 4), Math.round(ay / 4)),
+            });
+            if (edHammerEv.startedSpin360) {
+              spawnDamagePopup(ed.x, ed.y - 26, 'ENEMY HAMMER 360°!', '#fb923c');
+            }
+            if (edHammerEv.struckEnemyDragon) {
+              soundEngine.playClash(false);
+              spawnArenaPixelFx(WEAPON_PIXELFX['WP-03'], p.x, p.y, {
+                flip: ed.facing < 0,
+                weaponMaterial: ed.loadout?.weaponMaterial,
+                owner: CELL_OWNER_ENEMY,
+              });
+              applyCombatHitToPlayer(22, 34, 0, 'STUN', 'WARHAMMER', '#fb923c');
             }
           }
 
@@ -2134,7 +2720,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               y: p.y,
               facing: p.facing,
               pitchAngle: p.pitchAngle,
-              dragon: session.playerDragon,
+              dragon: sim.playerDragon,
               isCrouching: p.isCrouching,
               jawGlowProgress: 0.85,
               squashX: p.squashX,
@@ -2149,7 +2735,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               true
             );
             fireDragonBreathWeapon(
-              session.playerDragon,
+              sim.playerDragon,
               pMouth.mouthX,
               pMouth.mouthY,
               aimAngle,
@@ -2169,56 +2755,98 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
 
             const edChillMult = ed.chillTimer > 0 ? 0.72 : 1.0;
             const edIsNoble = BODY_CATALOG[ed.entity.body].isNoble;
-            if (ed.staggerTimer <= 0) {
-              if (edIsNoble) {
-                // Enemy Noble Dragon executes continuous looping / figure-8 path so its body flows like snake.io
-                const targetY = Math.max(110, Math.min(H - 130, p.y - 45));
-                const desiredAngle = Math.atan2(
-                  targetY - ed.y + Math.sin(sim.animTime * 2.4) * 120,
-                  p.x - ed.x + Math.cos(sim.animTime * 1.7) * 160
-                );
-                let diff = desiredAngle - ed.pitchAngle;
-                while (diff > Math.PI) diff -= Math.PI * 2;
-                while (diff < -Math.PI) diff += Math.PI * 2;
-                ed.pitchAngle +=
-                  (Math.max(-2.6 * dt, Math.min(2.6 * dt, diff * 2.2 * dt)) +
-                    Math.sin(sim.animTime * 1.8) * 1.1 * dt) *
-                  edChillMult;
-                const edSpeed = 195 * edChillMult;
-                ed.vx = Math.cos(ed.pitchAngle) * edSpeed;
-                ed.vy = Math.sin(ed.pitchAngle) * edSpeed;
-                ed.facing = ed.vx >= 0 ? 1 : -1;
-              } else {
-                // AI seeks height advantage above player
-                const targetY = Math.max(90, p.y - 55 + Math.sin(sim.animTime * 2.2) * 65);
-                if (ed.y > targetY) {
-                  ed.vy -= 360 * edChillMult * dt;
-                } else {
-                  ed.vy += 260 * edChillMult * dt;
-                }
-                const dx = p.x - ed.x;
-                ed.facing = dx >= 0 ? 1 : -1;
-                ed.vx += ed.facing * 240 * edChillMult * dt;
-                ed.vx = Math.max(-210, Math.min(210, ed.vx));
-                ed.vy = Math.max(-180, Math.min(180, ed.vy));
-                ed.pitchAngle = Math.atan2(ed.vy * 0.25, ed.facing * 180);
+            const isMotherChasingEscape = Boolean(
+              sim.eggEscape &&
+                sim.eggEscape.phase === 'ESCAPING' &&
+                sim.eggEscape.motherChasing
+            );
+            const isEscapeFinished = Boolean(
+              sim.eggEscape && sim.eggEscape.phase === 'ESCAPED'
+            );
+
+            if (isEscapeFinished) {
+              // Mother Dragon breaks off behind the Lair Exit Portal
+              ed.vx = -260;
+              ed.vy = -40;
+              ed.facing = 1;
+              ed.x += ed.vx * dt;
+              ed.y = Math.max(60, Math.min(H - 90, ed.y + ed.vy * dt));
+              advanceSerpentineHistory(ed.serpentineHistory, ed.x, ed.y, 0);
+            } else if (isMotherChasingEscape && sim.lastEggEscapeStep) {
+              // Enraged Mother Dragon chases from behind, weaving smoothly through obstacle gaps!
+              const escStep = sim.lastEggEscapeStep;
+              const desiredX = escStep.motherShouldLunge
+                ? Math.max(84, p.x - 105)
+                : escStep.motherTargetX;
+              const desiredY = escStep.motherTargetY;
+              if (ed.staggerTimer <= 0) {
+                ed.vx = (desiredX - ed.x) * 4.4 * edChillMult;
+                ed.vy = (desiredY - ed.y) * 5.2 * edChillMult;
+                ed.vx = Math.max(-240, Math.min(280, ed.vx));
+                ed.vy = Math.max(-280, Math.min(280, ed.vy));
               }
-            }
+              ed.facing = 1;
+              ed.pitchAngle = Math.atan2(ed.vy * 0.35, 220);
+              ed.x = Math.max(58, Math.min(p.x - 110, ed.x + ed.vx * dt));
+              ed.y = Math.max(56, Math.min(H - 86, ed.y + ed.vy * dt));
+              shiftSerpentineHistory(
+                ed.serpentineHistory,
+                -escStep.deltaScrollPx * 0.45,
+                0
+              );
+              advanceSerpentineHistory(ed.serpentineHistory, ed.x, ed.y, ed.pitchAngle);
+            } else {
+              if (ed.staggerTimer <= 0) {
+                if (edIsNoble) {
+                  // Enemy Noble Dragon executes continuous looping / figure-8 path so its body flows like snake.io
+                  const targetY = Math.max(110, Math.min(H - 130, p.y - 45));
+                  const desiredAngle = Math.atan2(
+                    targetY - ed.y + Math.sin(sim.animTime * 2.4) * 120,
+                    p.x - ed.x + Math.cos(sim.animTime * 1.7) * 160
+                  );
+                  let diff = desiredAngle - ed.pitchAngle;
+                  while (diff > Math.PI) diff -= Math.PI * 2;
+                  while (diff < -Math.PI) diff += Math.PI * 2;
+                  ed.pitchAngle +=
+                    (Math.max(-2.6 * dt, Math.min(2.6 * dt, diff * 2.2 * dt)) +
+                      Math.sin(sim.animTime * 1.8) * 1.1 * dt) *
+                    edChillMult;
+                  const edSpeed = 195 * edChillMult;
+                  ed.vx = Math.cos(ed.pitchAngle) * edSpeed;
+                  ed.vy = Math.sin(ed.pitchAngle) * edSpeed;
+                  ed.facing = ed.vx >= 0 ? 1 : -1;
+                } else {
+                  // AI seeks height advantage above player
+                  const targetY = Math.max(90, p.y - 55 + Math.sin(sim.animTime * 2.2) * 65);
+                  if (ed.y > targetY) {
+                    ed.vy -= 360 * edChillMult * dt;
+                  } else {
+                    ed.vy += 260 * edChillMult * dt;
+                  }
+                  const dx = p.x - ed.x;
+                  ed.facing = dx >= 0 ? 1 : -1;
+                  ed.vx += ed.facing * 240 * edChillMult * dt;
+                  ed.vx = Math.max(-210, Math.min(210, ed.vx));
+                  ed.vy = Math.max(-180, Math.min(180, ed.vy));
+                  ed.pitchAngle = Math.atan2(ed.vy * 0.25, ed.facing * 180);
+                }
+              }
 
-            // (WP-02 Chain-Harpoon tether forces are now driven by active wrap-aware stepChainHook above)
+              // (WP-02 Chain-Harpoon tether forces are now driven by active wrap-aware stepChainHook above)
 
-            ed.x += ed.vx * dt;
-            ed.y += ed.vy * dt;
-            if (ed.x < 0) {
-              ed.x += W;
-              shiftSerpentineHistory(ed.serpentineHistory, W, 0);
+              ed.x += ed.vx * dt;
+              ed.y += ed.vy * dt;
+              if (ed.x < 0) {
+                ed.x += W;
+                shiftSerpentineHistory(ed.serpentineHistory, W, 0);
+              }
+              if (ed.x > W) {
+                ed.x -= W;
+                shiftSerpentineHistory(ed.serpentineHistory, -W, 0);
+              }
+              ed.y = Math.max(50, Math.min(H - 80, ed.y));
+              advanceSerpentineHistory(ed.serpentineHistory, ed.x, ed.y, ed.pitchAngle);
             }
-            if (ed.x > W) {
-              ed.x -= W;
-              shiftSerpentineHistory(ed.serpentineHistory, -W, 0);
-            }
-            ed.y = Math.max(50, Math.min(H - 80, ed.y));
-            advanceSerpentineHistory(ed.serpentineHistory, ed.x, ed.y, ed.pitchAngle);
 
             if (edIsNoble) {
               sandMatrix.emitNobleAuraWake({
@@ -2256,8 +2884,12 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               ed.jawGlow = (0.65 - ed.breathCooldown) / 0.65;
             } else if (ed.breathCooldown > 0.65) {
               ed.jawGlow = Math.max(0, ed.jawGlow - dt * 2.4);
-            } else if (ed.breathCooldown <= 0) {
-              ed.breathCooldown = 3.1;
+            } else if (
+              ed.breathCooldown <= 0 &&
+              !isEscapeFinished &&
+              (!isMotherChasingEscape || sim.lastEggEscapeStep?.motherShouldFireBreath)
+            ) {
+              ed.breathCooldown = isMotherChasingEscape ? 4.6 : 3.1;
               ed.jawGlow = 0.85;
               const edMouth = computeDragonMouthPose({
                 x: ed.x,
@@ -2268,14 +2900,19 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                 isCrouching: false,
                 jawGlowProgress: 0.85,
               });
-              const edAim = computeBreathAimAngle(
-                edMouth.mouthX,
-                edMouth.mouthY,
-                ed.facing,
-                edIsNoble,
-                edMouth.headDirAngle,
-                false
-              );
+              const edAim = isMotherChasingEscape
+                ? Math.max(
+                    -0.38,
+                    Math.min(0.38, Math.atan2(p.y - edMouth.mouthY, Math.max(80, p.x - edMouth.mouthX)))
+                  )
+                : computeBreathAimAngle(
+                    edMouth.mouthX,
+                    edMouth.mouthY,
+                    ed.facing,
+                    edIsNoble,
+                    edMouth.headDirAngle,
+                    false
+                  );
               fireDragonBreathWeapon(
                 ed.entity,
                 edMouth.mouthX,
@@ -2289,10 +2926,27 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
             // Dragon-to-Dragon Joust Collision
             const dist = Math.hypot(p.x - ed.x, p.y - ed.y);
             const clashRadius =
-              28 * calculateDragonScale(session.playerDragon.level) +
+              28 * calculateDragonScale(sim.playerDragon.level) +
               26 * calculateDragonScale(ed.entity.level);
 
             if (dist < clashRadius && p.clashCooldown <= 0) {
+              if (isMotherChasingEscape) {
+                // Fair escape lunge nip: small knock-forward, no poise-break stunlock, Mother drops back to regroup!
+                p.clashCooldown = 1.4;
+                if (p.spawnInvulnTimer <= 0) {
+                  p.hp = Math.max(0, p.hp - 8);
+                  p.hitFlashTimer = 0.35;
+                  p.vx = Math.max(p.vx, 125);
+                  sim.shakeTrauma = Math.max(sim.shakeTrauma, 0.32);
+                  soundEngine.playClash(false);
+                  spawnDamagePopup(p.x, p.y - 26, '-8 MOTHER SNAP!', '#fb7185');
+                  spawnArenaPixelFx('impacts/hit-spark', (p.x + ed.x) / 2, (p.y + ed.y) / 2);
+                }
+                if (sim.eggEscape) {
+                  sim.eggEscape.motherPursuitLagPx = 240;
+                }
+                ed.x = Math.max(58, p.x - 210);
+              } else {
               p.clashCooldown = 0.65;
               // Height advantage: lower y on screen means higher altitude!
               const heightDiff = Math.max(-1, Math.min(1, (ed.y - p.y) / 60));
@@ -2301,8 +2955,8 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               const playerScore = calculateClashScore({
                 heightAdvantageNormalized: heightDiff,
                 closingSpeed,
-                dragon: session.playerDragon,
-                loadout: session.playerLoadout,
+                dragon: sim.playerDragon,
+                loadout: sim.playerLoadout,
                 parryActive: p.parryTimer > 0,
                 heightWeight: physicsTuning.heightAdvantageWeight,
               });
@@ -2334,7 +2988,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                 clashX,
                 clashY,
                 10,
-                session.playerDragon.body === 'X-C01' || session.playerDragon.body === 'X-N04'
+                sim.playerDragon.body === 'X-C01' || sim.playerDragon.body === 'X-N04'
               );
               blastPickupsFromExplosion(clashX, clashY, 130, 240);
 
@@ -2344,7 +2998,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
 
                 // WP-02 Chain-Harpoon also auto-latches on melee clash win if idle!
                 if (
-                  session.playerLoadout?.weapon === 'WP-02' &&
+                  sim.playerLoadout?.weapon === 'WP-02' &&
                   p.chainHook.phase === 'IDLE'
                 ) {
                   p.chainHook.phase = 'LATCHED';
@@ -2356,14 +3010,14 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                 }
 
                 // Trigger Custom Weapon Melee Clash PixelFX (with physical Gear metallurgy sparks!)
-                if (session.playerLoadout) {
+                if (sim.playerLoadout) {
                   spawnArenaPixelFx(
-                    WEAPON_PIXELFX[session.playerLoadout.weapon],
+                    WEAPON_PIXELFX[sim.playerLoadout.weapon],
                     clashX,
                     clashY,
                     {
                       flip: p.facing < 0,
-                      weaponMaterial: session.playerLoadout.weaponMaterial,
+                      weaponMaterial: sim.playerLoadout.weaponMaterial,
                       owner: CELL_OWNER_PLAYER,
                     }
                   );
@@ -2376,7 +3030,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                   false,
                   'CLASH',
                   '#facc15',
-                  COLOR_CATALOG[session.playerDragon.color].element
+                  COLOR_CATALOG[sim.playerDragon.color].element
                 );
               } else {
                 const poiseMult = p.isCrouching ? 1.5 : 1.0;
@@ -2394,8 +3048,8 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                 sandMatrix.spawnPhysicalSpriteDebris(
                   p.x,
                   p.y,
-                  dragonColorToCellMat(session.playerDragon.color),
-                  hex(COLOR_CATALOG[session.playerDragon.color].primaryHex),
+                  dragonColorToCellMat(sim.playerDragon.color),
+                  hex(COLOR_CATALOG[sim.playerDragon.color].primaryHex),
                   18,
                   165,
                   CELL_OWNER_PLAYER
@@ -2408,9 +3062,9 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                 if (p.poise <= 0) {
                   p.poise = 100;
                   p.staggerTimer = 0.6;
-                  if (session.playerLoadout?.equippedCrownId && !p.droppedOwnCrown) {
+                  if (sim.playerLoadout?.equippedCrownId && !p.droppedOwnCrown) {
                     p.droppedOwnCrown = true;
-                    const cid = session.playerLoadout.equippedCrownId;
+                    const cid = sim.playerLoadout.equippedCrownId;
                     sim.pickups.push(
                       createArenaPickupActor({
                         id: `pdrop-crown-${cid}`,
@@ -2431,6 +3085,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                     soundEngine.playCrownDrop();
                   }
                 }
+              }
               }
             }
           }
@@ -2465,6 +3120,12 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               mon.facing = p.x >= mon.x ? 1 : -1;
               mon.vx = mon.facing * 145;
               mon.vy = p.y - 30 > mon.y ? 95 : -95;
+            }
+
+            if (sim.eggEscape && sim.eggEscape.phase !== 'NEST') {
+              // Nest wingmen are left behind as the side-scrolling escape leaves the nest
+              mon.x -= (sim.lastEggEscapeStep?.deltaScrollPx ?? 220 * dt);
+              continue;
             }
 
             mon.x += mon.vx * dt;
@@ -2503,7 +3164,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                   y: p.y,
                   facing: p.facing,
                   pitchAngle: p.pitchAngle,
-                  dragon: session.playerDragon,
+                  dragon: sim.playerDragon,
                   isCrouching: p.isCrouching,
                   jawGlowProgress: Math.max(0.65, p.jawGlow),
                   squashX: p.squashX,
@@ -2651,7 +3312,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               zone.tickTimer = zone.tickInterval;
 
               if (zone.fromPlayer) {
-                const attackerLv = session.playerDragon.level;
+                const attackerLv = sim.playerDragon.level;
 
                 // 1. Check against Enemy Dragon
                 if (ed && ed.hp > 0) {
@@ -2810,7 +3471,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                 }
               } else {
                 // Enemy Breath Zone evaluated against Player Dragon
-                const pRadius = 24 * calculateDragonScale(session.playerDragon.level);
+                const pRadius = 24 * calculateDragonScale(sim.playerDragon.level);
                 const hitPlayer =
                   zone.headSlot &&
                   evaluateBreathWeaponHitbox({
@@ -2846,16 +3507,20 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                       attackerLevel: enemyLv,
                       attackColor: zone.colorSlot,
                       attackElement: zone.element,
-                      defenderColor: session.playerDragon.color,
+                      defenderColor: sim.playerDragon.color,
                       defenderSecondaryColor:
-                        session.playerDragon.secondaryColor ?? session.playerDragon.dormantColor,
-                      defenderLoadout: session.playerLoadout,
+                        sim.playerDragon.secondaryColor ?? sim.playerDragon.dormantColor,
+                      defenderLoadout: sim.playerLoadout,
                     });
+                    const isEscapingChase = sim.eggEscape?.phase === 'ESCAPING';
+                    const escapeBreathDmg = isEscapingChase
+                      ? Math.max(2, Math.round(dmgRes.finalDamage * 0.45))
+                      : dmgRes.finalDamage;
                     applyCombatHitToPlayer(
-                      dmgRes.finalDamage,
-                      dmgRes.poiseDamage,
+                      escapeBreathDmg,
+                      isEscapingChase ? 0 : dmgRes.poiseDamage,
                       dmgRes.focusDeltaDefender,
-                      dmgRes.statusApplied,
+                      isEscapingChase ? undefined : dmgRes.statusApplied,
                       `${zone.element.toUpperCase()} BREATH`,
                       zone.colorHex,
                       {
@@ -2900,7 +3565,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                             originY: zone.originY,
                             facing: zone.facing,
                             dragonScale: calculateDragonScale(
-                              session.playerDragon.level
+                              sim.playerDragon.level
                             ),
                             animTime: sim.animTime,
                             targetX: pk.x,
@@ -2926,11 +3591,11 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           }
 
           // --- PHYSICAL PICKUPS: WANDERING/SKIPPING SHEEP, KICKABLE INVULNERABLE METALS & ARMED GEM NOVAS ---
-          const playerScale = calculateDragonScale(session.playerDragon.level);
+          const playerScale = calculateDragonScale(sim.playerDragon.level);
           const enemyScale = ed ? calculateDragonScale(ed.entity.level) : 1;
           for (let i = sim.pickups.length - 1; i >= 0; i--) {
             const pk = sim.pickups[i];
-            if (pk.isFloatingCrown) continue;
+            if (pk.isFloatingCrown || pk.item.kind === 'DRAGON_EGG') continue;
 
             let hitTerrain = false;
             if (pk.item.kind === 'SHEEP') {
@@ -3012,24 +3677,232 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
             }
           }
 
-          // Check player defeat (trigger player Dragon Sand post-mortem death reaction!)
-          if (p.hp <= 0) {
-            sandMatrix.triggerDragonDeathReaction({
-              arenaX: p.x,
-              arenaY: p.y,
-              dragonColor: session.playerDragon.color,
-              killerMat: p.lastHitMat,
-              owner: CELL_OWNER_PLAYER,
+          // Helper: Spawn player on a brand-new random 4-axis dragon & rider in Infinite Dragons mode!
+          const respawnPlayerOnRandomDragon = (isDeathRespawn: boolean) => {
+            if (isDeathRespawn) {
+              const reaction = sandMatrix.triggerDragonDeathReaction({
+                arenaX: p.x,
+                arenaY: p.y,
+                dragonColor: sim.playerDragon.color,
+                killerMat: p.lastHitMat,
+                owner: CELL_OWNER_PLAYER,
+              });
+              spawnDamagePopup(p.x, p.y - 36, reaction.popupLabel, '#f87171');
+              // Toned down death nova: subtle soul rise + gentle local pickup nudge
+              spawnArenaPixelFx('spawn/soul-rise', p.x, p.y);
+              blastPickupsFromExplosion(p.x, p.y, 85, 115);
+
+              const { droppedRemains } = resolveDragonPermadeathBoneDrop(sim.playerDragon);
+              if (droppedRemains) {
+                sim.pickups.push(
+                  createArenaPickupActor({
+                    id: `pk-player-rem-${droppedRemains.id}`,
+                    x: p.x,
+                    y: Math.min(430, p.y + 12),
+                    vy: 50,
+                    item: {
+                      id: `it-${droppedRemains.id}`,
+                      kind: 'INTACT_BONE',
+                      remains: droppedRemains,
+                      name: `Fallen Mount Bones (${sim.playerDragon.name})`,
+                      weight: droppedRemains.weight,
+                    },
+                    isFloatingCrown: false,
+                  })
+                );
+              }
+            }
+
+            const targetLv = Math.min(
+              6,
+              1 +
+                Math.floor((sim.infiniteStage - 1) / 2) +
+                (Math.random() < 0.45 ? 1 : 0)
+            );
+            const nextMount = generateRandomDragonAndRider(Math.random, {
+              level: targetLv,
+              idPrefix: `inf-mount-${sim.mountsUsed + 1}-${Date.now()}`,
             });
-            finishSession('DEFEATED');
+            sim.playerDragon = nextMount.dragon;
+            sim.playerRiderName = nextMount.riderName;
+            sim.playerLoadout = nextMount.loadout;
+            sim.mountsUsed += 1;
+
+            p.x = 240;
+            p.y = 220;
+            p.vx = 55;
+            p.vy = -45;
+            p.facing = 1;
+            p.pitchAngle = 0;
+            p.hp = nextMount.dragon.maxHp;
+            p.maxHp = nextMount.dragon.maxHp;
+            p.poise = 100;
+            p.focus = 45;
+            p.staggerTimer = 0;
+            p.chillTimer = 0;
+            p.parryTimer = 0;
+            p.orbTimer = 0;
+            p.tetherTimer = 0;
+            resetChainHookState(p.chainHook);
+            resetWarhammerState(p.warhammer);
+            p.spawnInvulnTimer = 3.2;
+            p.squashX = 1.15;
+            p.squashY = 0.85;
+            p.serpentineHistory = createSerpentineHistory(240, 220, 0);
+
+            soundEngine.playRelicCast();
+            spawnArenaPixelFx('spawn/spawn-portal', 240, 220);
+            spawnDamagePopup(
+              240,
+              186,
+              `NEW MOUNT: ${nextMount.dragon.name.toUpperCase()}!`,
+              COLOR_CATALOG[nextMount.dragon.color].accentHex
+            );
+          };
+
+          // Manual [R] Random Mount Reroll in Infinite Dragons mode
+          if (rerollMountJustPressed) {
+            respawnPlayerOnRandomDragon(false);
           }
 
-          // Check wave cleared
+          // Check player defeat (trigger player Dragon Sand post-mortem death reaction!)
+          if (p.hp <= 0) {
+            if (sim.infiniteMode) {
+              respawnPlayerOnRandomDragon(true);
+            } else {
+              sandMatrix.triggerDragonDeathReaction({
+                arenaX: p.x,
+                arenaY: p.y,
+                dragonColor: sim.playerDragon.color,
+                killerMat: p.lastHitMat,
+                owner: CELL_OWNER_PLAYER,
+              });
+              finishSession('DEFEATED');
+            }
+          }
+
+          // Check Egg-Stealing Escape completion OR standard wave cleared / Infinite Dragons advance
           const dragonCleared = !ed || ed.hp <= 0;
           const activeMonstersLeft = sim.monsters.some((m) => !m.isStunnedEgg && m.hp > 0);
-          if (dragonCleared && !activeMonstersLeft) {
-            if (sim.waveIndex + 1 < session.waves.length) {
+          if (sim.eggEscape) {
+            if (sim.eggEscape.phase === 'ESCAPED') {
+              sim.victoryCountdownTimer = Math.max(0, sim.victoryCountdownTimer - dt);
+              if (sim.victoryCountdownTimer <= 0) {
+                finishSession('VICTORY');
+              }
+            }
+          } else if (dragonCleared && !activeMonstersLeft) {
+            if (sim.infiniteMode) {
+              if (sim.transitionKind === null) {
+                if (sim.waveIndex + 1 < sim.waves.length) {
+                  sim.transitionKind = 'NEXT_WAVE';
+                  sim.transitionTimer = 1.35;
+                  spawnDamagePopup(
+                    600,
+                    180,
+                    `WAVE ${sim.waveIndex + 1}/4 CLEARED! NEXT WAVE INCOMING...`,
+                    '#38bdf8'
+                  );
+                } else {
+                  // 5-second timer after all 4 dragons in the arena are defeated!
+                  sim.transitionKind = 'NEXT_ARENA';
+                  sim.transitionTimer = 5.0;
+                  sim.victoryCountdownTimer = 5.0;
+                  spawnArenaPixelFx('ui/level-up', p.x, p.y);
+                  spawnDamagePopup(
+                    600,
+                    180,
+                    `ALL DRAGONS DEFEATED! NEXT ARENA IN 5s...`,
+                    '#facc15'
+                  );
+                }
+              } else {
+                sim.transitionTimer -= dt;
+                if (sim.transitionKind === 'NEXT_ARENA') {
+                  sim.victoryCountdownTimer = Math.max(0, sim.transitionTimer);
+                }
+                if (sim.transitionTimer <= 0) {
+                  const kind = sim.transitionKind;
+                  sim.transitionKind = null;
+                  sim.transitionTimer = 0;
+                  sim.victoryCountdownTimer = 0;
+
+                  if (kind === 'NEXT_WAVE') {
+                    p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.2));
+                    loadWave(sim.waveIndex + 1);
+                  } else if (kind === 'NEXT_ARENA') {
+                    const nextStage = generateInfiniteArenaStage(
+                      Math.random,
+                      sim.infiniteStage + 1,
+                      sim.environmentId
+                    );
+                    sim.infiniteStage = nextStage.stageNumber;
+                    sim.environmentId = nextStage.environmentId;
+                    sim.title = nextStage.title;
+                    sim.waves = nextStage.waves;
+                    sim.startCountdownTimer = 3.0;
+
+                    sandMatrix.initBiomeArena(nextStage.environmentId, ledges);
+                    activePixelFxRef.current = activePixelFxRef.current.filter(
+                      (e) => !e.isWeatherFx
+                    );
+                    const nextEnvFx = ENVIRONMENT_PIXELFX[nextStage.environmentId];
+                    spawnArenaPixelFx(nextEnvFx.weatherFxId, 600, 340, {
+                      isWeatherFx: true,
+                    });
+
+                    const pickupPositions = [
+                      { x: 220, y: 432 },
+                      { x: 580, y: 322 },
+                      { x: 920, y: 432 },
+                      { x: 350, y: 192 },
+                    ];
+                    sim.pickups = nextStage.pickups.map((item, i) => {
+                      const pos = pickupPositions[i % pickupPositions.length];
+                      return createArenaPickupActor({
+                        id: `pk-s${nextStage.stageNumber}-${i}-${item.id}`,
+                        x: pos.x + (i >= 4 ? (i - 3) * 38 : 0),
+                        y: pos.y,
+                        vy: 0,
+                        item,
+                        isFloatingCrown: false,
+                        facing: i % 2 === 0 ? 1 : -1,
+                      });
+                    });
+
+                    p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.35));
+                    p.poise = 100;
+                    spawnArenaPixelFx('spawn/spawn-portal', p.x, p.y);
+                    spawnDamagePopup(
+                      p.x,
+                      p.y - 32,
+                      `STAGE ${nextStage.stageNumber}: ${ENVIRONMENT_CATALOG[nextStage.environmentId].name.toUpperCase()}!`,
+                      '#a855f7'
+                    );
+                    loadWave(0);
+                  }
+                }
+              }
+            } else if (sim.waveIndex + 1 < sim.waves.length) {
               sim.betweenWaves = true;
+            } else {
+              // 5-Second Post-Victory Timer after all dragons in the joust are defeated!
+              if (!sim.victoryTimerActive) {
+                sim.victoryTimerActive = true;
+                sim.victoryCountdownTimer = 5.0;
+                spawnArenaPixelFx('ui/level-up', p.x, p.y);
+                spawnDamagePopup(
+                  600,
+                  180,
+                  'ALL DRAGONS DEFEATED! VICTORY IN 5s — GRAB SPOILS!',
+                  '#4ade80'
+                );
+              } else {
+                sim.victoryCountdownTimer = Math.max(0, sim.victoryCountdownTimer - dt);
+                if (sim.victoryCountdownTimer <= 0) {
+                  finishSession('VICTORY');
+                }
+              }
             }
           }
         }
@@ -3053,7 +3926,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           y: sim.player.y,
           facing: sim.player.facing,
           pitchAngle: sim.player.pitchAngle,
-          dragon: session.playerDragon,
+          dragon: sim.playerDragon,
           isCrouching: sim.player.isCrouching,
           jawGlowProgress: Math.max(0.65, sim.player.jawGlow),
           squashX: sim.player.squashX,
@@ -3186,9 +4059,31 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           hook: p.chainHook,
           anchorX: p.x + p.facing * 12,
           anchorY: p.y - 6,
-          weaponMaterial: session.playerLoadout?.weaponMaterial ?? 'MAT-02',
+          weaponMaterial: sim.playerLoadout?.weaponMaterial ?? 'MAT-02',
           arenaW: W,
           animTime: sim.animTime,
+        });
+      }
+      if (p.warhammer.phase !== 'IDLE') {
+        stampWarhammerToSandMatrix({
+          sandMatrix,
+          hammer: p.warhammer,
+          anchorX: p.x + p.facing * 12,
+          anchorY: p.y - 6,
+          weaponMaterial: sim.playerLoadout?.weaponMaterial ?? 'MAT-02',
+          arenaW: W,
+          owner: CELL_OWNER_PLAYER,
+        });
+      }
+      if (ed && ed.hp > 0 && ed.warhammer.phase !== 'IDLE') {
+        stampWarhammerToSandMatrix({
+          sandMatrix,
+          hammer: ed.warhammer,
+          anchorX: ed.x + ed.facing * 12,
+          anchorY: ed.y - 6,
+          weaponMaterial: ed.loadout?.weaponMaterial ?? 'MAT-02',
+          arenaW: W,
+          owner: CELL_OWNER_ENEMY,
         });
       }
 
@@ -3205,6 +4100,59 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
       skyGrad.addColorStop(1, envSpec.skyBottomHex);
       ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, W, H);
+
+      // Side-Scrolling Parallax Cavern/Sky Silhouette Layers & Wind Speed-Lines during Egg Escape!
+      if (
+        sim.eggEscape &&
+        sim.eggStealConfig &&
+        (sim.eggEscape.phase === 'ESCAPING' || sim.eggEscape.phase === 'ESCAPED')
+      ) {
+        const scrollPx = sim.eggEscape.distanceScrolledPx;
+        const setup = sim.eggStealConfig.biomeSetup;
+
+        // Far parallax ridge / cavern arches (0.22x speed)
+        ctx.save();
+        ctx.fillStyle = setup.columnOutlineHex;
+        ctx.globalAlpha = 0.42;
+        const farSpan = 260;
+        const farOffset = ((scrollPx * 0.22) % farSpan + farSpan) % farSpan;
+        for (let bx = -farOffset - farSpan; bx < W + farSpan; bx += farSpan) {
+          // Ceiling stalactite / cavern arch silhouette
+          ctx.beginPath();
+          ctx.moveTo(bx, 0);
+          ctx.lineTo(bx + farSpan * 0.3, 0);
+          ctx.lineTo(bx + farSpan * 0.5, 96);
+          ctx.lineTo(bx + farSpan * 0.72, 0);
+          ctx.closePath();
+          ctx.fill();
+
+          // Distant lower peak / spire silhouette
+          ctx.beginPath();
+          ctx.moveTo(bx + 20, H - 42);
+          ctx.lineTo(bx + farSpan * 0.52, H - 185);
+          ctx.lineTo(bx + farSpan * 0.92, H - 42);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Mid-ground rushing wind speed-streaks (0.85x speed) so horizontal flight speed is unmistakable
+        ctx.strokeStyle = setup.columnHighlightHex;
+        ctx.lineWidth = 2;
+        ctx.globalAlpha = 0.24;
+        const streakSpan = 320;
+        const streakOffset = ((scrollPx * 0.85) % streakSpan + streakSpan) % streakSpan;
+        for (let row = 0; row < 7; row++) {
+          const sy = 64 + row * 82;
+          const rowPhase = (row * 97) % streakSpan;
+          for (let sx = -streakOffset - rowPhase; sx < W + streakSpan; sx += streakSpan) {
+            ctx.beginPath();
+            ctx.moveTo(sx, sy);
+            ctx.lineTo(sx + 58 + (row % 3) * 24, sy);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
 
       // Stamp All Sprites (Monsters, Enemy Dragon & Rider, Player Dragon & Rider) into Cellular Falling-Sand Matrix
       for (const mon of sim.monsters) {
@@ -3239,6 +4187,12 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           serpentineHistory: ed.serpentineHistory,
           sandMatrix,
           sandOwner: CELL_OWNER_ENEMY,
+          weaponSpinAngle:
+            ed.warhammer.phase === 'SPINNING_360'
+              ? ed.warhammer.spinAngle
+              : undefined,
+          weaponThrownOutOfHand:
+            ed.warhammer.phase === 'THROWN' || ed.warhammer.phase === 'RETURNING',
         });
       }
 
@@ -3250,8 +4204,8 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
         pitchAngle: p.pitchAngle,
         animTime: sim.animTime,
         flapPhase: p.flapPhase,
-        dragon: session.playerDragon,
-        loadout: session.playerLoadout,
+        dragon: sim.playerDragon,
+        loadout: sim.playerLoadout,
         isCrouching: p.isCrouching,
         jawGlowProgress: p.jawGlow,
         parryShieldActive: p.parryTimer > 0,
@@ -3261,6 +4215,10 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
         serpentineHistory: p.serpentineHistory,
         sandMatrix,
         sandOwner: CELL_OWNER_PLAYER,
+        weaponSpinAngle:
+          p.warhammer.phase === 'SPINNING_360' ? p.warhammer.spinAngle : undefined,
+        weaponThrownOutOfHand:
+          p.warhammer.phase === 'THROWN' || p.warhammer.phase === 'RETURNING',
       });
 
       // Step Cellular Falling-Sand Automaton & Process Physical Sand Particle Contact Damage!
@@ -3278,43 +4236,54 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
             p.spawnInvulnTimer <= 0 &&
             p.sandDmgCooldown <= 0
           ) {
-            p.sandDmgCooldown = 0.22;
+            const isEscapingSand = sim.eggEscape?.phase === 'ESCAPING';
+            p.sandDmgCooldown = isEscapingSand ? 0.7 : 0.22;
+            const scaleEscapeSand = (raw: number) =>
+              isEscapingSand ? Math.min(3, Math.max(1, Math.round(raw * 0.4))) : Math.max(1, Math.round(raw));
             if (trig.sourceMat !== undefined) {
               p.lastHitMat = trig.sourceMat;
             }
             const weakTag = trig.isSuperEffective ? ' WEAKNESS!' : '';
             if (trig.status === 'SUPER_STUN') {
-              const dmg = Math.max(1, Math.round(12 * dmgMult));
-              p.staggerTimer = Math.max(p.staggerTimer, 1.1);
-              p.focus = Math.max(0, p.focus - 18);
+              const dmg = scaleEscapeSand(12 * dmgMult);
+              if (!isEscapingSand) {
+                p.staggerTimer = Math.max(p.staggerTimer, 1.1);
+                p.focus = Math.max(0, p.focus - 18);
+              }
               p.hp = Math.max(0, p.hp - dmg);
               p.hitFlashTimer = 0.16;
               spawnDamagePopup(p.x, p.y - 16, `-${dmg} GOLD OVERLOAD!`, '#facc15');
             } else if (trig.status === 'STUN') {
-              const dmg = Math.max(1, Math.round(6 * dmgMult));
-              p.staggerTimer = Math.max(p.staggerTimer, 0.35);
+              const dmg = scaleEscapeSand(6 * dmgMult);
+              if (!isEscapingSand) {
+                p.staggerTimer = Math.max(p.staggerTimer, 0.35);
+              }
               p.hp = Math.max(0, p.hp - dmg);
               spawnDamagePopup(p.x, p.y - 16, `-${dmg} SAND SHOCK${weakTag}`, '#fde047');
             } else if (trig.status === 'CORRODE') {
-              const dmg = Math.max(1, Math.round(5 * dmgMult));
-              p.poise = Math.max(0, p.poise - 12);
+              const dmg = scaleEscapeSand(5 * dmgMult);
+              if (!isEscapingSand) {
+                p.poise = Math.max(0, p.poise - 12);
+              }
               p.hp = Math.max(0, p.hp - dmg);
               spawnDamagePopup(p.x, p.y - 16, `-${dmg} ACID SAND${weakTag}`, '#4ade80');
             } else if (trig.status === 'BURN') {
-              const isRunicMantle = session.playerLoadout?.armour === 'A-04';
+              const isRunicMantle = sim.playerLoadout?.armour === 'A-04';
               if (isRunicMantle) {
                 p.focus = Math.min(100, p.focus + 4);
               }
-              const dmg = Math.max(1, Math.round(5 * dmgMult));
+              const dmg = scaleEscapeSand(5 * dmgMult);
               p.hp = Math.max(0, p.hp - dmg);
               spawnDamagePopup(p.x, p.y - 16, `-${dmg} FIRE SAND${weakTag}`, '#fb923c');
             } else if (trig.status === 'CHILL') {
-              const dmg = Math.max(1, Math.round(4 * dmgMult));
-              p.chillTimer = Math.max(p.chillTimer, 1.4);
+              const dmg = scaleEscapeSand(4 * dmgMult);
+              if (!isEscapingSand) {
+                p.chillTimer = Math.max(p.chillTimer, 1.4);
+              }
               p.hp = Math.max(0, p.hp - dmg);
               spawnDamagePopup(p.x, p.y - 16, `-${dmg} FROST SAND${weakTag}`, '#38bdf8');
             } else if (trig.status === 'DRAIN_FOCUS') {
-              const dmg = Math.max(1, Math.round(5 * dmgMult));
+              const dmg = scaleEscapeSand(5 * dmgMult);
               p.focus = Math.max(0, p.focus - 9);
               p.hp = Math.max(0, p.hp - dmg);
               spawnDamagePopup(p.x, p.y - 16, `-${dmg} SHADOW SAND${weakTag}`, '#a855f7');
@@ -3385,47 +4354,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                 trig.isSuperEffective ? '#fde047' : '#fb923c'
               );
               if (ed.hp <= 0) {
-                // Trigger Post-Mortem Dragon Sand Melt/Transmutation + Bone Drop (P1)!
-                sim.xpEarned += ed.entity.level * 65;
-                p.tetherTimer = 0;
-                if (p.chainHook.targetKind === 'ENEMY_DRAGON') {
-                  resetChainHookState(p.chainHook);
-                }
-                soundEngine.playClash(true);
-                const reaction = sandMatrix.triggerDragonDeathReaction({
-                  arenaX: ed.x,
-                  arenaY: ed.y,
-                  dragonColor: ed.entity.color,
-                  killerMat: trig.sourceMat ?? ed.lastHitMat,
-                  owner: CELL_OWNER_ENEMY,
-                });
-                spawnDamagePopup(
-                  ed.x,
-                  ed.y - 32,
-                  reaction.popupLabel,
-                  reaction.resultMat === CellMat.SeaWater ? '#38bdf8' : '#facc15'
-                );
-                spawnArenaPixelFx('spawn/soul-rise', ed.x, ed.y);
-                const { droppedRemains } = resolveDragonPermadeathBoneDrop(ed.entity);
-                if (droppedRemains) {
-                  sim.enemyRemainsList.push(droppedRemains);
-                  sim.pickups.push(
-                    createArenaPickupActor({
-                      id: `pk-rem-sand-${droppedRemains.id}`,
-                      x: ed.x,
-                      y: Math.min(430, ed.y + 12),
-                      vy: 50,
-                      item: {
-                        id: `it-${droppedRemains.id}`,
-                        kind: 'INTACT_BONE',
-                        remains: droppedRemains,
-                        name: `Intact Remains (${ed.entity.name} Lv.${ed.entity.level})`,
-                        weight: droppedRemains.weight,
-                      },
-                      isFloatingCrown: false,
-                    })
-                  );
-                }
+                triggerEnemyDragonDeath(trig.sourceMat ?? ed.lastHitMat);
               }
             }
           }
@@ -3466,10 +4395,74 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           STEAM_CLOUD: 'spawn/poof',
           SHATTER_SHARDS: 'spawn/shatter-death',
           HOLY_PURGE: 'holy/feather-burst',
+          ALCHEMICAL_DETONATION: 'spawn/shatter-death',
         };
         for (const fxTrig of sandMatrix.fxTriggers) {
           const fxId = fxMap[fxTrig.fx] ?? 'impacts/hit-spark';
           spawnArenaPixelFx(fxId, fxTrig.x * 4, fxTrig.y * 4);
+        }
+
+        // Physical Alchemical Sand Detonations: shockwave blast pickups/metals, shake camera & damage nearby flyers
+        for (const exp of sandMatrix.explosionTriggers) {
+          const ex = exp.x * 4;
+          const ey = exp.y * 4;
+          const blastRadiusArena = exp.radiusGrid * 4 + 36;
+          blastPickupsFromExplosion(ex, ey, blastRadiusArena, exp.force);
+          sim.shakeTrauma = Math.max(sim.shakeTrauma, 0.34);
+          spawnParticles(ex, ey, '#f97316', 14, 185);
+          if (exp.label) {
+            spawnDamagePopup(ex, ey - 18, exp.label, '#fde047');
+          }
+
+          // Proximity blast impulse & alchemical burn to nearby Enemy Dragon
+          const enemyDrg = sim.enemyDragon;
+          const dragonHitRadius = 32;
+          if (enemyDrg && enemyDrg.hp > 0) {
+            const edx = enemyDrg.x - ex;
+            const edy = enemyDrg.y - ey;
+            const edist = Math.hypot(edx, edy);
+            if (edist < blastRadiusArena + dragonHitRadius) {
+              const falloff = Math.max(0.25, 1 - edist / (blastRadiusArena + dragonHitRadius));
+              const nx = edist > 0.1 ? edx / edist : 0;
+              const ny = edist > 0.1 ? edy / edist : -1;
+              enemyDrg.vx += nx * exp.force * 0.55 * falloff;
+              enemyDrg.vy += (ny * exp.force * 0.55 - 80) * falloff;
+              const alchDmg = Math.max(4, Math.round(14 * falloff));
+              enemyDrg.hp = Math.max(0, enemyDrg.hp - alchDmg);
+            }
+          }
+
+          // Proximity blast impulse & damage to nearby Wild Monsters
+          const monsterHitRadius = 22;
+          for (const m of sim.monsters) {
+            if (m.hp <= 0 || m.isStunnedEgg) continue;
+            const mdx = m.x - ex;
+            const mdy = m.y - ey;
+            const mdist = Math.hypot(mdx, mdy);
+            if (mdist < blastRadiusArena + monsterHitRadius) {
+              const falloff = Math.max(0.25, 1 - mdist / (blastRadiusArena + monsterHitRadius));
+              const nx = mdist > 0.1 ? mdx / mdist : 0;
+              const ny = mdist > 0.1 ? mdy / mdist : -1;
+              m.vx += nx * exp.force * 0.65 * falloff;
+              m.vy += (ny * exp.force * 0.65 - 90) * falloff;
+              const alchDmg = Math.max(3, Math.round(12 * falloff));
+              m.hp = Math.max(0, m.hp - alchDmg);
+            }
+          }
+
+          // Proximity blast impulse to Player Dragon
+          if (sim.player.hp > 0) {
+            const pdx = sim.player.x - ex;
+            const pdy = sim.player.y - ey;
+            const pdist = Math.hypot(pdx, pdy);
+            if (pdist < blastRadiusArena + dragonHitRadius) {
+              const falloff = Math.max(0.2, 1 - pdist / (blastRadiusArena + dragonHitRadius));
+              const nx = pdist > 0.1 ? pdx / pdist : 0;
+              const ny = pdist > 0.1 ? pdy / pdist : -1;
+              sim.player.vx += nx * exp.force * 0.45 * falloff;
+              sim.player.vy += (ny * exp.force * 0.45 - 65) * falloff;
+            }
+          }
         }
       }
 
@@ -3493,13 +4486,22 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
         const labelY = pk.isFloatingCrown
           ? Math.min(H - 58, pk.y + Math.sin(sim.animTime * 4 + pk.x) * 4)
           : pk.y;
-        ctx.font = pk.armedNova
-          ? '800 11px "JetBrains Mono", monospace'
-          : '600 11px "Plus Jakarta Sans", sans-serif';
+        ctx.font =
+          pk.armedNova || pk.item.kind === 'DRAGON_EGG'
+            ? '800 11px "JetBrains Mono", monospace'
+            : '600 11px "Plus Jakarta Sans", sans-serif';
         ctx.textAlign = 'center';
         if (pk.armedNova && pk.item.kind === 'GEM') {
           ctx.fillStyle = GEM_CATALOG[pk.item.gemId]?.hex ?? '#38bdf8';
           ctx.fillText('ARMED NOVA!', pk.x, labelY - 24);
+        } else if (pk.item.kind === 'DRAGON_EGG') {
+          const rarityHex = EGG_RARITY_ESCAPE_CONFIG[pk.item.rarity].badgeHex;
+          ctx.fillStyle = rarityHex;
+          ctx.fillText(
+            `★ ${pk.item.name.toUpperCase()} — PRESS [S / E] OR HOOK TO STEAL! ★`,
+            pk.x,
+            labelY - 30
+          );
         } else if (pk.item.kind === 'ROAST_LAMB') {
           ctx.fillStyle = '#fbbf24';
           ctx.fillText('Roast Lamb (Eat Only · 2wt)', pk.x, labelY - 20);
@@ -3510,6 +4512,175 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           ctx.fillStyle = '#f8fafc';
           ctx.fillText(`${pk.item.name} (${pk.item.weight}wt)`, pk.x, labelY - 22);
         }
+      }
+
+      // Render Sculpted Biome-Specific Scrolling Obstacle Columns & Lair Exit Portal during Flappy Egg Escape!
+      if (
+        sim.eggEscape &&
+        sim.eggStealConfig &&
+        (sim.eggEscape.phase === 'ESCAPING' || sim.eggEscape.phase === 'ESCAPED')
+      ) {
+        const setup = sim.eggStealConfig.biomeSetup;
+        const floorY = H - 44;
+        const scrollPx = sim.eggEscape.distanceScrolledPx;
+
+        // Scrolling upper cavern / sky ceiling crust border
+        ctx.save();
+        ctx.fillStyle = setup.columnOutlineHex;
+        ctx.fillRect(0, 0, W, 16);
+        const ceilTile = 32;
+        const ceilOff = ((scrollPx) % ceilTile + ceilTile) % ceilTile;
+        for (let cx = -ceilOff; cx < W + ceilTile; cx += ceilTile) {
+          ctx.fillStyle = setup.columnPrimaryHex;
+          ctx.fillRect(Math.round(cx), 0, ceilTile - 4, 12);
+          ctx.fillStyle = setup.columnHighlightHex;
+          ctx.fillRect(Math.round(cx) + 4, 12, ceilTile - 12, 4);
+        }
+
+        // Render every visible Flappy-style vertical obstacle column pair
+        let highlightedNextGap = false;
+        for (const gate of sim.eggEscape.obstacles) {
+          const halfW = gate.width * 0.5;
+          if (gate.x + halfW < -24 || gate.x - halfW > W + 24) continue;
+
+          const colLeft = Math.round(gate.x - halfW);
+          const colW = Math.round(gate.width);
+          const gapTop = Math.round(gate.gapCenterY - gate.gapHeight * 0.5);
+          const gapBottom = Math.round(gate.gapCenterY + gate.gapHeight * 0.5);
+          const capH = 18;
+
+          const drawBiomeColumn = (
+            x: number,
+            y: number,
+            w: number,
+            h: number,
+            isTop: boolean
+          ) => {
+            if (h <= 0) return;
+            // Outer dark pixel-art frame
+            ctx.fillStyle = setup.columnOutlineHex;
+            ctx.fillRect(x, y, w, h);
+
+            // Inner beveled shaft
+            ctx.fillStyle = setup.columnPrimaryHex;
+            ctx.fillRect(x + 4, y + (isTop ? 0 : 4), w - 8, Math.max(0, h - 4));
+
+            // Left highlight bevel + right shadow bevel
+            ctx.fillStyle = setup.columnHighlightHex;
+            ctx.globalAlpha = 0.45;
+            ctx.fillRect(x + 6, y, 6, h);
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = setup.columnOutlineHex;
+            ctx.globalAlpha = 0.55;
+            ctx.fillRect(x + w - 10, y, 6, h);
+            ctx.globalAlpha = 1;
+
+            // Biome-specific architectural masonry / ribbing / glow veins (4px pixel-grid aligned)
+            for (let by = y + 12; by < y + h - 16; by += 24) {
+              ctx.fillStyle = setup.columnOutlineHex;
+              ctx.fillRect(x + 4, by, w - 8, 4);
+              if (
+                setup.escapeColumnStyle === 'VOLCANIC_PIPES' ||
+                setup.escapeColumnStyle === 'BRIMSTONE_FANGS' ||
+                setup.escapeColumnStyle === 'STORM_OBELISKS'
+              ) {
+                ctx.fillStyle = setup.columnHighlightHex;
+                ctx.fillRect(x + 14, by + 6, w - 28, 4);
+              } else if (
+                setup.escapeColumnStyle === 'GLACIAL_ICICLES' ||
+                setup.escapeColumnStyle === 'CLOUD_COLONNADES'
+              ) {
+                ctx.fillStyle = setup.columnHighlightHex;
+                ctx.fillRect(x + 12, by + 4, 8, 12);
+                ctx.fillRect(x + w - 24, by + 4, 8, 12);
+              } else if (setup.escapeColumnStyle === 'RIBCAGE_SPIRES') {
+                ctx.fillStyle = setup.columnHighlightHex;
+                ctx.fillRect(x + 8, by + 6, w - 16, 6);
+              } else {
+                ctx.fillStyle = setup.columnHighlightHex;
+                ctx.globalAlpha = 0.35;
+                ctx.fillRect(x + 8, by + 4, w - 16, 4);
+                ctx.globalAlpha = 1;
+              }
+            }
+
+            // Flared column cap bordering the safe vertical gap
+            const capY = isTop ? y + h - capH : y;
+            ctx.fillStyle = setup.columnOutlineHex;
+            ctx.fillRect(x - 6, capY, w + 12, capH);
+            ctx.fillStyle = setup.columnPrimaryHex;
+            ctx.fillRect(x - 2, capY + 3, w + 4, capH - 6);
+            ctx.fillStyle = setup.columnHighlightHex;
+            ctx.fillRect(x - 2, isTop ? capY + capH - 5 : capY + 2, w + 4, 3);
+
+            // Pointed icicle / fang teeth for jagged biomes
+            if (
+              setup.escapeColumnStyle === 'GLACIAL_ICICLES' ||
+              setup.escapeColumnStyle === 'BRIMSTONE_FANGS'
+            ) {
+              ctx.fillStyle = setup.columnHighlightHex;
+              const tipBaseY = isTop ? capY + capH : capY;
+              const dir = isTop ? 1 : -1;
+              for (let tx = x + 6; tx < x + w - 10; tx += 16) {
+                ctx.beginPath();
+                ctx.moveTo(tx, tipBaseY);
+                ctx.lineTo(tx + 6, tipBaseY + dir * 10);
+                ctx.lineTo(tx + 12, tipBaseY);
+                ctx.closePath();
+                ctx.fill();
+              }
+            }
+          };
+
+          drawBiomeColumn(colLeft, 16, colW, Math.max(0, gapTop - 16), true);
+          drawBiomeColumn(colLeft, gapBottom, colW, Math.max(0, floorY - gapBottom), false);
+
+          // Highlight the next upcoming vertical gap with subtle pulsing flight chevrons
+          if (!gate.passed && !highlightedNextGap && gate.x + halfW >= p.x - 16) {
+            highlightedNextGap = true;
+            const pulse = 0.55 + Math.sin(sim.animTime * 8) * 0.25;
+            ctx.save();
+            ctx.globalAlpha = pulse;
+            ctx.fillStyle = setup.columnHighlightHex;
+            ctx.font = '900 18px "JetBrains Mono", monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('»', gate.x, gate.gapCenterY);
+            ctx.restore();
+          }
+        }
+
+        // Draw dramatic glowing Lair Exit Portal when approaching the end of the escape!
+        const remPx = sim.eggEscape.targetDistancePx - sim.eggEscape.distanceScrolledPx;
+        const exitX = p.x + remPx;
+        if (exitX < W + 100) {
+          const portalGrad = ctx.createLinearGradient(exitX - 28, 0, exitX + 28, 0);
+          portalGrad.addColorStop(0, 'rgba(74, 222, 128, 0)');
+          portalGrad.addColorStop(0.5, 'rgba(74, 222, 128, 0.36)');
+          portalGrad.addColorStop(1, 'rgba(74, 222, 128, 0)');
+          ctx.fillStyle = portalGrad;
+          ctx.fillRect(exitX - 28, 16, 56, floorY - 16);
+
+          ctx.strokeStyle = '#4ade80';
+          ctx.lineWidth = 4;
+          ctx.setLineDash([12, 8]);
+          ctx.beginPath();
+          ctx.moveTo(exitX, 20);
+          ctx.lineTo(exitX, floorY);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.fillStyle = '#090b10';
+          ctx.fillRect(exitX - 54, 34, 108, 22);
+          ctx.strokeStyle = '#4ade80';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(exitX - 54, 34, 108, 22);
+          ctx.fillStyle = '#4ade80';
+          ctx.font = '800 12px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('LAIR EXIT', exitX, 49);
+        }
+        ctx.restore();
       }
 
       for (const mon of sim.monsters) {
@@ -3549,9 +4720,31 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
       if (hudTick >= 0.08) {
         hudTick = 0;
         const waveClearedAll =
+          !sim.infiniteMode &&
+          !sim.eggEscape &&
           (!ed || ed.hp <= 0) &&
           !sim.monsters.some((m) => !m.isStunnedEgg && m.hp > 0) &&
-          sim.waveIndex + 1 >= session.waves.length;
+          sim.waveIndex + 1 >= sim.waves.length;
+
+        const infiniteTransitionBanner =
+          sim.infiniteMode && sim.transitionKind === 'NEXT_ARENA'
+            ? `ALL DRAGONS DEFEATED! Next biome arena in ${Math.ceil(sim.victoryCountdownTimer)}s (${sim.victoryCountdownTimer.toFixed(1)}s)...`
+            : sim.infiniteMode && sim.transitionKind === 'NEXT_WAVE'
+            ? `WAVE ${sim.waveIndex + 1}/4 CLEARED! Next random dragon wave incoming...`
+            : '';
+
+        const eggBanner =
+          sim.eggEscape?.phase === 'NEST'
+            ? ed && ed.hp > 0
+              ? 'PHASE 1: Defeat the Mother Dragon OR snatch the egg [S / E] and run!'
+              : 'MOTHER DRAGON SLAIN! Snatch the Dragon Egg [S / E] from the nest to begin escape!'
+            : sim.eggEscape?.phase === 'ESCAPING'
+            ? sim.eggEscape.motherChasing
+              ? `MOTHER DRAGON CHASING! Flap [Space] through the lair gaps (${Math.max(0, Math.ceil((sim.eggEscape.targetDistancePx - sim.eggEscape.distanceScrolledPx) / 10))}m left)!`
+              : `UNPURSUED ESCAPE! Flap [Space] through the lair gaps (${Math.max(0, Math.ceil((sim.eggEscape.targetDistancePx - sim.eggEscape.distanceScrolledPx) / 10))}m left)!`
+            : sim.eggEscape?.phase === 'ESCAPED'
+            ? 'ESCAPED WITH THE STOLEN DRAGON EGG! Returning to World Map...'
+            : '';
 
         setHudState({
           hp: Math.round(p.hp),
@@ -3560,21 +4753,71 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           maxPoise: p.maxPoise,
           focus: Math.round(p.focus),
           cargoWeight: calculateStomachCargoWeight(p.cargo),
-          stomachCap: calculateStomachCapacity(session.playerDragon),
+          stomachCap: calculateStomachCapacity(sim.playerDragon),
           waveIdx: sim.waveIndex + 1,
-          totalWaves: Math.max(1, session.waves.length),
+          totalWaves: Math.max(1, sim.waves.length),
           enemyName:
             ed && ed.hp > 0
-              ? `${ed.entity.name} (Lv.${ed.entity.level})`
-              : 'Wave Cleared — Swallow Spoils or Complete Sortie',
+              ? `${ed.riderName ? `${ed.riderName} · ` : ''}${ed.entity.name} (Lv.${ed.entity.level})`
+              : sim.eggEscape
+              ? sim.eggEscape.phase === 'NEST'
+                ? 'Mother Dragon Slain — Grab the Egg from the Nest!'
+                : 'Mother Dragon Slain — Navigate the Escape Gauntlet!'
+              : sim.infiniteMode
+              ? 'Wave Cleared — Auto-Advancing Endless Gauntlet'
+              : 'All Dragons Defeated — Grab Spoils!',
           enemyHp: ed ? Math.max(0, Math.round(ed.hp)) : 0,
           enemyMaxHp: ed ? ed.maxHp : 100,
           gulpProgress: p.gulpTimer,
-          statusBanner: waveClearedAll
-            ? 'ALL WAVES CLEARED! Press [S / E] to swallow loot or claim Victory.'
-            : '',
+          statusBanner:
+            sim.startCountdownTimer > 0
+              ? `JOUST BEGINS IN ${Math.ceil(sim.startCountdownTimer)}s (${sim.startCountdownTimer.toFixed(1)}s)...`
+              : sim.eggEscape
+              ? eggBanner
+              : sim.infiniteMode
+              ? infiniteTransitionBanner
+              : waveClearedAll
+              ? `ALL DRAGONS DEFEATED! Victory in ${Math.ceil(sim.victoryCountdownTimer)}s (${sim.victoryCountdownTimer.toFixed(1)}s) — Swallow remaining loot!`
+              : '',
           betweenWavesPrompt: sim.betweenWaves,
           activeSandCells: sandMatrix.activeCellCount,
+          riderName: sim.playerRiderName,
+          dragonName: sim.playerDragon.name,
+          dragonLevel: sim.playerDragon.level,
+          dragonColorName: COLOR_CATALOG[sim.playerDragon.color].name,
+          dragonBodyName: BODY_CATALOG[sim.playerDragon.body].name,
+          weaponId: sim.playerLoadout?.weapon ?? 'WP-01',
+          arenaTitle: sim.title,
+          environmentName: ENVIRONMENT_CATALOG[sim.environmentId].name,
+          infiniteMode: sim.infiniteMode,
+          infiniteStage: sim.infiniteStage,
+          dragonsSlain: sim.dragonsSlain,
+          mountsUsed: sim.mountsUsed,
+          startCountdownSec: sim.startCountdownTimer,
+          victoryCountdownSec: sim.victoryCountdownTimer,
+          eggStealMode: Boolean(sim.eggStealConfig),
+          eggPhase: sim.eggEscape?.phase ?? 'NONE',
+          eggRarity: sim.eggEscape?.rarity ?? 'Common',
+          eggName: sim.eggStealConfig?.eggCargo.name ?? '',
+          eggLairTitle: sim.eggStealConfig?.biomeSetup.lairTitle ?? '',
+          eggProgressRatio:
+            sim.eggEscape && sim.eggEscape.targetDistancePx > 0
+              ? Math.min(1, sim.eggEscape.distanceScrolledPx / sim.eggEscape.targetDistancePx)
+              : 0,
+          eggRemainingMeters: sim.eggEscape
+            ? Math.max(
+                0,
+                Math.ceil(
+                  (sim.eggEscape.targetDistancePx - sim.eggEscape.distanceScrolledPx) / 10
+                )
+              )
+            : 0,
+          eggTotalMeters: sim.eggEscape
+            ? Math.ceil(sim.eggEscape.targetDistancePx / 10)
+            : 0,
+          eggMotherChasing: Boolean(sim.eggEscape?.motherChasing && ed && ed.hp > 0),
+          eggGatesCleared: sim.eggEscape?.gatesCleared ?? 0,
+          eggTotalGates: sim.eggEscape?.totalGates ?? 0,
         });
       }
 
@@ -3598,10 +4841,17 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
       claimedCrownId: sim.player.claimedCrownId,
       unclaimedCrownOnFloorId: unclaimedCrown?.crownId ?? null,
       droppedPlayerCrownId: sim.player.droppedOwnCrown
-        ? session.playerLoadout?.equippedCrownId ?? null
+        ? sim.playerLoadout?.equippedCrownId ?? null
         : null,
       playerDragonRemains: null,
       enemyRemainsDropped: sim.enemyRemainsList,
+      infiniteStats: sim.infiniteMode
+        ? {
+            stageNumber: sim.infiniteStage,
+            dragonsSlain: sim.dragonsSlain,
+            mountsUsed: sim.mountsUsed,
+          }
+        : undefined,
     });
   };
 
@@ -3611,7 +4861,8 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
         ref={canvasRef}
         data-testid="joust-arena-canvas"
         onClick={(e) => {
-          if (session.playerLoadout?.weapon !== 'WP-02') return;
+          const wId = simRef.current.playerLoadout?.weapon;
+          if (wId !== 'WP-02' && wId !== 'WP-03') return;
           const rect = e.currentTarget.getBoundingClientRect();
           if (rect.width <= 0 || rect.height <= 0) return;
           const aspect = 1200 / 680;
@@ -3632,9 +4883,49 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           simRef.current.pendingHookPointer = { x, y };
         }}
         className={`w-full h-full object-contain pixelated ${
-          session.playerLoadout?.weapon === 'WP-02' ? 'cursor-crosshair' : ''
+          hudState.weaponId === 'WP-02' || hudState.weaponId === 'WP-03'
+            ? 'cursor-crosshair'
+            : ''
         }`}
       />
+
+      {/* 3-Second Opening Joust Countdown Banner Overlay */}
+      {hudState.startCountdownSec > 0 && (
+        <div
+          data-testid="joust-start-countdown"
+          className="fixed inset-x-0 top-28 z-30 flex flex-col items-center justify-center pointer-events-none"
+        >
+          <div className="px-8 py-4 rounded-lg border-2 border-amber-400/80 bg-slate-950/90 shadow-[0_0_30px_rgba(251,191,36,0.45)] text-center">
+            <span className="text-xs font-bold tracking-widest text-amber-300 uppercase block">
+              {hudState.arenaTitle} · Prepare to Joust
+            </span>
+            <div className="text-5xl font-extrabold font-mono text-amber-400 tabular-nums mt-1">
+              {Math.ceil(hudState.startCountdownSec)}
+            </div>
+            <span className="text-[11px] font-mono text-slate-300 block mt-0.5">
+              Starting in {hudState.startCountdownSec.toFixed(1)}s
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* 5-Second Post-Victory Countdown Banner After All Dragons Are Defeated */}
+      {hudState.victoryCountdownSec > 0 && hudState.startCountdownSec <= 0 && (
+        <div
+          data-testid="joust-victory-countdown"
+          className="fixed inset-x-0 top-28 z-30 flex flex-col items-center justify-center pointer-events-none"
+        >
+          <div className="px-7 py-3 rounded-lg border-2 border-emerald-400/80 bg-slate-950/90 shadow-[0_0_25px_rgba(52,211,153,0.4)] text-center">
+            <span className="text-xs font-bold tracking-widest text-emerald-300 uppercase block">
+              All Dragons Defeated · Swallow Remaining Spoils
+            </span>
+            <div className="text-2xl font-extrabold font-mono text-emerald-400 tabular-nums mt-0.5">
+              {hudState.infiniteMode ? 'Next Arena Warp' : 'Victory Complete'} in{' '}
+              {hudState.victoryCountdownSec.toFixed(1)}s
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Top Perimeter HUD (Pointer Pass-Through) */}
       <div className="fixed inset-x-0 top-0 z-20 flex items-start justify-between px-6 py-4 pointer-events-none">
@@ -3646,7 +4937,10 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           <div className="flex items-center justify-between gap-6">
             <div>
               <span className="text-[11px] font-semibold tracking-wider text-amber-400 uppercase block">
-                {session.playerRiderName} · {session.playerDragon.name} (Lv.{session.playerDragon.level})
+                {hudState.riderName} · {hudState.dragonName} (Lv.{hudState.dragonLevel})
+              </span>
+              <span className="text-[10px] font-mono text-slate-400 block">
+                {hudState.dragonColorName} · {hudState.dragonBodyName} · {WEAPON_CATALOG[hudState.weaponId].name}
               </span>
               <div className="flex items-baseline gap-4 mt-0.5">
                 <div>
@@ -3704,11 +4998,79 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
 
         {/* Center Wave & Cellular Falling-Sand Arena Banner */}
         <div
-          className="px-5 py-2.5 rounded-md border border-slate-700/70 text-center"
+          className="px-5 py-2.5 rounded-md border border-slate-700/70 text-center min-w-[360px]"
           style={{ backgroundColor: 'rgba(9, 11, 16, 0.88)' }}
         >
+          {hudState.infiniteMode && (
+            <div
+              data-testid="infinite-dragons-hud-badge"
+              className="text-[10px] font-bold font-mono tracking-widest text-fuchsia-300 uppercase mb-0.5"
+            >
+              INFINITE DRAGONS · STAGE {hudState.infiniteStage} · SLAIN: {hudState.dragonsSlain} · MOUNTS: {hudState.mountsUsed}
+            </div>
+          )}
+          {hudState.eggStealMode && (
+            <div
+              data-testid="egg-escape-hud"
+              className="mb-1.5 pb-1.5 border-b border-amber-500/30 space-y-1"
+            >
+              <div className="flex items-center justify-between gap-3 text-[10px] font-bold font-mono uppercase">
+                <span className="text-amber-300">
+                  {hudState.eggPhase === 'NEST'
+                    ? 'PHASE 1: DRAGON NEST'
+                    : hudState.eggPhase === 'ESCAPING'
+                    ? 'PHASE 2: FLAPPY SIDE-SCROLL ESCAPE'
+                    : 'LAIR ESCAPE COMPLETE!'}
+                </span>
+                <span
+                  className={
+                    hudState.eggRarity === 'Planar'
+                      ? 'text-rose-400'
+                      : hudState.eggRarity === 'Mythic'
+                      ? 'text-purple-300'
+                      : hudState.eggRarity === 'Rare'
+                      ? 'text-sky-300'
+                      : 'text-amber-300'
+                  }
+                >
+                  {hudState.eggName.toUpperCase()} ({hudState.eggTotalMeters}m RUN)
+                </span>
+              </div>
+              {hudState.eggPhase !== 'NEST' && (
+                <div className="space-y-0.5">
+                  <div className="relative h-2.5 w-full bg-slate-800 rounded-xs overflow-hidden border border-slate-700">
+                    <div
+                      className={`h-full transition-all duration-75 ${
+                        hudState.eggMotherChasing ? 'bg-rose-500' : 'bg-sky-400'
+                      }`}
+                      style={{
+                        width: `${Math.round(hudState.eggProgressRatio * 100)}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[10px] font-mono">
+                    <span
+                      className={
+                        hudState.eggMotherChasing
+                          ? 'text-rose-400 font-bold'
+                          : 'text-emerald-400'
+                      }
+                    >
+                      {hudState.eggMotherChasing
+                        ? '⚠ MOTHER DRAGON CHASING!'
+                        : '✓ MOTHER SLAIN — UNPURSUED RUN'}
+                    </span>
+                    <span className="text-slate-200 tabular-nums">
+                      GATES {hudState.eggGatesCleared}/{hudState.eggTotalGates} ·{' '}
+                      {hudState.eggRemainingMeters}m TO EXIT
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           <div className="text-xs font-semibold tracking-widest text-amber-400 uppercase">
-            {session.title} · WAVE {hudState.waveIdx}/{hudState.totalWaves} ·{' '}
+            {hudState.arenaTitle} · WAVE {hudState.waveIdx}/{hudState.totalWaves} ·{' '}
             <span className="text-emerald-400 font-mono">
               SAND+PIXELFX ({hudState.activeSandCells} VOXELS)
             </span>
@@ -3730,21 +5092,35 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
 
         {/* Right Cluster: Tactical Sortie Actions */}
         <div className="flex items-center gap-2 pointer-events-auto">
-          {hudState.enemyHp <= 0 && hudState.waveIdx >= hudState.totalWaves && (
+          {hudState.infiniteMode && (
             <button
               type="button"
-              onClick={() => triggerManualVictoryOrRetreat(true)}
-              className="px-4 py-2 text-xs font-bold text-slate-950 uppercase bg-emerald-400 rounded hover:bg-emerald-300 cursor-pointer whitespace-nowrap"
+              data-testid="infinite-reroll-mount-btn"
+              onClick={() => simRef.current.justPressed.add('KeyR')}
+              className="px-3.5 py-2 text-xs font-bold text-fuchsia-200 uppercase bg-fuchsia-950/90 border border-fuchsia-500/60 rounded hover:bg-fuchsia-900 cursor-pointer whitespace-nowrap"
             >
-              Claim Spoils &amp; Return
+              New Random Dragon [R]
             </button>
           )}
+          {!hudState.infiniteMode &&
+            ((!hudState.eggStealMode &&
+              hudState.enemyHp <= 0 &&
+              hudState.waveIdx >= hudState.totalWaves) ||
+              (hudState.eggStealMode && hudState.eggPhase === 'ESCAPED')) && (
+              <button
+                type="button"
+                onClick={() => triggerManualVictoryOrRetreat(true)}
+                className="px-4 py-2 text-xs font-bold text-slate-950 uppercase bg-emerald-400 rounded hover:bg-emerald-300 cursor-pointer whitespace-nowrap"
+              >
+                Claim Spoils &amp; Return
+              </button>
+            )}
           <button
             type="button"
             onClick={() => triggerManualVictoryOrRetreat(false)}
             className="px-3.5 py-2 text-xs font-semibold text-amber-200 uppercase bg-slate-900 border border-amber-500/40 rounded hover:bg-slate-800 cursor-pointer whitespace-nowrap"
           >
-            Break Off / Retreat
+            {hudState.infiniteMode ? 'Exit Infinite Mode' : 'Break Off / Retreat'}
           </button>
           <button
             type="button"
@@ -3760,8 +5136,8 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
         </div>
       </div>
 
-      {/* Progressive 4-Wave Gauntlet Break-Off Modal */}
-      {hudState.betweenWavesPrompt && (
+      {/* Progressive 4-Wave Gauntlet Break-Off Modal (Campaign Mode) */}
+      {hudState.betweenWavesPrompt && !hudState.infiniteMode && (
         <div
           className="fixed inset-0 z-30 flex items-center justify-center"
           style={{ backgroundColor: 'rgba(9, 11, 16, 0.78)' }}
@@ -3845,13 +5221,22 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           >
             Sand+PixelFX Breath [F]
           </button>
-          {session.playerLoadout?.weapon === 'WP-02' && (
+          {hudState.weaponId === 'WP-02' && (
             <button
               type="button"
               onClick={() => simRef.current.justPressed.add('KeyC')}
               className="px-3.5 py-2.5 text-xs font-bold text-slate-100 bg-slate-800/95 border border-slate-400/70 rounded hover:bg-slate-700 cursor-pointer whitespace-nowrap"
             >
               Chain Hook [C / Click]
+            </button>
+          )}
+          {hudState.weaponId === 'WP-03' && (
+            <button
+              type="button"
+              onClick={() => simRef.current.justPressed.add('KeyC')}
+              className="px-3.5 py-2.5 text-xs font-bold text-amber-200 bg-amber-950/90 border border-amber-400/70 rounded hover:bg-amber-900 cursor-pointer whitespace-nowrap"
+            >
+              360° Hammer Throw [Auto / C]
             </button>
           )}
           <button

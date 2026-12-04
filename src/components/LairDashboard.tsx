@@ -791,7 +791,9 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                                       {item.name}
                                     </span>
                                     <span className="text-[10px] font-mono text-amber-300">
-                                      {item.weight} wt · {item.kind}
+                                      {item.kind === 'DRAGON_EGG'
+                                        ? `${item.weight} wt · ${item.rarity.toUpperCase()} EGG (${item.egg.turnsRemaining}d Hatch)`
+                                        : `${item.weight} wt · ${item.kind}`}
                                     </span>
                                   </div>
                                 </div>
@@ -800,9 +802,13 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => onRegurgitateItem(dragon.id, item)}
-                                      className="px-2 py-1 text-[11px] font-semibold text-sky-300 bg-slate-800 rounded hover:bg-slate-700 cursor-pointer"
+                                      className={`px-2 py-1 text-[11px] font-semibold rounded cursor-pointer ${
+                                        item.kind === 'DRAGON_EGG'
+                                          ? 'text-slate-950 bg-amber-400 hover:bg-amber-300 font-bold'
+                                          : 'text-sky-300 bg-slate-800 hover:bg-slate-700'
+                                      }`}
                                     >
-                                      Regurgitate
+                                      {item.kind === 'DRAGON_EGG' ? 'Incubate Egg' : 'Regurgitate'}
                                     </button>
                                   )}
                                   {(item.kind === 'SHEEP' ||

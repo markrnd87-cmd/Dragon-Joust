@@ -100,7 +100,8 @@ export type ReactionFxEvent =
   | 'SPARK_BURST'
   | 'STEAM_CLOUD'
   | 'SHATTER_SHARDS'
-  | 'HOLY_PURGE';
+  | 'HOLY_PURGE'
+  | 'ALCHEMICAL_DETONATION';
 
 export type ReactionStatusEvent =
   | 'BURN'
@@ -117,6 +118,11 @@ export interface WorkbookReaction {
   nextTarget: CellMat;
   fxSpawn?: ReactionFxEvent;
   statusTarget?: ReactionStatusEvent;
+  explosionRadius?: number;
+  explosionMat?: CellMat;
+  explosionSecondaryMat?: CellMat;
+  explosionForce?: number;
+  reactionLabel?: string;
 }
 
 // O(1) lookup key: (sourceMat << 8) | targetMat (supports full 8-bit 0..255 material ID space)
@@ -134,41 +140,380 @@ export function bindReaction(
   WORKBOOK_REACTIONS.set(reactionKey(src, dst), rule);
 }
 
-// 1. Elemental & Biome Synergies
-bindReaction(CellMat.Fire, CellMat.RimeIce, {
+/**
+ * Helper to bind a symmetric reaction between two materials (`A + B` and `B + A`),
+ * swapping `nextSource` and `nextTarget` automatically for the reverse pair.
+ */
+export function bindSymmetricReaction(
+  matA: CellMat,
+  matB: CellMat,
+  rule: WorkbookReaction
+): void {
+  bindReaction(matA, matB, rule);
+  bindReaction(matB, matA, {
+    ...rule,
+    nextSource: rule.nextTarget,
+    nextTarget: rule.nextSource,
+  });
+}
+
+// ============================================================================
+// MATERIAL DENSITY & PHASE STRATIFICATION TABLE (WATER vs OIL vs SLUDGE)
+// ============================================================================
+// Negative density = buoyant rising gases (lighter rises faster above heavier gas)
+// Positive density = sinking liquids & powders (heavier sinks through lighter like water & oil)
+export type SandFluidPhase = 'GAS' | 'LIQUID' | 'POWDER' | 'SOLID' | 'SPRITE';
+
+export const MATERIAL_DENSITY: Record<CellMat, number> = {
+  [CellMat.Empty]: 0,
+  // Buoyant Gases & Upper-Air Vapors (Negative density: more negative floats to the very top)
+  [CellMat.HolyLight]: -55,
+  [CellMat.Fire]: -48,
+  [CellMat.ThermalUpdraft]: -44,
+  [CellMat.Steam]: -36,
+  [CellMat.WindPlume]: -24,
+  [CellMat.CloudMist]: -18,
+  [CellMat.ArcaneAether]: -12,
+  [CellMat.GhostMist]: -8,
+  [CellMat.Lightning]: -40,
+
+  // Stratifying Liquids & Powders (Positive density: heavier sinks below lighter like water & oil!)
+  // Lightest layer (floats on top of water like volatile oil):
+  [CellMat.DarkShadow]: 18, // Shadow-Oil: floats on SeaWater, VenomAcid, and Hellfire
+  [CellMat.Frost]: 26, // Cryo-Powder / Slush: floats on SeaWater before freezing
+  [CellMat.CinderAsh]: 34, // Light Soot/Ash: floats on SeaWater & VenomAcid, sinks through DarkShadow oil
+  [CellMat.SeaWater]: 50, // Baseline Water: sinks below DarkShadow oil & CinderAsh, floats above Acid & Napalm
+  [CellMat.VenomAcid]: 68, // Dense Vitriol Acid: sinks below SeaWater & Shadow-Oil
+  [CellMat.Hellfire]: 84, // Heavy Brimstone Napalm: sinks beneath Water & Acid to pool at the bottom
+  [CellMat.IcicleShard]: 95, // Heavy falling ice crystal: plunges through all liquids
+  [CellMat.Lava]: 110, // Molten Magma: heaviest liquid layer at the bottom of the arena
+
+  // Static / Phase-Solid Biome Terrain (Immovable by density swap)
+  [CellMat.Basalt]: 500,
+  [CellMat.CrackedBasalt]: 500,
+  [CellMat.RimeIce]: 500,
+  [CellMat.TimberBough]: 500,
+  [CellMat.Obsidian]: 500,
+  [CellMat.CloudLedge]: 500,
+
+  // Transient Sprites & Protected Invariant Tokens
+  [CellMat.GearBronze]: 900,
+  [CellMat.GearSilver]: 900,
+  [CellMat.GearGold]: 900,
+  [CellMat.GearDragonBone]: 900,
+  [CellMat.RelicWard]: 900,
+  [CellMat.DragonBody]: 900,
+  [CellMat.CrownToken]: 999,
+  [CellMat.BoneToken]: 999,
+  [CellMat.DragonSandCrimson]: 900,
+  [CellMat.DragonSandCobalt]: 900,
+  [CellMat.DragonSandGold]: 900,
+  [CellMat.DragonSandEmerald]: 900,
+  [CellMat.DragonSandHoly]: 900,
+  [CellMat.DragonSandDark]: 900,
+  [CellMat.DragonSandArcane]: 900,
+  [CellMat.DragonSandGhost]: 900,
+  [CellMat.DragonSandSkeleton]: 900,
+  [CellMat.DragonSandStarVoid]: 900,
+  [CellMat.DragonSandMetal]: 900,
+  [CellMat.DragonSandTiger]: 900,
+  [CellMat.DragonSandAngel]: 900,
+  [CellMat.DragonSandDemon]: 900,
+  [CellMat.GemCrystal]: 900,
+  [CellMat.SheepWool]: 900,
+  [CellMat.RoastLamb]: 900,
+  [CellMat.InvulnMetal]: 999,
+};
+
+export function getMaterialDensity(mat: CellMat): number {
+  return MATERIAL_DENSITY[mat] ?? 0;
+}
+
+export function isLiquidMat(mat: CellMat): boolean {
+  return (
+    mat === CellMat.DarkShadow ||
+    mat === CellMat.SeaWater ||
+    mat === CellMat.VenomAcid ||
+    mat === CellMat.Hellfire ||
+    mat === CellMat.Lava
+  );
+}
+
+export function isSinkingPowderOrLiquidMat(mat: CellMat): boolean {
+  return (
+    mat === CellMat.DarkShadow ||
+    mat === CellMat.Frost ||
+    mat === CellMat.CinderAsh ||
+    mat === CellMat.SeaWater ||
+    mat === CellMat.VenomAcid ||
+    mat === CellMat.Hellfire ||
+    mat === CellMat.IcicleShard
+  );
+}
+
+export function isBuoyantGasMat(mat: CellMat): boolean {
+  return (
+    mat === CellMat.HolyLight ||
+    mat === CellMat.Fire ||
+    mat === CellMat.ThermalUpdraft ||
+    mat === CellMat.Steam ||
+    mat === CellMat.WindPlume ||
+    mat === CellMat.CloudMist ||
+    mat === CellMat.ArcaneAether ||
+    mat === CellMat.GhostMist
+  );
+}
+
+/**
+ * Returns true if `upperMat` (at row y) should sink and swap places with `lowerMat` (at row y + 1)
+ * due to gravity density stratification (e.g., Water sinking through Shadow-Oil, or Acid sinking
+ * through Water). Returns false if a chemical reaction exists between the two materials so the
+ * reaction executes first.
+ */
+export function canDensitySwap(upperMat: CellMat, lowerMat: CellMat): boolean {
+  if (upperMat === lowerMat || upperMat === CellMat.Empty || lowerMat === CellMat.Empty) {
+    return false;
+  }
+  if (WORKBOOK_REACTIONS.has(reactionKey(upperMat, lowerMat))) {
+    return false;
+  }
+  const dUpper = getMaterialDensity(upperMat);
+  const dLower = getMaterialDensity(lowerMat);
+  // Two sinking liquids/powders: heavier (higher positive density) sinks below lighter
+  if (dUpper > 0 && dUpper < 500 && dLower > 0 && dLower < 500) {
+    return dUpper > dLower;
+  }
+  // A sinking liquid/powder above a buoyant gas always displaces the gas upward
+  if (dUpper > 0 && dUpper < 500 && dLower < 0) {
+    return true;
+  }
+  // Two buoyant gases: more buoyant (more negative) rises above less buoyant gas
+  if (dUpper < 0 && dLower < 0) {
+    return dUpper > dLower;
+  }
+  return false;
+}
+
+// ============================================================================
+// 1. FALLING-SAND CHEMISTRY: TRANSFORMATION & EXPLOSION REACTIONS
+// ============================================================================
+
+// A. Thermal Phase Changes (Ice / Frost / Water / Steam / Lava / Obsidian)
+bindSymmetricReaction(CellMat.Fire, CellMat.RimeIce, {
   nextSource: CellMat.Steam,
   nextTarget: CellMat.SeaWater,
   fxSpawn: 'STEAM_CLOUD',
+  reactionLabel: 'ICE MELTED!',
 });
-bindReaction(CellMat.Fire, CellMat.Frost, {
+bindSymmetricReaction(CellMat.Fire, CellMat.Frost, {
   nextSource: CellMat.Steam,
   nextTarget: CellMat.Steam,
   fxSpawn: 'STEAM_CLOUD',
 });
-bindReaction(CellMat.Frost, CellMat.Fire, {
-  nextSource: CellMat.Steam,
-  nextTarget: CellMat.Steam,
-  fxSpawn: 'STEAM_CLOUD',
-});
-bindReaction(CellMat.Fire, CellMat.SeaWater, {
+bindSymmetricReaction(CellMat.Fire, CellMat.SeaWater, {
   nextSource: CellMat.Empty,
   nextTarget: CellMat.Steam,
   fxSpawn: 'STEAM_CLOUD',
 });
-bindReaction(CellMat.SeaWater, CellMat.Fire, {
+bindSymmetricReaction(CellMat.SeaWater, CellMat.Lava, {
   nextSource: CellMat.Steam,
-  nextTarget: CellMat.Empty,
+  nextTarget: CellMat.Obsidian,
   fxSpawn: 'STEAM_CLOUD',
+  reactionLabel: 'LAVA QUENCHED TO OBSIDIAN!',
 });
-bindReaction(CellMat.SeaWater, CellMat.Lava, {
+bindSymmetricReaction(CellMat.Frost, CellMat.SeaWater, {
+  nextSource: CellMat.RimeIce,
+  nextTarget: CellMat.RimeIce,
+  fxSpawn: 'SHATTER_SHARDS',
+  reactionLabel: 'FLASH FROZEN!',
+});
+bindSymmetricReaction(CellMat.Frost, CellMat.Lava, {
+  nextSource: CellMat.Steam,
+  nextTarget: CellMat.CrackedBasalt,
+  fxSpawn: 'STEAM_CLOUD',
+  reactionLabel: 'MAGMA CRUSTED!',
+});
+bindSymmetricReaction(CellMat.IcicleShard, CellMat.Lava, {
   nextSource: CellMat.Steam,
   nextTarget: CellMat.Obsidian,
   fxSpawn: 'STEAM_CLOUD',
 });
-bindReaction(CellMat.Frost, CellMat.SeaWater, {
-  nextSource: CellMat.Empty,
-  nextTarget: CellMat.RimeIce,
+bindSymmetricReaction(CellMat.Steam, CellMat.Frost, {
+  nextSource: CellMat.SeaWater,
+  nextTarget: CellMat.CloudMist,
 });
+bindSymmetricReaction(CellMat.CloudMist, CellMat.Frost, {
+  nextSource: CellMat.Frost,
+  nextTarget: CellMat.Frost,
+});
+
+// B. Volatile Combustible & Explosive Alchemy (Oil, Acid, Aether, Brimstone)
+// 1. VenomAcid + Fire / Hellfire / Lava -> Violent Toxic Gas & Fire Explosion!
+bindSymmetricReaction(CellMat.VenomAcid, CellMat.Fire, {
+  nextSource: CellMat.Fire,
+  nextTarget: CellMat.Steam,
+  fxSpawn: 'ALCHEMICAL_DETONATION',
+  statusTarget: 'BURN',
+  explosionRadius: 7,
+  explosionMat: CellMat.Fire,
+  explosionSecondaryMat: CellMat.Steam,
+  explosionForce: 290,
+  reactionLabel: 'VOLATILE ACID IGNITION!',
+});
+bindSymmetricReaction(CellMat.VenomAcid, CellMat.Hellfire, {
+  nextSource: CellMat.Hellfire,
+  nextTarget: CellMat.Fire,
+  fxSpawn: 'ALCHEMICAL_DETONATION',
+  statusTarget: 'BURN',
+  explosionRadius: 8,
+  explosionMat: CellMat.Hellfire,
+  explosionSecondaryMat: CellMat.CinderAsh,
+  explosionForce: 340,
+  reactionLabel: 'HELL-ACID DETONATION!',
+});
+bindSymmetricReaction(CellMat.VenomAcid, CellMat.Lava, {
+  nextSource: CellMat.Fire,
+  nextTarget: CellMat.CrackedBasalt,
+  fxSpawn: 'ALCHEMICAL_DETONATION',
+  statusTarget: 'BURN',
+  explosionRadius: 8,
+  explosionMat: CellMat.Fire,
+  explosionSecondaryMat: CellMat.Steam,
+  explosionForce: 320,
+  reactionLabel: 'ACID-MAGMA ERUPTION!',
+});
+
+// 2. DarkShadow (Shadow-Oil) floats on Water, then explodes into Hellfire when ignited by Fire or Lightning!
+bindSymmetricReaction(CellMat.DarkShadow, CellMat.Fire, {
+  nextSource: CellMat.Hellfire,
+  nextTarget: CellMat.CinderAsh,
+  fxSpawn: 'ALCHEMICAL_DETONATION',
+  statusTarget: 'BURN',
+  explosionRadius: 6,
+  explosionMat: CellMat.Hellfire,
+  explosionSecondaryMat: CellMat.Fire,
+  explosionForce: 260,
+  reactionLabel: 'SHADOW-OIL IGNITION!',
+});
+bindSymmetricReaction(CellMat.DarkShadow, CellMat.Lightning, {
+  nextSource: CellMat.ArcaneAether,
+  nextTarget: CellMat.Fire,
+  fxSpawn: 'ALCHEMICAL_DETONATION',
+  statusTarget: 'STUN',
+  explosionRadius: 7,
+  explosionMat: CellMat.ArcaneAether,
+  explosionSecondaryMat: CellMat.Lightning,
+  explosionForce: 300,
+  reactionLabel: 'VOID-ARC DETONATION!',
+});
+
+// 3. ArcaneAether + Hellfire / Lava / VenomAcid -> Volatile Aether Chain-Blast!
+bindSymmetricReaction(CellMat.ArcaneAether, CellMat.Hellfire, {
+  nextSource: CellMat.Lightning,
+  nextTarget: CellMat.ArcaneAether,
+  fxSpawn: 'ALCHEMICAL_DETONATION',
+  statusTarget: 'SUPER_STUN',
+  explosionRadius: 8,
+  explosionMat: CellMat.ArcaneAether,
+  explosionSecondaryMat: CellMat.Lightning,
+  explosionForce: 350,
+  reactionLabel: 'AETHER-BRIMSTONE SUPERNOVA!',
+});
+bindSymmetricReaction(CellMat.ArcaneAether, CellMat.Lava, {
+  nextSource: CellMat.Lightning,
+  nextTarget: CellMat.Obsidian,
+  fxSpawn: 'ALCHEMICAL_DETONATION',
+  statusTarget: 'STUN',
+  explosionRadius: 7,
+  explosionMat: CellMat.ArcaneAether,
+  explosionSecondaryMat: CellMat.Fire,
+  explosionForce: 310,
+  reactionLabel: 'ARCANE MAGMA RUPTURE!',
+});
+bindSymmetricReaction(CellMat.ArcaneAether, CellMat.VenomAcid, {
+  nextSource: CellMat.GhostMist,
+  nextTarget: CellMat.ArcaneAether,
+  fxSpawn: 'SPARK_BURST',
+  reactionLabel: 'TRANSMUTED TO ECTOPLASM!',
+});
+
+// 4. Hellfire (Dense Napalm) + SeaWater / RimeIce -> Explosive Brimstone Steam Blast + Obsidian Slag!
+bindSymmetricReaction(CellMat.Hellfire, CellMat.SeaWater, {
+  nextSource: CellMat.Obsidian,
+  nextTarget: CellMat.Steam,
+  fxSpawn: 'ALCHEMICAL_DETONATION',
+  explosionRadius: 6,
+  explosionMat: CellMat.Steam,
+  explosionSecondaryMat: CellMat.CinderAsh,
+  explosionForce: 250,
+  reactionLabel: 'BRIMSTONE STEAM BLAST!',
+});
+bindSymmetricReaction(CellMat.Hellfire, CellMat.RimeIce, {
+  nextSource: CellMat.Fire,
+  nextTarget: CellMat.Steam,
+  fxSpawn: 'STEAM_CLOUD',
+  reactionLabel: 'MELTED GLACIER!',
+});
+
+// 5. Electro-Chemical Reactions (Lightning + Water / Ice / GhostMist)
+bindSymmetricReaction(CellMat.Lightning, CellMat.SeaWater, {
+  nextSource: CellMat.Steam,
+  nextTarget: CellMat.Lightning,
+  fxSpawn: 'SPARK_BURST',
+  statusTarget: 'STUN',
+  explosionRadius: 5,
+  explosionMat: CellMat.Lightning,
+  explosionSecondaryMat: CellMat.Steam,
+  explosionForce: 220,
+  reactionLabel: 'ELECTRIFIED WATER!',
+});
+bindSymmetricReaction(CellMat.Lightning, CellMat.RimeIce, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.IcicleShard,
+  fxSpawn: 'SHATTER_SHARDS',
+  reactionLabel: 'SHATTERED INTO ICICLES!',
+});
+bindSymmetricReaction(CellMat.Lightning, CellMat.GhostMist, {
+  nextSource: CellMat.ArcaneAether,
+  nextTarget: CellMat.ArcaneAether,
+  fxSpawn: 'SPARK_BURST',
+  reactionLabel: 'IONIZED ECTOPLASM!',
+});
+
+// 6. Holy & Spiritual Purifications / Transmutations
+bindSymmetricReaction(CellMat.HolyLight, CellMat.DarkShadow, {
+  nextSource: CellMat.HolyLight,
+  nextTarget: CellMat.Empty,
+  fxSpawn: 'HOLY_PURGE',
+  explosionRadius: 6,
+  explosionMat: CellMat.HolyLight,
+  explosionSecondaryMat: CellMat.CloudMist,
+  explosionForce: 240,
+  reactionLabel: 'SHADOW PURGED!',
+});
+bindSymmetricReaction(CellMat.HolyLight, CellMat.Hellfire, {
+  nextSource: CellMat.CloudMist,
+  nextTarget: CellMat.CinderAsh,
+  fxSpawn: 'HOLY_PURGE',
+  explosionRadius: 7,
+  explosionMat: CellMat.HolyLight,
+  explosionSecondaryMat: CellMat.CinderAsh,
+  explosionForce: 280,
+  reactionLabel: 'HELLFIRE EXORCISED!',
+});
+bindSymmetricReaction(CellMat.HolyLight, CellMat.VenomAcid, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.SeaWater,
+  fxSpawn: 'HOLY_PURGE',
+  reactionLabel: 'ACID PURIFIED TO WATER!',
+});
+bindSymmetricReaction(CellMat.HolyLight, CellMat.GhostMist, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.CloudMist,
+  fxSpawn: 'HOLY_PURGE',
+});
+
+// 7. Acid Corrosion & Biome Terrain Chemistry
 bindReaction(CellMat.Fire, CellMat.TimberBough, {
   nextSource: CellMat.Fire,
   nextTarget: CellMat.CinderAsh, // Opens vertical lane for LH-03 Staffs in ENV-04
@@ -180,21 +525,23 @@ bindReaction(CellMat.Hellfire, CellMat.TimberBough, {
 bindReaction(CellMat.VenomAcid, CellMat.TimberBough, {
   nextSource: CellMat.Empty,
   nextTarget: CellMat.Empty,
+  fxSpawn: 'STEAM_CLOUD',
 });
-bindReaction(CellMat.HolyLight, CellMat.DarkShadow, {
-  nextSource: CellMat.HolyLight,
-  nextTarget: CellMat.Empty,
-  fxSpawn: 'HOLY_PURGE',
+bindReaction(CellMat.VenomAcid, CellMat.CrackedBasalt, {
+  nextSource: CellMat.Steam,
+  nextTarget: CellMat.CinderAsh,
+  fxSpawn: 'STEAM_CLOUD',
+  reactionLabel: 'ACID DISSOLVED BRIDGE!',
 });
-bindReaction(CellMat.HolyLight, CellMat.Hellfire, {
-  nextSource: CellMat.Empty,
-  nextTarget: CellMat.Empty,
-  fxSpawn: 'HOLY_PURGE',
+bindReaction(CellMat.VenomAcid, CellMat.RimeIce, {
+  nextSource: CellMat.VenomAcid,
+  nextTarget: CellMat.SeaWater,
+  fxSpawn: 'STEAM_CLOUD',
 });
-bindReaction(CellMat.DarkShadow, CellMat.HolyLight, {
-  nextSource: CellMat.Empty,
+bindSymmetricReaction(CellMat.VenomAcid, CellMat.CinderAsh, {
+  nextSource: CellMat.Steam,
   nextTarget: CellMat.Empty,
-  fxSpawn: 'HOLY_PURGE',
+  fxSpawn: 'STEAM_CLOUD',
 });
 
 // 2. Rider Gear Metallurgy Reactions (MAT-01..MAT-04)
@@ -1408,6 +1755,17 @@ export interface CellularRoastTrigger {
   cause: 'FIRE' | 'LIGHTNING';
 }
 
+export interface CellularExplosionTrigger {
+  x: number;
+  y: number;
+  radiusGrid: number;
+  force: number;
+  mat: CellMat;
+  secondaryMat?: CellMat;
+  owner: number;
+  label?: string;
+}
+
 // ============================================================================
 // MAIN WORKBOOK SAND MATRIX SIMULATION CLASS (300 x 170 CELLULAR GRID)
 // ============================================================================
@@ -1429,6 +1787,7 @@ export class WorkbookSandMatrix {
   public readonly statusTriggers: CellularStatusTrigger[] = [];
   public readonly fxTriggers: CellularFxTrigger[] = [];
   public readonly roastTriggers: CellularRoastTrigger[] = [];
+  public readonly explosionTriggers: CellularExplosionTrigger[] = [];
   private readonly ownerDragonProfiles = new Map<
     number,
     { primary: ColorSlotId; secondary?: ColorSlotId }
@@ -1510,6 +1869,7 @@ export class WorkbookSandMatrix {
     this.statusTriggers.length = 0;
     this.fxTriggers.length = 0;
     this.roastTriggers.length = 0;
+    this.explosionTriggers.length = 0;
     const len = this.cells.length;
     for (let i = 0; i < len; i++) {
       const mat = unpackMat(this.cells[i]);
@@ -1640,36 +2000,37 @@ export class WorkbookSandMatrix {
         cellOwner === owner &&
         (mat === dragonSandMat || isDragonSandMat(mat))
       ) {
-        // Convert living Dragon Sand body & wing pixel in-place into falling transformed sand!
+        // Convert living Dragon Sand body & wing pixel in-place into falling transformed sand
+        // with a moderate lifetime so it settles locally without flooding the arena!
         const useSecondary =
-          secondaryMat !== undefined && this.prng.nextFloat() < 0.24;
+          secondaryMat !== undefined && this.prng.nextFloat() < 0.2;
         const nextMat = useSecondary ? secondaryMat : resultMat;
-        this.cells[i] = packCell(nextMat, CELL_OWNER_NEUTRAL, 220, this.clockBit);
+        this.cells[i] = packCell(nextMat, CELL_OWNER_NEUTRAL, 115, this.clockBit);
         this.spriteColors[i] = 0;
         convertedVoxels++;
       }
     }
 
-    // Also emit a kinetic splash burst of the transformed falling sand so the melt flows dramatically
+    // Emit a compact, localized splash of transformed falling sand (toned down from 36@140 to 10@24)
     const pal = MAT_PALETTES[resultMat];
     this.spawnPhysicalSpriteDebris(
       arenaX,
       arenaY,
       resultMat,
       pal ? pal[1] : 0xffffffff,
-      36,
-      140,
+      10,
+      24,
       CELL_OWNER_NEUTRAL
     );
     if (secondaryMat !== undefined) {
       const secPal = MAT_PALETTES[secondaryMat];
       this.spawnPhysicalSpriteDebris(
         arenaX,
-        arenaY - 8,
+        arenaY - 6,
         secondaryMat,
         secPal ? secPal[0] : 0xffffffff,
-        14,
-        95,
+        5,
+        18,
         CELL_OWNER_NEUTRAL
       );
     }
@@ -2112,6 +2473,73 @@ export class WorkbookSandMatrix {
   }
 
   /**
+   * Side-scrolls the cellular falling-sand matrix leftward by `shiftCols` grid columns
+   * during the Flappy-style Egg-Stealing Escape phase:
+   * - Airborne / falling sand & elemental breath trails shift left and exit off-screen.
+   * - The bottom biome hazard floor band (`height - 14 .. height - 1`) wrap-scrolls seamlessly.
+   * - Active ballistic sand debris shifts left in sync.
+   */
+  public scrollArenaSandLeft(shiftCols: number): void {
+    const s = Math.floor(shiftCols);
+    if (s <= 0 || s >= this.width) return;
+
+    const w = this.width;
+    const h = this.height;
+    const floorStartY = Math.max(0, h - 14);
+
+    // 1. Shift airborne & upper-arena non-transient cells leftward
+    for (let y = 0; y < floorStartY; y++) {
+      const rowOffset = y * w;
+      for (let x = 0; x < w - s; x++) {
+        const srcIdx = rowOffset + x + s;
+        const dstIdx = rowOffset + x;
+        const srcMat = unpackMat(this.cells[srcIdx]);
+        if (isTransientSpriteMat(srcMat)) {
+          this.cells[dstIdx] = 0;
+          this.spriteColors[dstIdx] = 0;
+        } else {
+          this.cells[dstIdx] = this.cells[srcIdx];
+          this.spriteColors[dstIdx] = this.spriteColors[srcIdx];
+        }
+      }
+      for (let x = w - s; x < w; x++) {
+        const dstIdx = rowOffset + x;
+        this.cells[dstIdx] = 0;
+        this.spriteColors[dstIdx] = 0;
+      }
+    }
+
+    // 2. Seamlessly wrap-scroll the sculpted biome floor / lava / acid / meadow band
+    const tmpCells = new Uint32Array(s);
+    const tmpColors = new Uint32Array(s);
+    for (let y = floorStartY; y < h; y++) {
+      const rowOffset = y * w;
+      for (let x = 0; x < s; x++) {
+        tmpCells[x] = this.cells[rowOffset + x];
+        tmpColors[x] = this.spriteColors[rowOffset + x];
+      }
+      for (let x = 0; x < w - s; x++) {
+        this.cells[rowOffset + x] = this.cells[rowOffset + x + s];
+        this.spriteColors[rowOffset + x] = this.spriteColors[rowOffset + x + s];
+      }
+      for (let x = 0; x < s; x++) {
+        const dstIdx = rowOffset + (w - s + x);
+        this.cells[dstIdx] = tmpCells[x];
+        this.spriteColors[dstIdx] = tmpColors[x];
+      }
+    }
+
+    // 3. Shift active ballistic sand particles leftward
+    for (const pt of this.ballisticPool) {
+      if (!pt.active) continue;
+      pt.x -= s;
+      if (pt.x < 0) {
+        pt.active = false;
+      }
+    }
+  }
+
+  /**
    * Shatters CrackedBasalt (ENV-01), crumbles Obsidian (ENV-P02), or dislodges hanging
    * IcicleShards (ENV-02) when struck by a heavy dragon dive (X-C01 Drake / X-N04 Linnorm)
    * or high-momentum clash shockwave.
@@ -2315,6 +2743,18 @@ export class WorkbookSandMatrix {
             if (!isTransientSpriteMat(existing)) {
               this.setCell(gx, gy, rule.nextTarget, owner, 140);
             }
+            if (rule.explosionRadius && rule.explosionRadius > 0) {
+              this.executeAlchemicalDetonation({
+                gx,
+                gy,
+                radius: rule.explosionRadius,
+                primaryMat: rule.explosionMat ?? rule.nextSource ?? matA,
+                secondaryMat: rule.explosionSecondaryMat ?? rule.nextTarget,
+                force: rule.explosionForce ?? 260,
+                owner,
+                label: rule.reactionLabel,
+              });
+            }
             if (rule.statusTarget && isTransientSpriteMat(existing)) {
               this.statusTriggers.push({
                 targetOwner: existingOwner,
@@ -2421,6 +2861,18 @@ export class WorkbookSandMatrix {
             const rule = WORKBOOK_REACTIONS.get(reactionKey(elemMat, existing));
             if (rule) {
               this.setCell(colX, y, rule.nextTarget, owner, 140);
+              if (rule.explosionRadius && rule.explosionRadius > 0) {
+                this.executeAlchemicalDetonation({
+                  gx: colX,
+                  gy: y,
+                  radius: rule.explosionRadius,
+                  primaryMat: rule.explosionMat ?? rule.nextSource ?? elemMat,
+                  secondaryMat: rule.explosionSecondaryMat ?? rule.nextTarget,
+                  force: rule.explosionForce ?? 260,
+                  owner,
+                  label: rule.reactionLabel,
+                });
+              }
             }
           }
           // Blocked by solid terrain (especially TIMBER_BOUGH in ENV-04) unless Ghost Gem (GEM-08)
@@ -2796,327 +3248,570 @@ export class WorkbookSandMatrix {
         continue;
       }
 
-      if (
-        !p.ignoreTerrain &&
-        hitMat !== CellMat.Empty &&
-        (isSolidTerrainMat(hitMat, this.cloudPhaseSolid) ||
-          (isTransientSpriteMat(hitMat) && hitOwner !== p.owner))
-      ) {
-        p.active = false;
-        if (p.isMortarCluster) {
-          this.stampRadialExplosion(gx, gy, p.mortarRadius, p.mat, p.owner);
-        } else {
-          this.setCell(gx, gy - 1, p.mat, p.owner, 130, p.customColor);
+        if (
+          !p.ignoreTerrain &&
+          hitMat !== CellMat.Empty &&
+          (isSolidTerrainMat(hitMat, this.cloudPhaseSolid) ||
+            (isTransientSpriteMat(hitMat) && hitOwner !== p.owner))
+        ) {
+          p.active = false;
+          if (p.isMortarCluster) {
+            this.stampRadialExplosion(gx, gy, p.mortarRadius, p.mat, p.owner);
+          } else {
+            this.setCell(gx, gy - 1, p.mat, p.owner, 130, p.customColor);
+          }
         }
       }
-    }
 
-    // 2. Step Cellular Falling-Sand & Gas Grid
-    const W = this.width;
-    const H = this.height;
-    const clock = this.clockBit;
-    const windShift =
-      this.windVx > 5 ? 1 : this.windVx < -5 ? -1 : 0;
+      // 2. Step Cellular Falling-Sand, Density Stratification (Water & Oil), & Alchemy Grid
+      const W = this.width;
+      const H = this.height;
+      const clock = this.clockBit;
+      const windShift =
+        this.windVx > 5 ? 1 : this.windVx < -5 ? -1 : 0;
 
-    for (let y = H - 12; y >= 1; y--) {
-      const leftToRight = (y + this.tickCount) % 2 === 0;
-      for (let stepX = 0; stepX < W; stepX++) {
-        const x = leftToRight ? stepX : W - 1 - stepX;
-        const idx = y * W + x;
-        const cell = this.cells[idx];
-        if (cell === 0) continue;
+      // Scan down to H - 2 so pooled liquids and powders can interact with the floor hazard sea (Lava / Acid / RimeIce at H - 12)
+      for (let y = H - 2; y >= 1; y--) {
+        const leftToRight = (y + this.tickCount) % 2 === 0;
+        for (let stepX = 0; stepX < W; stepX++) {
+          const x = leftToRight ? stepX : W - 1 - stepX;
+          const idx = y * W + x;
+          const cell = this.cells[idx];
+          if (cell === 0) continue;
 
-        const mat = unpackMat(cell);
-        if (
-          isTransientSpriteMat(mat) ||
-          isSolidTerrainMat(mat, true) ||
-          unpackClock(cell) === clock
-        ) {
-          continue;
-        }
-
-        const owner = unpackOwner(cell);
-        let life = unpackLife(cell);
-
-        // Decay finite-lifetime gases/sparks
-        if (
-          mat === CellMat.Fire ||
-          mat === CellMat.Lightning ||
-          mat === CellMat.Steam ||
-          mat === CellMat.ThermalUpdraft ||
-          mat === CellMat.WindPlume ||
-          mat === CellMat.HolyLight ||
-          mat === CellMat.ArcaneAether ||
-          mat === CellMat.GhostMist ||
-          mat === CellMat.CloudMist ||
-          mat === CellMat.Hellfire
-        ) {
-          const decay = mat === CellMat.Lightning ? 18 : mat === CellMat.Fire ? 4 : 2;
-          life -= decay;
-          if (life <= 0) {
-            // Fire occasionally leaves falling CinderAsh
-            if (mat === CellMat.Fire && this.prng.nextFloat() < 0.08) {
-              this.cells[idx] = packCell(CellMat.CinderAsh, owner, 90, clock);
-            } else {
-              this.cells[idx] = 0;
-              this.spriteColors[idx] = 0;
-            }
+          const mat = unpackMat(cell);
+          if (
+            isTransientSpriteMat(mat) ||
+            isSolidTerrainMat(mat, true) ||
+            unpackClock(cell) === clock
+          ) {
             continue;
           }
-        }
 
-        // Determine movement delta (dy, dx) by material density/buoyancy
-        let targetY = y;
-        let targetX = x;
-        const dir = this.prng.nextBool() ? 1 : -1;
-
-        if (
-          mat === CellMat.Fire ||
-          mat === CellMat.Steam ||
-          mat === CellMat.ThermalUpdraft ||
-          mat === CellMat.CloudMist ||
-          mat === CellMat.HolyLight
-        ) {
-          // Buoyant rising gas/flame
-          targetY = y - 1;
-          targetX = ((x + (this.prng.nextBool() ? dir : 0) + windShift) % W + W) % W;
-        } else if (
-          mat === CellMat.CinderAsh ||
-          mat === CellMat.Frost ||
-          mat === CellMat.VenomAcid ||
-          mat === CellMat.SeaWater ||
-          mat === CellMat.DarkShadow ||
-          mat === CellMat.Hellfire ||
-          mat === CellMat.IcicleShard
-        ) {
-          // Sinking powder / heavy liquid / icicle shard
-          targetY = y + 1;
-          const belowMat = this.getMat(x, targetY);
-          if (belowMat !== CellMat.Empty) {
-            // Try diagonal slide
-            const diagX1 = ((x + dir) % W + W) % W;
-            const diagX2 = ((x - dir) % W + W) % W;
-            if (this.getMat(diagX1, targetY) === CellMat.Empty) {
-              targetX = diagX1;
-            } else if (this.getMat(diagX2, targetY) === CellMat.Empty) {
-              targetX = diagX2;
-            } else if (
-              (mat === CellMat.SeaWater || mat === CellMat.VenomAcid) &&
-              this.getMat(diagX1, y) === CellMat.Empty
-            ) {
-              // Liquid lateral dispersion
-              targetY = y;
-              targetX = diagX1;
-            } else {
-              targetY = y;
-            }
+          // Permanent floor sea cells (Lava or VenomAcid at y >= H - 12 with life === 255) stay anchored unless chemically reacted
+          const isPermanentFloorPool =
+            y >= H - 12 &&
+            unpackLife(cell) === 255 &&
+            (mat === CellMat.Lava || mat === CellMat.VenomAcid);
+          if (isPermanentFloorPool) {
+            continue;
           }
-        } else if (mat === CellMat.WindPlume || mat === CellMat.GhostMist) {
-          // Lateral drifting slipstream
-          targetX = ((x + dir + windShift) % W + W) % W;
-        }
 
-        if (targetY < 1 || targetY >= H - 1) {
-          this.cells[idx] = packCell(mat, owner, life, clock);
-          continue;
-        }
+          const owner = unpackOwner(cell);
+          let life = unpackLife(cell);
 
-        const tIdx = targetY * W + targetX;
-        const targetCell = this.cells[tIdx];
-        const targetMat = unpackMat(targetCell);
-        const targetOwner = unpackOwner(targetCell);
-
-        // Check living Dragon Sand, Sheep Wool, Invulnerable Metal OR O(1) WORKBOOK_REACTIONS
-        if (targetMat !== CellMat.Empty && targetMat !== mat) {
-          if (targetMat === CellMat.SheepWool) {
-            const roastCause = isRoastingMaterial(mat);
-            if (roastCause) {
-              if (this.roastTriggers.length < 12) {
-                this.roastTriggers.push({ x: targetX, y: targetY, cause: roastCause });
+          // Decay finite-lifetime gases/sparks
+          if (
+            mat === CellMat.Fire ||
+            mat === CellMat.Lightning ||
+            mat === CellMat.Steam ||
+            mat === CellMat.ThermalUpdraft ||
+            mat === CellMat.WindPlume ||
+            mat === CellMat.HolyLight ||
+            mat === CellMat.ArcaneAether ||
+            mat === CellMat.GhostMist ||
+            mat === CellMat.CloudMist ||
+            mat === CellMat.Hellfire
+          ) {
+            const decay =
+              mat === CellMat.Lightning
+                ? 18
+                : mat === CellMat.Fire
+                ? 4
+                : mat === CellMat.Hellfire
+                ? 1
+                : 2;
+            life -= decay;
+            if (life <= 0) {
+              // Fire & Hellfire occasionally leave falling CinderAsh
+              if (
+                (mat === CellMat.Fire || mat === CellMat.Hellfire) &&
+                this.prng.nextFloat() < 0.1
+              ) {
+                this.cells[idx] = packCell(CellMat.CinderAsh, owner, 110, clock);
+              } else {
+                this.cells[idx] = 0;
+                this.spriteColors[idx] = 0;
               }
-              if (this.fxTriggers.length < 12) {
-                this.fxTriggers.push({
-                  fx: roastCause === 'LIGHTNING' ? 'SPARK_BURST' : 'STEAM_CLOUD',
-                  x: targetX,
-                  y: targetY,
-                });
-              }
-              this.cells[idx] = 0;
-              this.spriteColors[idx] = 0;
               continue;
             }
-          } else if (targetMat === CellMat.InvulnMetal) {
+          }
+
+          // Determine movement delta (dy, dx) by material density, phase, & buoyancy
+          let targetY = y;
+          let targetX = x;
+          const dir = this.prng.nextBool() ? 1 : -1;
+
+          if (
+            mat === CellMat.Fire ||
+            mat === CellMat.Steam ||
+            mat === CellMat.ThermalUpdraft ||
+            mat === CellMat.CloudMist ||
+            mat === CellMat.HolyLight
+          ) {
+            // Buoyant rising gas/flame
+            targetY = y - 1;
+            targetX = ((x + (this.prng.nextBool() ? dir : 0) + windShift) % W + W) % W;
+          } else if (isSinkingPowderOrLiquidMat(mat)) {
+            // Sinking powder / stratified liquid (DarkShadow Shadow-Oil, Frost, CinderAsh, SeaWater, VenomAcid, Hellfire, IcicleShard)
+            const downY = y + 1;
+            const belowMat = this.getMat(x, downY);
+            const diagX1 = ((x + dir) % W + W) % W;
+            const diagX2 = ((x - dir) % W + W) % W;
+            const diagMat1 = this.getMat(diagX1, downY);
+            const diagMat2 = this.getMat(diagX2, downY);
+
+            // 1. Direct downward fall, chemical reaction with cell below, OR density swap (heavier sinks through lighter like water & oil!)
             if (
-              (mat === CellMat.Lightning || mat === CellMat.Fire) &&
-              this.fxTriggers.length < 12 &&
-              this.prng.nextFloat() < 0.18
+              belowMat === CellMat.Empty ||
+              WORKBOOK_REACTIONS.has(reactionKey(mat, belowMat)) ||
+              canDensitySwap(mat, belowMat)
             ) {
-              this.fxTriggers.push({ fx: 'SPARK_BURST', x: targetX, y: targetY });
+              targetY = downY;
+              targetX = x;
+            } else if (
+              diagMat1 === CellMat.Empty ||
+              WORKBOOK_REACTIONS.has(reactionKey(mat, diagMat1)) ||
+              canDensitySwap(mat, diagMat1)
+            ) {
+              // 2. Diagonal slide / diagonal density stratification
+              targetY = downY;
+              targetX = diagX1;
+            } else if (
+              diagMat2 === CellMat.Empty ||
+              WORKBOOK_REACTIONS.has(reactionKey(mat, diagMat2)) ||
+              canDensitySwap(mat, diagMat2)
+            ) {
+              targetY = downY;
+              targetX = diagX2;
+            } else if (isLiquidMat(mat)) {
+              // 3. Liquid lateral dispersion & horizontal oil/water stratification across pooled layers
+              const sideMat1 = this.getMat(diagX1, y);
+              const sideMat2 = this.getMat(diagX2, y);
+              if (
+                sideMat1 === CellMat.Empty ||
+                WORKBOOK_REACTIONS.has(reactionKey(mat, sideMat1))
+              ) {
+                targetY = y;
+                targetX = diagX1;
+              } else if (
+                sideMat2 === CellMat.Empty ||
+                WORKBOOK_REACTIONS.has(reactionKey(mat, sideMat2))
+              ) {
+                targetY = y;
+                targetX = diagX2;
+              } else if (canDensitySwap(mat, sideMat1) && this.prng.nextBool()) {
+                targetY = y;
+                targetX = diagX1;
+              }
             }
+          } else if (
+            mat === CellMat.WindPlume ||
+            mat === CellMat.GhostMist ||
+            mat === CellMat.ArcaneAether
+          ) {
+            // Lateral drifting slipstream / aether cloud
+            targetX = ((x + dir + windShift) % W + W) % W;
+            if (mat === CellMat.ArcaneAether && this.prng.nextFloat() < 0.35) {
+              targetY = y + (this.prng.nextBool() ? -1 : 1);
+            }
+          }
+
+          if (targetY < 1 || targetY >= H - 1) {
             this.cells[idx] = packCell(mat, owner, life, clock);
             continue;
-          } else if (isDragonSandMat(targetMat)) {
-            // Never self-damage or chemically transmute living Dragon Sand!
-            if (owner === CELL_OWNER_NEUTRAL || targetOwner !== owner) {
-              const dsRes = this.handleDragonSandContact(
-                mat,
-                owner,
-                targetMat,
-                targetOwner,
-                targetX,
-                targetY
-              );
-              if (dsRes.consumedSource) {
+          }
+
+          const tIdx = targetY * W + targetX;
+          const targetCell = this.cells[tIdx];
+          const targetMat = unpackMat(targetCell);
+          const targetOwner = unpackOwner(targetCell);
+
+          // Check living Dragon Sand, Sheep Wool, Invulnerable Metal OR O(1) WORKBOOK_REACTIONS at target cell
+          if (targetMat !== CellMat.Empty && targetMat !== mat) {
+            if (targetMat === CellMat.SheepWool) {
+              const roastCause = isRoastingMaterial(mat);
+              if (roastCause) {
+                if (this.roastTriggers.length < 12) {
+                  this.roastTriggers.push({ x: targetX, y: targetY, cause: roastCause });
+                }
+                if (this.fxTriggers.length < 12) {
+                  this.fxTriggers.push({
+                    fx: roastCause === 'LIGHTNING' ? 'SPARK_BURST' : 'STEAM_CLOUD',
+                    x: targetX,
+                    y: targetY,
+                  });
+                }
                 this.cells[idx] = 0;
                 this.spriteColors[idx] = 0;
                 continue;
               }
-            }
-          } else if (
-            !isTransientSpriteMat(targetMat) ||
-            owner === CELL_OWNER_NEUTRAL ||
-            targetOwner !== owner
-          ) {
-            const rule = WORKBOOK_REACTIONS.get(reactionKey(mat, targetMat));
-            if (rule) {
-              if (rule.fxSpawn && this.fxTriggers.length < 12) {
-                this.fxTriggers.push({ fx: rule.fxSpawn, x: targetX, y: targetY });
+            } else if (targetMat === CellMat.InvulnMetal) {
+              if (
+                (mat === CellMat.Lightning || mat === CellMat.Fire) &&
+                this.fxTriggers.length < 12 &&
+                this.prng.nextFloat() < 0.18
+              ) {
+                this.fxTriggers.push({ fx: 'SPARK_BURST', x: targetX, y: targetY });
               }
-              if (rule.statusTarget && this.statusTriggers.length < 16) {
-                this.statusTriggers.push({
-                  targetOwner,
-                  status: rule.statusTarget,
-                  x: targetX,
-                  y: targetY,
-                  sourceMat: mat,
-                  damageMult: 1.0,
-                  isSuperEffective:
-                    rule.statusTarget === 'SUPER_STUN' ||
-                    rule.statusTarget === 'SILVER_BANE',
-                });
-              }
-              this.cells[idx] =
-                rule.nextSource === CellMat.Empty
-                  ? 0
-                  : packCell(rule.nextSource, owner, life, clock);
-              if (!isTransientSpriteMat(targetMat)) {
-                this.cells[tIdx] =
-                  rule.nextTarget === CellMat.Empty
-                    ? 0
-                    : packCell(rule.nextTarget, owner, 140, clock);
-              }
+              this.cells[idx] = packCell(mat, owner, life, clock);
               continue;
-            }
-          }
-        }
-
-        // Also check 4-cardinal adjacency against physical sprite voxels (SheepWool, DragonSand*, DragonBody, Rider Gear)
-        const roastMatCause = isRoastingMaterial(mat);
-        if (
-          owner !== CELL_OWNER_NEUTRAL ||
-          mat === CellMat.Lava ||
-          mat === CellMat.IcicleShard ||
-          roastMatCause !== null
-        ) {
-          const neighbors = [
-            (y + 1) * W + x,
-            (y - 1) * W + x,
-            y * W + ((x + 1) % W),
-            y * W + ((x - 1 + W) % W),
-          ];
-          let reactedWithSprite = false;
-          for (let n = 0; n < 4; n++) {
-            const nCell = this.cells[neighbors[n]];
-            if (nCell === 0) continue;
-            const nMat = unpackMat(nCell);
-            const nOwner = unpackOwner(nCell);
-            if (nMat === CellMat.SheepWool && roastMatCause !== null) {
-              if (this.roastTriggers.length < 12) {
-                this.roastTriggers.push({ x, y, cause: roastMatCause });
-              }
-              if (this.fxTriggers.length < 12) {
-                this.fxTriggers.push({
-                  fx: roastMatCause === 'LIGHTNING' ? 'SPARK_BURST' : 'STEAM_CLOUD',
-                  x,
-                  y,
-                });
-              }
-              this.cells[idx] = 0;
-              this.spriteColors[idx] = 0;
-              reactedWithSprite = true;
-              break;
-            }
-            if (isTransientSpriteMat(nMat) && nOwner !== owner) {
-              if (nMat === CellMat.InvulnMetal) {
-                continue;
-              }
-              if (isDragonSandMat(nMat)) {
+            } else if (isDragonSandMat(targetMat)) {
+              // Never self-damage or chemically transmute living Dragon Sand!
+              if (owner === CELL_OWNER_NEUTRAL || targetOwner !== owner) {
                 const dsRes = this.handleDragonSandContact(
                   mat,
                   owner,
-                  nMat,
-                  nOwner,
-                  x,
-                  y
+                  targetMat,
+                  targetOwner,
+                  targetX,
+                  targetY
                 );
                 if (dsRes.consumedSource) {
                   this.cells[idx] = 0;
                   this.spriteColors[idx] = 0;
-                  reactedWithSprite = true;
-                  break;
+                  continue;
                 }
-              } else {
-                const rule = WORKBOOK_REACTIONS.get(reactionKey(mat, nMat));
-                if (rule) {
-                  if (rule.fxSpawn && this.fxTriggers.length < 12) {
-                    this.fxTriggers.push({ fx: rule.fxSpawn, x, y });
-                  }
-                  if (rule.statusTarget && this.statusTriggers.length < 16) {
-                    this.statusTriggers.push({
-                      targetOwner: nOwner,
-                      status: rule.statusTarget,
-                      x,
-                      y,
-                      sourceMat: mat,
-                      damageMult: 1.0,
-                      isSuperEffective:
-                        rule.statusTarget === 'SUPER_STUN' ||
-                        rule.statusTarget === 'SILVER_BANE',
-                    });
-                  }
-                  this.cells[idx] =
-                    rule.nextSource === CellMat.Empty
-                      ? 0
-                      : packCell(rule.nextSource, owner, life, clock);
-                  reactedWithSprite = true;
-                  break;
-                }
+              }
+            } else if (
+              !isTransientSpriteMat(targetMat) ||
+              owner === CELL_OWNER_NEUTRAL ||
+              targetOwner !== owner
+            ) {
+              const rule = WORKBOOK_REACTIONS.get(reactionKey(mat, targetMat));
+              if (rule) {
+                this.applyCellularReactionRule(
+                  rule,
+                  idx,
+                  tIdx,
+                  targetX,
+                  targetY,
+                  mat,
+                  targetMat,
+                  owner,
+                  targetOwner,
+                  life,
+                  clock
+                );
+                continue;
               }
             }
           }
-          if (reactedWithSprite) continue;
-        }
 
-        if (targetMat === CellMat.Empty && tIdx !== idx) {
-          this.cells[tIdx] = packCell(mat, owner, life, clock);
-          this.spriteColors[tIdx] = this.spriteColors[idx];
-          this.cells[idx] = 0;
-          this.spriteColors[idx] = 0;
-        } else {
-          this.cells[idx] = packCell(mat, owner, life, clock);
+          // Check 4-cardinal adjacency for both physical sprites AND pooled sand-to-sand chemical reactions!
+          const roastMatCause = isRoastingMaterial(mat);
+          const neighbors = [
+            { nIdx: (y + 1) * W + x, nx: x, ny: y + 1 },
+            { nIdx: (y - 1) * W + x, nx: x, ny: y - 1 },
+            { nIdx: y * W + ((x + 1) % W), nx: (x + 1) % W, ny: y },
+            { nIdx: y * W + ((x - 1 + W) % W), nx: (x - 1 + W) % W, ny: y },
+          ];
+          let reactedWithNeighbor = false;
+          for (let n = 0; n < 4; n++) {
+            const { nIdx, nx, ny } = neighbors[n];
+            const nCell = this.cells[nIdx];
+            if (nCell === 0) continue;
+            const nMat = unpackMat(nCell);
+            if (nMat === mat) continue;
+            const nOwner = unpackOwner(nCell);
+
+            if (nMat === CellMat.SheepWool && roastMatCause !== null) {
+              if (this.roastTriggers.length < 12) {
+                this.roastTriggers.push({ x: nx, y: ny, cause: roastMatCause });
+              }
+              if (this.fxTriggers.length < 12) {
+                this.fxTriggers.push({
+                  fx: roastMatCause === 'LIGHTNING' ? 'SPARK_BURST' : 'STEAM_CLOUD',
+                  x: nx,
+                  y: ny,
+                });
+              }
+              this.cells[idx] = 0;
+              this.spriteColors[idx] = 0;
+              reactedWithNeighbor = true;
+              break;
+            }
+
+            if (isTransientSpriteMat(nMat)) {
+              if (
+                nOwner !== owner &&
+                (owner !== CELL_OWNER_NEUTRAL ||
+                  mat === CellMat.Lava ||
+                  mat === CellMat.IcicleShard ||
+                  roastMatCause !== null)
+              ) {
+                if (nMat === CellMat.InvulnMetal) continue;
+                if (isDragonSandMat(nMat)) {
+                  const dsRes = this.handleDragonSandContact(
+                    mat,
+                    owner,
+                    nMat,
+                    nOwner,
+                    nx,
+                    ny
+                  );
+                  if (dsRes.consumedSource) {
+                    this.cells[idx] = 0;
+                    this.spriteColors[idx] = 0;
+                    reactedWithNeighbor = true;
+                    break;
+                  }
+                } else {
+                  const rule = WORKBOOK_REACTIONS.get(reactionKey(mat, nMat));
+                  if (rule) {
+                    this.applyCellularReactionRule(
+                      rule,
+                      idx,
+                      nIdx,
+                      nx,
+                      ny,
+                      mat,
+                      nMat,
+                      owner,
+                      nOwner,
+                      life,
+                      clock
+                    );
+                    reactedWithNeighbor = true;
+                    break;
+                  }
+                }
+              }
+            } else {
+              // Pooled sand-to-sand chemical reaction across any cardinal boundary (e.g. Fire igniting floating Shadow-Oil or Acid pool!)
+              const sandRule = WORKBOOK_REACTIONS.get(reactionKey(mat, nMat));
+              if (sandRule) {
+                this.applyCellularReactionRule(
+                  sandRule,
+                  idx,
+                  nIdx,
+                  nx,
+                  ny,
+                  mat,
+                  nMat,
+                  owner,
+                  nOwner,
+                  life,
+                  clock
+                );
+                reactedWithNeighbor = true;
+                break;
+              }
+            }
+          }
+          if (reactedWithNeighbor) continue;
+
+          // Execute movement into empty cell OR density stratification swap (water sinking through oil!)
+          if (targetMat === CellMat.Empty && tIdx !== idx) {
+            this.cells[tIdx] = packCell(mat, owner, life, clock);
+            this.spriteColors[tIdx] = this.spriteColors[idx];
+            this.cells[idx] = 0;
+            this.spriteColors[idx] = 0;
+          } else if (tIdx !== idx && canDensitySwap(mat, targetMat)) {
+            const targetLife = unpackLife(targetCell);
+            const targetCol = this.spriteColors[tIdx];
+            const srcCol = this.spriteColors[idx];
+            this.cells[tIdx] = packCell(mat, owner, life, clock);
+            this.spriteColors[tIdx] = srcCol;
+            this.cells[idx] = packCell(targetMat, targetOwner, targetLife, clock);
+            this.spriteColors[idx] = targetCol;
+          } else {
+            this.cells[idx] = packCell(mat, owner, life, clock);
+          }
         }
+      }
+
+      let liveCount = 0;
+      for (let i = 0; i < this.cells.length; i++) {
+        if (this.cells[i] !== 0) liveCount++;
+      }
+      for (let i = 0; i < this.ballisticPool.length; i++) {
+        if (this.ballisticPool[i].active) liveCount++;
+      }
+      this.activeCellCount = liveCount;
+    }
+
+    /**
+     * Applies a matched `WorkbookReaction` rule between a source cell (`srcIdx`) and target cell (`dstIdx`),
+     * including volatile alchemical explosions when `rule.explosionRadius` is specified.
+     */
+    private applyCellularReactionRule(
+      rule: WorkbookReaction,
+      srcIdx: number,
+      dstIdx: number,
+      gx: number,
+      gy: number,
+      srcMat: CellMat,
+      dstMat: CellMat,
+      srcOwner: number,
+      dstOwner: number,
+      srcLife: number,
+      clock: number
+    ): void {
+      if (rule.fxSpawn && this.fxTriggers.length < 14) {
+        this.fxTriggers.push({ fx: rule.fxSpawn, x: gx, y: gy });
+      }
+      if (rule.statusTarget && this.statusTriggers.length < 16) {
+        this.statusTriggers.push({
+          targetOwner: dstOwner,
+          status: rule.statusTarget,
+          x: gx,
+          y: gy,
+          sourceMat: srcMat,
+          damageMult: 1.0,
+          isSuperEffective:
+            rule.statusTarget === 'SUPER_STUN' || rule.statusTarget === 'SILVER_BANE',
+        });
+      }
+
+      const activeOwner =
+        srcOwner !== CELL_OWNER_NEUTRAL ? srcOwner : dstOwner;
+
+      this.cells[srcIdx] =
+        rule.nextSource === CellMat.Empty
+          ? 0
+          : packCell(rule.nextSource, activeOwner, Math.max(90, srcLife), clock);
+      if (rule.nextSource === CellMat.Empty) {
+        this.spriteColors[srcIdx] = 0;
+      }
+
+      if (!isTransientSpriteMat(dstMat)) {
+        this.cells[dstIdx] =
+          rule.nextTarget === CellMat.Empty
+            ? 0
+            : packCell(rule.nextTarget, activeOwner, 155, clock);
+        this.spriteColors[dstIdx] = 0;
+      }
+
+      // Volatile Falling-Sand Chemistry Detonation!
+      if (rule.explosionRadius && rule.explosionRadius > 0) {
+        this.executeAlchemicalDetonation({
+          gx,
+          gy,
+          radius: rule.explosionRadius,
+          primaryMat: rule.explosionMat ?? rule.nextSource ?? CellMat.Fire,
+          secondaryMat: rule.explosionSecondaryMat ?? rule.nextTarget,
+          force: rule.explosionForce ?? 260,
+          owner: activeOwner,
+          label: rule.reactionLabel,
+        });
       }
     }
 
-    let liveCount = 0;
-    for (let i = 0; i < this.cells.length; i++) {
-      if (this.cells[i] !== 0) liveCount++;
+    /**
+     * Executes an in-grid alchemical detonation when two volatile falling-sand materials react
+     * (e.g., VenomAcid + Fire, DarkShadow Oil + Fire/Lightning, ArcaneAether + Hellfire/Lava,
+     * or Hellfire + SeaWater). Converts surrounding volatile sand, spawns ballistic sparks,
+     * and queues a `CellularExplosionTrigger` for arena physics & HUD feedback.
+     */
+    public executeAlchemicalDetonation(params: {
+      gx: number;
+      gy: number;
+      radius: number;
+      primaryMat: CellMat;
+      secondaryMat?: CellMat;
+      force: number;
+      owner: number;
+      label?: string;
+    }): void {
+      const {
+        gx,
+        gy,
+        radius,
+        primaryMat,
+        secondaryMat,
+        force,
+        owner,
+        label,
+      } = params;
+
+      // Deduplicate nearby explosion triggers in the same frame so a big pool ignites smoothly
+      const alreadyQueuedNearby = this.explosionTriggers.some(
+        (e) => Math.hypot(e.x - gx, e.y - gy) < radius * 1.4
+      );
+
+      const r2 = radius * radius;
+      for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          const d2 = dx * dx + dy * dy;
+          if (d2 > r2) continue;
+          const tx = ((gx + dx) % this.width + this.width) % this.width;
+          const ty = gy + dy;
+          if (ty < 2 || ty >= this.height - 2) continue;
+
+          const existing = this.getMat(tx, ty);
+          if (
+            existing === CellMat.CrownToken ||
+            existing === CellMat.BoneToken ||
+            existing === CellMat.InvulnMetal
+          ) {
+            continue;
+          }
+          if (existing === CellMat.SheepWool) {
+            const roastCause = isRoastingMaterial(primaryMat);
+            if (roastCause && this.roastTriggers.length < 12) {
+              this.roastTriggers.push({ x: tx, y: ty, cause: roastCause });
+            }
+            continue;
+          }
+          if (isDragonSandMat(existing)) {
+            const exOwner = unpackOwner(this.cells[this.index(tx, ty)]);
+            this.handleDragonSandContact(primaryMat, owner, existing, exOwner, tx, ty);
+            continue;
+          }
+          if (isTransientSpriteMat(existing)) {
+            continue;
+          }
+          // Crumble CrackedBasalt or Obsidian caught inside an alchemical blast
+          if (existing === CellMat.CrackedBasalt || existing === CellMat.Obsidian) {
+            if (d2 <= r2 * 0.65) {
+              this.setCell(tx, ty, CellMat.CinderAsh, owner, 140);
+            }
+            continue;
+          }
+          if (isSolidTerrainMat(existing, this.cloudPhaseSolid)) {
+            continue;
+          }
+
+          // Fill blast cavity with reacting primary & secondary alchemy products
+          if (d2 <= r2 * 0.55 || this.prng.nextFloat() < 0.65) {
+            const chosenMat =
+              secondaryMat !== undefined &&
+              secondaryMat !== CellMat.Empty &&
+              (dx + dy) % 2 !== 0
+                ? secondaryMat
+                : primaryMat;
+            if (chosenMat !== CellMat.Empty) {
+              this.setCell(tx, ty, chosenMat, owner, 135);
+            }
+          }
+        }
+      }
+
+      if (!alreadyQueuedNearby && this.explosionTriggers.length < 8) {
+        this.explosionTriggers.push({
+          x: gx,
+          y: gy,
+          radiusGrid: radius,
+          force,
+          mat: primaryMat,
+          secondaryMat,
+          owner,
+          label,
+        });
+
+        const pal = MAT_PALETTES[primaryMat];
+        this.spawnPhysicalSpriteDebris(
+          gx * 4,
+          gy * 4,
+          primaryMat,
+          pal ? pal[0] : 0xffffffff,
+          8,
+          38,
+          owner
+        );
+      }
     }
-    for (let i = 0; i < this.ballisticPool.length; i++) {
-      if (this.ballisticPool[i].active) liveCount++;
-    }
-    this.activeCellCount = liveCount;
-  }
 
   // ==========================================================================
   // RENDER CELLULAR GRID & BALLISTIC PIXELS INTO PIXELFX FRAMEBUFFER

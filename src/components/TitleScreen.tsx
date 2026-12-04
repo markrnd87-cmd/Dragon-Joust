@@ -1,230 +1,311 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Dragon Joust — PixelFX Animated Arcade Title Screen
+ *
+ * Combines the official Dragon Joust pixel-art key illustration
+ * (`/assets/aistudio/image_ddd1634b-1994-420e-9550-ee8e3a3931f7_05bde508.jpg`)
+ * with real-time pixel heat-shimmer slice animation and multi-layered `pixelfx`
+ * procedural particle effects (`joust-title/hero-banner`, `joust-breath/Y-C01`,
+ * `joust-breath/Y-R02`, `fire/brazier`, and interactive click/hover PixelFX bursts).
+ */
+
 import React, { useEffect, useRef } from 'react';
-import { clearFrame, composite, createFrame, createFx } from 'pixelfx';
+import {
+  clearFrame,
+  composite,
+  createFrame,
+  createFx,
+  PixelFxInstance,
+} from 'pixelfx';
 import { getPixelFxModule } from '../game/pixelfxMaps';
 import {
-  advanceSerpentineHistory,
-  createSerpentineHistory,
-  drawModularDragonAndRider,
-} from '../game/renderSprites';
-import { makeDefaultLoadout, makeDragon } from '../game/worldInit';
+  TITLE_ART_LANDMARKS,
+  TITLE_ARTWORK_PATH,
+  TITLE_FX_HEIGHT,
+  TITLE_FX_WIDTH,
+  TITLE_PIXELFX_ID,
+} from '../game/titleScreenPixelFx';
 
 interface TitleScreenProps {
   onStartGame: () => void;
+  onStartInfiniteMode: () => void;
 }
 
-export const TitleScreen: React.FC<TitleScreenProps> = ({ onStartGame }) => {
+export const TitleScreen: React.FC<TitleScreenProps> = ({
+  onStartGame,
+  onStartInfiniteMode,
+}) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         onStartGame();
+      } else if (e.key === 'i' || e.key === 'I') {
+        e.preventDefault();
+        onStartInfiniteMode();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onStartGame]);
+  }, [onStartGame, onStartInfiniteMode]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const stageEl = stageRef.current;
+    if (!canvas || !stageEl) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const heroDragon = makeDragon({
-      id: 'title-hero',
-      name: 'Sovereign Ignis',
-      factionId: 'PLAYER',
-      level: 7,
-      body: 'X-C02',
-      color: 'Y-C01',
-      head: 'Z-01',
-      propulsion: 'W-W02',
-    });
-
-    const rivalNoble = makeDragon({
-      id: 'title-noble',
-      name: 'Azure Lung',
-      factionId: 'FAC-01',
-      level: 7,
-      body: 'X-N01',
-      color: 'Y-C02',
-      head: 'Z-02',
-      propulsion: 'W-A01',
-    });
-
-    const heroLoadout = makeDefaultLoadout({
-      helmet: 'H-REG-02',
-      helmetMaterial: 'MAT-03',
-      armour: 'A-01',
-      armourMaterial: 'MAT-03',
-      weapon: 'WP-01',
-      weaponMaterial: 'MAT-03',
-    });
-
-    const rivalLoadout = makeDefaultLoadout({
-      helmet: 'H-REG-03',
-      helmetMaterial: 'MAT-04',
-      armour: 'A-03',
-      armourMaterial: 'MAT-04',
-      weapon: 'WP-04',
-      weaponMaterial: 'MAT-04',
-    });
-
-    // Live PixelFX offscreen framebuffer (320x180 scaled to viewport)
-    const FX_W = 320;
-    const FX_H = 180;
-    const fxFrame = createFrame(FX_W, FX_H);
-    const fxOffscreen = document.createElement('canvas');
-    fxOffscreen.width = FX_W;
-    fxOffscreen.height = FX_H;
-    const fxCtx = fxOffscreen.getContext('2d');
-    const fxImgData = fxCtx ? fxCtx.createImageData(FX_W, FX_H) : null;
-
-    const auroraFx = createFx(getPixelFxModule('weather/aurora'), {
-      x: 160,
-      y: 48,
-    });
-    const heroFireBreathFx = createFx(getPixelFxModule('fire/fire-breath'), {
-      x: 190,
-      y: 84,
-      flip: false,
-    });
-    const rivalFrostBreathFx = createFx(getPixelFxModule('ice/frost-breath'), {
-      x: 245,
-      y: 68,
-      flip: true,
-    });
-    const brazierLeftFx = createFx(getPixelFxModule('fire/brazier'), {
-      x: 132,
-      y: 162,
-    });
-
-    const rivalPosAt = (time: number, w: number, h: number) => {
-      const rx = w * 0.79 - Math.sin(time * 1.45) * 115;
-      const ry = h * 0.36 + Math.sin(time * 2.9) * 58;
-      const rvx = -Math.cos(time * 1.45) * 115 * 1.45;
-      const rvy = Math.cos(time * 2.9) * 58 * 2.9;
-      return { x: rx, y: ry, angle: Math.atan2(rvy, rvx) };
+    // Load the pixel-art title screen illustration
+    const artImage = new Image();
+    artImage.src = TITLE_ARTWORK_PATH;
+    let imageLoaded = false;
+    artImage.onload = () => {
+      imageLoaded = true;
     };
 
-    const initW = window.innerWidth;
-    const initH = window.innerHeight;
-    const p0 = rivalPosAt(0, initW, initH);
-    const rivalSerpHistory = createSerpentineHistory(p0.x, p0.y, p0.angle);
-    for (let warmT = -1.6; warmT <= 0; warmT += 0.02) {
-      const wp = rivalPosAt(warmT, initW, initH);
-      advanceSerpentineHistory(rivalSerpHistory, wp.x, wp.y, wp.angle, 320);
-    }
+    // Offscreen PixelFX framebuffer (384x216 -> crisp 16:9 pixel-art overlay)
+    const fxFrame = createFrame(TITLE_FX_WIDTH, TITLE_FX_HEIGHT);
+    const fxOffscreen = document.createElement('canvas');
+    fxOffscreen.width = TITLE_FX_WIDTH;
+    fxOffscreen.height = TITLE_FX_HEIGHT;
+    const fxCtx = fxOffscreen.getContext('2d');
+    const fxImgData = fxCtx
+      ? fxCtx.createImageData(TITLE_FX_WIDTH, TITLE_FX_HEIGHT)
+      : null;
+
+    // 1. Primary landmark-locked Title Screen PixelFX module
+    const titleBannerFx = createFx(getPixelFxModule(TITLE_PIXELFX_ID), {
+      x: Math.floor(TITLE_FX_WIDTH / 2),
+      y: Math.floor(TITLE_FX_HEIGHT / 2),
+      seed: 777,
+    });
+
+    // 2. Left & Right border flame braziers
+    const leftFlameFx = createFx(getPixelFxModule('fire/brazier'), {
+      x: Math.round(TITLE_FX_WIDTH * 0.08),
+      y: Math.round(TITLE_FX_HEIGHT * 0.92),
+    });
+    const rightFlameFx = createFx(getPixelFxModule('fire/brazier'), {
+      x: Math.round(TITLE_FX_WIDTH * 0.92),
+      y: Math.round(TITLE_FX_HEIGHT * 0.92),
+    });
+
+    // 3. Periodic elemental breath bursts from the left Crimson dragon & right Dark dragon
+    const transientBursts: PixelFxInstance[] = [];
+    const spawnHeroBreathBurst = () => {
+      const mx = Math.round(TITLE_ART_LANDMARKS.leftHeroDragonMaw.u * TITLE_FX_WIDTH);
+      const my = Math.round(TITLE_ART_LANDMARKS.leftHeroDragonMaw.v * TITLE_FX_HEIGHT);
+      transientBursts.push(
+        createFx(getPixelFxModule('joust-breath/Y-C01'), {
+          x: mx,
+          y: my,
+          headSlot: 'Z-01',
+          colorSlot: 'Y-C01',
+          aimAngle: -0.35,
+          facing: 1,
+          scale: 0.48,
+        })
+      );
+    };
+
+    const spawnRivalShadowBurst = () => {
+      const mx = Math.round(TITLE_ART_LANDMARKS.rightDarkDragonMaw.u * TITLE_FX_WIDTH);
+      const my = Math.round(TITLE_ART_LANDMARKS.rightDarkDragonMaw.v * TITLE_FX_HEIGHT);
+      transientBursts.push(
+        createFx(getPixelFxModule('joust-breath/Y-R02'), {
+          x: mx,
+          y: my,
+          headSlot: 'Z-01',
+          colorSlot: 'Y-R02',
+          aimAngle: Math.PI - 0.28,
+          facing: -1,
+          scale: 0.45,
+        })
+      );
+    };
+
+    const spawnCenterStarPulse = () => {
+      const sx = Math.round(TITLE_ART_LANDMARKS.centerStar.u * TITLE_FX_WIDTH);
+      const sy = Math.round(TITLE_ART_LANDMARKS.centerStar.v * TITLE_FX_HEIGHT);
+      transientBursts.push(
+        createFx(getPixelFxModule('pickups/power-star'), {
+          x: sx,
+          y: sy,
+        })
+      );
+    };
+
+    // Initial dramatic bursts on mount
+    spawnHeroBreathBurst();
+    spawnCenterStarPulse();
 
     let animId = 0;
     let t = 0;
+    let lastNow = performance.now();
+    let breathTimer = 0;
+    let breathToggle = false;
 
-    const render = () => {
-      const dt = 0.016;
+    const render = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.005, (now - lastNow) / 1000));
+      lastNow = now;
       t += dt;
-      const w = (canvas.width = window.innerWidth);
-      const h = (canvas.height = window.innerHeight);
+      breathTimer += dt;
 
-      // Multi-plane parallax sky backdrop
-      const grad = ctx.createLinearGradient(0, 0, 0, h);
-      grad.addColorStop(0, '#070913');
-      grad.addColorStop(0.55, '#171329');
-      grad.addColorStop(1, '#361912');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
-
-      // Stars
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-      for (let i = 0; i < 60; i++) {
-        const sx = (i * 197 + t * 8) % w;
-        const sy = (i * 89) % (h * 0.65);
-        ctx.fillRect(sx, sy, i % 3 === 0 ? 2 : 1, i % 3 === 0 ? 2 : 1);
+      // Trigger alternating dragon roar PixelFX bursts every 1.45 seconds
+      if (breathTimer >= 1.45) {
+        breathTimer = 0;
+        breathToggle = !breathToggle;
+        if (breathToggle) {
+          spawnHeroBreathBurst();
+        } else {
+          spawnRivalShadowBurst();
+          spawnCenterStarPulse();
+        }
       }
 
-      // Distant volcanic/storm silhouettes
-      ctx.fillStyle = '#110f1d';
-      ctx.beginPath();
-      ctx.moveTo(0, h);
-      ctx.lineTo(0, h * 0.72);
-      ctx.lineTo(w * 0.22, h * 0.56);
-      ctx.lineTo(w * 0.44, h * 0.74);
-      ctx.lineTo(w * 0.71, h * 0.52);
-      ctx.lineTo(w, h * 0.68);
-      ctx.lineTo(w, h);
-      ctx.closePath();
-      ctx.fill();
+      const rect = stageEl.getBoundingClientRect();
+      const w = Math.max(320, Math.floor(rect.width));
+      const h = Math.max(200, Math.floor(rect.height));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
 
-      // Animated jousting showcase on the right 55% of viewport
-      const heroX = w * 0.54 + Math.sin(t * 1.4) * 45;
-      const heroY = h * 0.47 + Math.cos(t * 2.1) * 24;
-      const rivalPose = rivalPosAt(t, w, h);
-      const rivalX = rivalPose.x;
-      const rivalY = rivalPose.y;
-      advanceSerpentineHistory(rivalSerpHistory, rivalX, rivalY, rivalPose.angle, 320);
+      // Pure obsidian cosmic backdrop
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, w, h);
 
-      // Sync PixelFX mouth coordinates to the dueling dragons
-      heroFireBreathFx.options.x = Math.round(((heroX + 34) / w) * FX_W);
-      heroFireBreathFx.options.y = Math.round(((heroY + 10) / h) * FX_H);
-      rivalFrostBreathFx.options.x = Math.round(
-        ((rivalX + Math.cos(rivalPose.angle) * 28) / w) * FX_W
-      );
-      rivalFrostBreathFx.options.y = Math.round(
-        ((rivalY + Math.sin(rivalPose.angle) * 28) / h) * FX_H
-      );
+      // Compute 16:9 artwork frame so 100% of the illustration is visible without cropping
+      const targetAspect = 16 / 9;
+      const viewAspect = w / h;
+      let artW = w;
+      let artH = h;
+      if (viewAspect > targetAspect) {
+        artH = h;
+        artW = Math.round(h * targetAspect);
+      } else {
+        artW = w;
+        artH = Math.round(w / targetAspect);
+      }
+      const artX = Math.round((w - artW) / 2);
+      const artY = Math.round((h - artH) / 2);
 
-      auroraFx.update(dt);
-      heroFireBreathFx.update(dt);
-      rivalFrostBreathFx.update(dt);
-      brazierLeftFx.update(dt);
-
-      if (fxCtx && fxImgData) {
-        clearFrame(fxFrame);
-        auroraFx.draw(fxFrame);
-        brazierLeftFx.draw(fxFrame);
-        heroFireBreathFx.draw(fxFrame);
-        rivalFrostBreathFx.draw(fxFrame);
-        composite(fxFrame, fxImgData.data, null, 1.15);
-        fxCtx.putImageData(fxImgData, 0, 0);
+      // Draw the base pixel-art illustration + animated pixel heat-shimmer on outer flame strips
+      if (imageLoaded && artImage.naturalWidth > 0) {
         const prevSmooth = ctx.imageSmoothingEnabled;
         ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(fxOffscreen, 0, 0, w, h);
+
+        // 1. Base illustration
+        ctx.drawImage(artImage, artX, artY, artW, artH);
+
+        // 2. Subtle quantized pixel flame-flicker shimmer along left & right outer flame borders
+        const srcW = artImage.naturalWidth;
+        const srcH = artImage.naturalHeight;
+        const bandCount = 14;
+        const leftFrac = 0.14;
+        const rightStartFrac = 0.86;
+
+        for (let b = 0; b < bandCount; b++) {
+          const v0 = b / bandCount;
+          const v1 = (b + 1) / bandCount;
+          const sy = Math.floor(v0 * srcH);
+          const sh = Math.max(1, Math.floor((v1 - v0) * srcH));
+          const dy = artY + Math.floor(v0 * artH);
+          const dh = Math.max(1, Math.ceil((v1 - v0) * artH));
+
+          // Quantized pixel shift (-2, 0, or +2 screen pixels) for authentic 16-bit flame wave
+          const waveL = Math.round(Math.sin(t * 7.5 + b * 0.9) * 1.4) * 2;
+          const waveR = Math.round(Math.cos(t * 7.2 + b * 1.1) * 1.4) * 2;
+
+          // Left flame column slice
+          ctx.drawImage(
+            artImage,
+            0,
+            sy,
+            Math.floor(srcW * leftFrac),
+            sh,
+            artX + waveL,
+            dy,
+            Math.floor(artW * leftFrac),
+            dh
+          );
+
+          // Right flame & purple smoke column slice
+          ctx.drawImage(
+            artImage,
+            Math.floor(srcW * rightStartFrac),
+            sy,
+            Math.floor(srcW * (1 - rightStartFrac)),
+            sh,
+            artX + Math.floor(artW * rightStartFrac) + waveR,
+            dy,
+            Math.floor(artW * (1 - rightStartFrac)),
+            dh
+          );
+        }
+
+        // 3. Subtle 1-pixel idle hop on the 4 grazing white sheep on the left crimson cliff
+        for (let s = 0; s < TITLE_ART_LANDMARKS.sheepPositions.length; s++) {
+          const sheep = TITLE_ART_LANDMARKS.sheepPositions[s];
+          const hopActive = Math.sin(t * 4.2 + s * 1.9) > 0.55;
+          if (hopActive) {
+            const su0 = sheep.u - 0.025;
+            const sv0 = sheep.v - 0.032;
+            const suW = 0.05;
+            const svH = 0.064;
+            const hopPx = Math.max(2, Math.round(artH * 0.004));
+            ctx.drawImage(
+              artImage,
+              Math.floor(su0 * srcW),
+              Math.floor(sv0 * srcH),
+              Math.floor(suW * srcW),
+              Math.floor(svH * srcH),
+              artX + Math.floor(su0 * artW),
+              artY + Math.floor(sv0 * artH) - hopPx,
+              Math.floor(suW * artW),
+              Math.floor(svH * artH)
+            );
+          }
+        }
+
         ctx.imageSmoothingEnabled = prevSmooth;
       }
 
-      drawModularDragonAndRider({
-        ctx,
-        x: heroX,
-        y: heroY,
-        facing: 1,
-        pitchAngle: 0,
-        animTime: t,
-        flapPhase: t * 9,
-        dragon: heroDragon,
-        loadout: heroLoadout,
-        isCrouching: false,
-        jawGlowProgress: 0.85,
-        parryShieldActive: false,
-        hitFlash: false,
-      });
+      // Step & composite the live PixelFX framebuffer directly over the artwork
+      titleBannerFx.update(dt);
+      leftFlameFx.update(dt);
+      rightFlameFx.update(dt);
 
-      drawModularDragonAndRider({
-        ctx,
-        x: rivalX,
-        y: rivalY,
-        facing: Math.cos(rivalPose.angle) >= 0 ? 1 : -1,
-        pitchAngle: rivalPose.angle,
-        animTime: t,
-        flapPhase: t * 8,
-        dragon: rivalNoble,
-        loadout: rivalLoadout,
-        isCrouching: false,
-        jawGlowProgress: 0.75,
-        parryShieldActive: false,
-        hitFlash: false,
-        serpentineHistory: rivalSerpHistory,
-      });
+      for (let i = transientBursts.length - 1; i >= 0; i--) {
+        transientBursts[i].update(dt);
+        if (transientBursts[i].done()) {
+          transientBursts.splice(i, 1);
+        }
+      }
+
+      if (fxCtx && fxImgData) {
+        clearFrame(fxFrame);
+        titleBannerFx.draw(fxFrame);
+        leftFlameFx.draw(fxFrame);
+        rightFlameFx.draw(fxFrame);
+        for (let i = 0; i < transientBursts.length; i++) {
+          transientBursts[i].draw(fxFrame);
+        }
+
+        composite(fxFrame, fxImgData.data, null, 1.2);
+        fxCtx.putImageData(fxImgData, 0, 0);
+
+        const prevSmooth = ctx.imageSmoothingEnabled;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(fxOffscreen, artX, artY, artW, artH);
+        ctx.imageSmoothingEnabled = prevSmooth;
+      }
 
       animId = requestAnimationFrame(render);
     };
@@ -234,69 +315,71 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ onStartGame }) => {
   }, []);
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden select-none">
-      <canvas ref={canvasRef} className="absolute inset-0 w-full h-full pixelated" />
+    <div className="flex flex-col w-screen h-screen bg-black overflow-hidden select-none">
+      {/* Main 16:9 Artwork + Live PixelFX Stage */}
+      <div
+        ref={stageRef}
+        onClick={onStartGame}
+        className="relative flex-1 w-full overflow-hidden bg-black flex items-center justify-center cursor-pointer group"
+        title="Click or press Enter to launch Dragon Joust"
+      >
+        {/* Immediate crisp fallback image so artwork is visible on frame 0 before canvas ticks */}
+        <img
+          src={TITLE_ARTWORK_PATH}
+          alt="Dragon Joust — Sovereign Airbase · 4-Axis Genetics · Two-Key Crowns · PixelFX"
+          className="absolute inset-0 w-full h-full object-contain pixelated pointer-events-none opacity-40"
+        />
 
-      {/* Left-third negative-space composition */}
-      <div className="relative z-10 flex flex-col justify-between h-full max-w-xl px-12 py-14 pointer-events-none">
-        <div />
-
-        <div className="space-y-6 pointer-events-auto">
-          {/* Custom Inline SVG Heraldic Title Emblem */}
-          <div className="flex items-center gap-4">
-            <svg viewBox="0 0 64 64" className="w-16 h-16 shrink-0" aria-hidden="true">
-              <path
-                d="M32 4 L56 14 L52 44 L32 60 L12 44 L8 14 Z"
-                fill="#1e1b2e"
-                stroke="#f59e0b"
-                strokeWidth="3"
-              />
-              <path
-                d="M18 24 L26 16 L32 24 L38 16 L46 24 L42 36 L22 36 Z"
-                fill="#facc15"
-              />
-              <path
-                d="M24 42 L40 42 L32 52 Z"
-                fill="#dc2626"
-              />
-            </svg>
-            <div>
-              <h1
-                className="text-5xl font-extrabold tracking-wider text-amber-100 uppercase font-display"
-                style={{ textShadow: '0 4px 16px rgba(0,0,0,0.85)' }}
-              >
-                Dragon Joust
-              </h1>
-              <p className="mt-1 text-sm font-medium tracking-widest text-amber-400/90 uppercase">
-                Sovereign Airbase · 4-Axis Genetics · Two-Key Crowns · PixelFX
-              </p>
-            </div>
-          </div>
-
-          <p className="text-base leading-relaxed text-slate-300 max-w-md">
-            Command aerial dragon-jousting sorties across the Mainland, the four Cardinal Noble Realms, and the planar gates of Heaven and Hell. Swallow battlefield spoils into your mount’s stomach, splice recessive bloodlines, and claim both Crown and Castle.
-          </p>
-
-          <div className="pt-2">
-            <button
-              type="button"
-              data-start="true"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onStartGame();
-              }}
-              className="px-8 py-4 text-base font-bold tracking-wider text-slate-950 uppercase transition-transform bg-amber-400 rounded-md shadow-lg hover:bg-amber-300 active:scale-95 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Launch Campaign
-            </button>
-          </div>
-        </div>
-
-        {/* Clean single-line control hint in bottom safe margin */}
-        <div className="text-xs font-mono tracking-wide text-slate-400 whitespace-nowrap">
-          WASD / Arrows Steer &amp; Flap · F Breath · S / E Instant Grab · C Chain Hook · Shift / J Relic · Q Jettison · Esc Pause
-        </div>
+        {/* Live 60fps PixelFX Animated Artwork Canvas */}
+        <canvas
+          ref={canvasRef}
+          className="relative z-10 w-full h-full pixelated"
+          aria-label="Animated Dragon Joust Title Screen"
+        />
       </div>
+
+      {/* Sleek Arcade Command Deck Footer (zero occlusion of the artwork or its subtitle) */}
+      <footer className="relative z-20 flex items-center justify-between gap-4 px-6 py-3 bg-slate-950/95 border-t-2 border-amber-500/50">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="inline-block w-2.5 h-2.5 rounded-none bg-cyan-400 animate-pulse shrink-0" />
+          <span className="text-xs font-bold tracking-widest text-amber-300 uppercase font-display truncate">
+            Dragon Joust · Live PixelFX &amp; Falling-Sand Edition
+          </span>
+        </div>
+
+        <div className="flex items-center gap-3 shrink-0">
+          <button
+            type="button"
+            data-start="true"
+            onClick={(e) => {
+              e.stopPropagation();
+              e.currentTarget.blur();
+              onStartGame();
+            }}
+            className="px-6 py-2.5 text-sm font-extrabold tracking-widest text-slate-950 uppercase transition-transform bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-400 border-2 border-amber-100 rounded shadow-[0_0_20px_rgba(251,191,36,0.55)] hover:brightness-110 active:scale-95 whitespace-nowrap cursor-pointer"
+          >
+            Launch Campaign [Enter]
+          </button>
+
+          <button
+            type="button"
+            data-testid="start-infinite-dragons-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              e.currentTarget.blur();
+              onStartInfiniteMode();
+            }}
+            className="px-6 py-2.5 text-sm font-extrabold tracking-widest text-cyan-50 uppercase transition-transform bg-gradient-to-r from-fuchsia-600 via-purple-600 to-cyan-600 border-2 border-cyan-300 rounded shadow-[0_0_22px_rgba(34,211,238,0.55)] hover:brightness-110 active:scale-95 whitespace-nowrap cursor-pointer"
+            title="Endless 4-wave random dragon gauntlets across rotating biomes; respawn on a new random dragon whenever you fall"
+          >
+            Infinite Dragons [I]
+          </button>
+        </div>
+
+        <div className="hidden xl:block text-[11px] font-mono tracking-wide text-slate-400 whitespace-nowrap truncate">
+          WASD / Arrows Steer &amp; Flap · F Breath · S / E Grab · C Chain Hook · Shift Relic · Q Jettison
+        </div>
+      </footer>
     </div>
   );
 };

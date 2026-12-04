@@ -23,6 +23,15 @@ import {
   createCustomWeaponClashPixelFxModule,
 } from './customJoustPixelFx';
 import {
+  ALL_HEX_TERRAIN_KEYS,
+  createHexTerrainPixelFxModule,
+  getHexTerrainPixelFxId,
+} from './hexTilePixelFx';
+import {
+  createTitleScreenPixelFxModule,
+  TITLE_PIXELFX_ID,
+} from './titleScreenPixelFx';
+import {
   ColorSlotId,
   EnvironmentId,
   HeadSlotId,
@@ -408,9 +417,18 @@ const ALL_ENVIRONMENTS: EnvironmentId[] = [
 for (const envId of ALL_ENVIRONMENTS) {
   stockEffects[`joust-weather/${envId}`] = createCustomBiomeWeatherPixelFxModule(envId);
 }
+for (const hexKey of ALL_HEX_TERRAIN_KEYS) {
+  stockEffects[getHexTerrainPixelFxId(hexKey)] = createHexTerrainPixelFxModule(hexKey);
+}
+stockEffects[TITLE_PIXELFX_ID] = createTitleScreenPixelFxModule();
 
 export const PIXELFX_EFFECTS = stockEffects;
 export const PIXELFX_CATEGORIES: PixelFxCategory[] = [
+  {
+    id: 'joust-title',
+    name: 'Title Screen Artwork FX',
+    blurb: 'Landmark-mapped PixelFX animations for the Dragon Joust pixel-art title screen.',
+  },
   {
     id: 'joust-breath',
     name: 'Joust Breath (Sand+Hitbox)',
@@ -425,6 +443,11 @@ export const PIXELFX_CATEGORIES: PixelFxCategory[] = [
     id: 'joust-weather',
     name: 'Joust Biome Weather',
     blurb: 'Original full-screen 300x170 biome weather effects for all 8 environments.',
+  },
+  {
+    id: 'joust-hex',
+    name: 'World Map Hex Terrain',
+    blurb: 'Handcrafted animated pixel-art terrain hexes with 4 spatial variants per biome + Sea.',
   },
   ...stockCategories,
 ];
@@ -490,6 +513,7 @@ export const POI_PIXELFX: Record<PoiArchetypeId, string> = {
   'POI-06': 'spawn/soul-rise', // Dragon Graveyard
   'POI-07': 'water/wave-crash', // Mid-Sea Island Mini-Lair
   'POI-08': 'arcane/portal', // Planar Vault / Sanctum
+  'POI-09': 'arcane/rune-circle', // Egg-Stealing Dragon Nest / Brood-Lair
 };
 
 /**

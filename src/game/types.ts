@@ -166,7 +166,10 @@ export type PoiArchetypeId =
   | 'POI-05' // Unholy Altar / Rift
   | 'POI-06' // Dragon Graveyard
   | 'POI-07' // Mid-Sea Island Mini-Lair
-  | 'POI-08'; // Planar Vault / Sanctum
+  | 'POI-08' // Planar Vault / Sanctum
+  | 'POI-09'; // Egg-Stealing Dragon Nest / Brood-Lair
+
+export type EggRarityTier = 'Common' | 'Rare' | 'Mythic' | 'Planar';
 
 export type FactionId =
   | 'PLAYER'
@@ -287,7 +290,17 @@ export type CargoItem =
   | { id: string; kind: 'INTACT_BONE'; remains: IntactRemains; name: string; weight: number }
   | { id: string; kind: 'ROYAL'; royal: RoyalPerson; name: string; weight: number }
   | { id: string; kind: 'MONSTER'; monster: MonsterEntity; name: string; weight: number }
-  | { id: string; kind: 'CROWN'; crownId: string; name: string; weight: 1 };
+  | { id: string; kind: 'CROWN'; crownId: string; name: string; weight: 1 }
+  | {
+      id: string;
+      kind: 'DRAGON_EGG';
+      egg: EggItem;
+      rarity: EggRarityTier;
+      environmentId: EnvironmentId;
+      escapeLengthPx: number;
+      name: string;
+      weight: number;
+    };
 
 export interface EggItem {
   id: string;
@@ -347,6 +360,12 @@ export interface MapPoi {
   stolenCrownId: string | null; // Global Crown-Recovery flag
   planarGateOpenTurns: number; // 4 turns when ritual performed at Holy/Unholy POI
   depletedThisWeek: boolean;
+  nestEgg?: {
+    egg: EggItem;
+    rarity: EggRarityTier;
+    escapeLengthPx: number;
+    lairTitle: string;
+  };
 }
 
 export interface DragonKnightLeader {

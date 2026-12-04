@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArenaOutcome,
   ArenaSessionConfig,
@@ -61,6 +61,15 @@ import {
   makeDefaultLoadout,
   makeDragon,
 } from './game/worldInit';
+import {
+  generateInfiniteArenaStage,
+  generateRandomDragonAndRider,
+} from './game/infiniteDragons';
+import { WorldMapFlightDescriptor } from './game/worldMapFlight';
+import {
+  BIOME_EGG_LAIR_SETUPS,
+  createBiomeEggPoiConfig,
+} from './game/eggStealing';
 
 type AppLayer = 'TITLE' | 'WORLD_MAP' | 'LAIR_DASHBOARD' | 'MATRIX_INSPECTOR' | 'ARENA';
 
@@ -81,6 +90,7 @@ export default function App() {
     | { kind: 'POI'; poiId: string }
     | { kind: 'SETTLEMENT'; settlementId: string }
     | { kind: 'SANDBOX' }
+    | { kind: 'INFINITE' }
     | null
   >(null);
   const [lastOutcomeSummary, setLastOutcomeSummary] = useState<{
@@ -94,6 +104,48 @@ export default function App() {
   const [lairDashboardTab, setLairDashboardTab] = useState<LairDashboardTabId>(
     'TAB_GARRISON_MONSTERS_FERRY'
   );
+  const [activeMapFlight, setActiveMapFlight] = useState<{
+    descriptor: WorldMapFlightDescriptor;
+    onMidpoint?: () => void;
+    onComplete: () => void;
+  } | null>(null);
+  const flightIdSeqRef = useRef(0);
+
+  const launchMapFlight = (
+    descriptor: Omit<WorldMapFlightDescriptor, 'id'>,
+    onComplete: () => void,
+    onMidpoint?: () => void
+  ) => {
+    flightIdSeqRef.current += 1;
+    setActiveMapFlight({
+      descriptor: {
+        ...descriptor,
+        id: `map-flight-${flightIdSeqRef.current}`,
+      },
+      onMidpoint,
+      onComplete,
+    });
+  };
+
+  const handleFlightMidpoint = (flightId: string) => {
+    if (activeMapFlight && activeMapFlight.descriptor.id === flightId) {
+      activeMapFlight.onMidpoint?.();
+    }
+  };
+
+  const handleFlightComplete = (flightId: string) => {
+    if (!activeMapFlight || activeMapFlight.descriptor.id !== flightId) return;
+    const finish = activeMapFlight.onComplete;
+    setActiveMapFlight(null);
+    finish();
+  };
+
+  const handleSkipMapFlight = () => {
+    if (!activeMapFlight) return;
+    const finish = activeMapFlight.onComplete;
+    setActiveMapFlight(null);
+    finish();
+  };
 
   // Sync document.body.dataset.state with Game Shell state machine
   useEffect(() => {
@@ -131,9 +183,36 @@ export default function App() {
     setActiveLayer('WORLD_MAP');
   };
 
-  const handleLaunchManualSortieToPoi = (poi: MapPoi) => {
-    if (!selectedDragon) return;
+  const handleStartInfiniteMode = () => {
+    setIsPaused(false);
+    setLastOutcomeSummary(null);
+    const initialMount = generateRandomDragonAndRider(Math.random, {
+      level: 2,
+      factionId: 'PLAYER',
+      idPrefix: 'inf-init',
+    });
+    const stage1 = generateInfiniteArenaStage(Math.random, 1);
 
+    setArenaTargetRef({ kind: 'INFINITE' });
+    setArenaSession({
+      title: stage1.title,
+      environmentId: stage1.environmentId,
+      hexQ: 0,
+      hexR: 0,
+      playerDragon: initialMount.dragon,
+      playerRiderName: initialMount.riderName,
+      playerLoadout: initialMount.loadout,
+      waves: stage1.waves,
+      initialPickups: stage1.pickups,
+      floatingCrownId: null,
+      floatingCrownName: null,
+      infiniteMode: true,
+      initialStageNumber: 1,
+    });
+    setActiveLayer('ARENA');
+  };
+
+  const executeManualSortieToPoiNow = (poi: MapPoi, dragon: DragonEntity, loadout: RiderLoadout) => {
     const waves =
       poi.guardianDragons.length > 0
         ? poi.guardianDragons.map((d, idx) => ({
@@ -168,26 +247,83 @@ export default function App() {
       ? world.crowns.find((c) => c.id === poi.stolenCrownId) ?? null
       : null;
 
+    let eggStealConfig: ArenaSessionConfig['eggStealConfig'] = undefined;
+    let initialPickups = poi.lootCargo;
+    if (poi.archetypeId === 'POI-09') {
+      const lairSetup = BIOME_EGG_LAIR_SETUPS[poi.environmentId];
+      const existingEggCargo = poi.lootCargo.find(
+        (c): c is Extract<CargoItem, { kind: 'DRAGON_EGG' }> => c.kind === 'DRAGON_EGG'
+      );
+      const fallbackEggConfig = createBiomeEggPoiConfig(
+        poi.environmentId,
+        poi.id,
+        world.day
+      );
+      const eggCargo = existingEggCargo ?? fallbackEggConfig.eggCargo;
+      if (!existingEggCargo) {
+        initialPickups = [eggCargo, ...poi.lootCargo];
+      }
+      eggStealConfig = {
+        biomeSetup: lairSetup,
+        eggCargo,
+        rarity: eggCargo.rarity,
+        escapeLengthPx: eggCargo.escapeLengthPx,
+      };
+    }
+
     setArenaTargetRef({ kind: 'POI', poiId: poi.id });
     setArenaSession({
       title: poi.name,
       environmentId: poi.environmentId,
       hexQ: poi.hexQ,
       hexR: poi.hexR,
-      playerDragon: selectedDragon,
+      playerDragon: dragon,
       playerRiderName: world.factions.PLAYER.knight.name,
-      playerLoadout: selectedDragonLoadout,
+      playerLoadout: loadout,
       waves,
-      initialPickups: poi.lootCargo,
+      initialPickups,
       floatingCrownId: stolenCrown?.id ?? null,
       floatingCrownName: stolenCrown?.name ?? null,
+      eggStealConfig,
     });
     setActiveLayer('ARENA');
   };
 
-  const handleLaunchManualSortieToSettlement = (target: LairOrCastle) => {
-    if (!selectedDragon) return;
+  const handleLaunchManualSortieToPoi = (poi: MapPoi) => {
+    if (!selectedDragon || activeMapFlight) return;
+    const dragonSnapshot = selectedDragon;
+    const loadoutSnapshot = selectedDragonLoadout;
 
+    if (
+      poi.plane === activeSettlement.plane &&
+      (poi.hexQ !== activeSettlement.hexQ || poi.hexR !== activeSettlement.hexR)
+    ) {
+      launchMapFlight(
+        {
+          kind: 'OUTBOUND_SORTIE',
+          plane: poi.plane,
+          fromQ: activeSettlement.hexQ,
+          fromR: activeSettlement.hexR,
+          toQ: poi.hexQ,
+          toR: poi.hexR,
+          dragon: dragonSnapshot,
+          loadout: loadoutSnapshot,
+          durationSec: 1.05,
+          label: `${dragonSnapshot.name} flying to ${poi.name}`,
+        },
+        () => executeManualSortieToPoiNow(poi, dragonSnapshot, loadoutSnapshot)
+      );
+      return;
+    }
+
+    executeManualSortieToPoiNow(poi, dragonSnapshot, loadoutSnapshot);
+  };
+
+  const executeManualSortieToSettlementNow = (
+    target: LairOrCastle,
+    dragon: DragonEntity,
+    loadout: RiderLoadout
+  ) => {
     // Empty Lair Capture Rule (Section 7.1)
     if (target.garrisonDragons.length === 0) {
       setWorld((prev) => ({
@@ -224,9 +360,9 @@ export default function App() {
       environmentId: target.environmentId,
       hexQ: target.hexQ,
       hexR: target.hexR,
-      playerDragon: selectedDragon,
+      playerDragon: dragon,
       playerRiderName: world.factions.PLAYER.knight.name,
-      playerLoadout: selectedDragonLoadout,
+      playerLoadout: loadout,
       waves,
       initialPickups: [
         { id: `siege-sheep-${target.id}`, kind: 'SHEEP', name: 'Live Garrison Sheep', weight: 3 },
@@ -237,11 +373,54 @@ export default function App() {
     setActiveLayer('ARENA');
   };
 
+  const handleLaunchManualSortieToSettlement = (target: LairOrCastle) => {
+    if (!selectedDragon || activeMapFlight) return;
+    const dragonSnapshot = selectedDragon;
+    const loadoutSnapshot = selectedDragonLoadout;
+
+    if (
+      target.plane === activeSettlement.plane &&
+      (target.hexQ !== activeSettlement.hexQ || target.hexR !== activeSettlement.hexR)
+    ) {
+      launchMapFlight(
+        {
+          kind: 'OUTBOUND_SORTIE',
+          plane: target.plane,
+          fromQ: activeSettlement.hexQ,
+          fromR: activeSettlement.hexR,
+          toQ: target.hexQ,
+          toR: target.hexR,
+          dragon: dragonSnapshot,
+          loadout: loadoutSnapshot,
+          durationSec: 1.05,
+          label: `${dragonSnapshot.name} flying to Siege ${target.name}`,
+        },
+        () => executeManualSortieToSettlementNow(target, dragonSnapshot, loadoutSnapshot)
+      );
+      return;
+    }
+
+    executeManualSortieToSettlementNow(target, dragonSnapshot, loadoutSnapshot);
+  };
+
   const handleArenaComplete = (outcome: ArenaOutcome) => {
+    if (arenaSession?.infiniteMode || arenaTargetRef?.kind === 'INFINITE') {
+      setArenaSession(null);
+      setArenaTargetRef(null);
+      setActiveLayer('TITLE');
+      return;
+    }
+
     if (!arenaSession || !selectedDragon) {
       setActiveLayer('WORLD_MAP');
       return;
     }
+
+    const dragonSnapshot = selectedDragon;
+    const loadoutSnapshot = selectedDragonLoadout;
+    const sessionSnapshot = arenaSession;
+    const targetRefSnapshot = arenaTargetRef;
+    const homeSettlement = activeSettlement;
 
     setWorld((prev) => {
       let nextCrowns = [...prev.crowns];
@@ -281,7 +460,7 @@ export default function App() {
           holderType: 'KNIGHT',
           holderId: prev.factions.PLAYER.knight.id,
           factionId: 'PLAYER',
-          settlementId: activeSettlement.id,
+          settlementId: homeSettlement.id,
         });
         nextPois = nextPois.map((p) =>
           p.stolenCrownId === outcome.claimedCrownId ? { ...p, stolenCrownId: null } : p
@@ -291,19 +470,42 @@ export default function App() {
         );
       }
 
+      // If Player stole a Dragon Egg from an Egg-Stealing POI (POI-09), mark clutch depleted for the week
+      const stolenEggCargo = outcome.swallowedCargo.find(
+        (c): c is Extract<CargoItem, { kind: 'DRAGON_EGG' }> => c.kind === 'DRAGON_EGG'
+      );
+      if (stolenEggCargo && outcome.status !== 'DEFEATED') {
+        if (targetRefSnapshot?.kind === 'POI') {
+          nextPois = nextPois.map((p) =>
+            p.id === targetRefSnapshot.poiId
+              ? {
+                  ...p,
+                  depletedThisWeek: true,
+                  lootCargo: p.lootCargo.filter((c) => c.kind !== 'DRAGON_EGG'),
+                }
+              : p
+          );
+        }
+        logs.push(
+          `Day ${prev.day}: Stolen ${stolenEggCargo.name} (${stolenEggCargo.rarity} · ${Math.ceil(
+            stolenEggCargo.escapeLengthPx / 10
+          )}m escape gauntlet) carried safely in ${dragonSnapshot.name}'s stomach! Regurgitate at your Lair to incubate.`
+        );
+      }
+
       const nextSettlements = prev.settlements.map((s) => {
-        if (s.id === activeSettlement.id) {
+        if (s.id === homeSettlement.id) {
           if (outcome.status === 'DEFEATED') {
             // Dragon permadeath & atomic bond severance (P1 & P9)
             const remainingDragons = s.garrisonDragons.filter(
-              (d) => d.id !== selectedDragon.id
+              (d) => d.id !== dragonSnapshot.id
             );
-            const updatedCourt = severBondOnDragonDeath(s.royalCourt, selectedDragon.id);
+            const updatedCourt = severBondOnDragonDeath(s.royalCourt, dragonSnapshot.id);
             const updatedCrypt = outcome.playerDragonRemains
               ? [...s.cryptRemains, outcome.playerDragonRemains]
               : s.cryptRemains;
             logs.push(
-              `Day ${prev.day}: ${selectedDragon.name} suffered permadeath in ${arenaSession.title}. ${prev.factions.PLAYER.knight.name} bailed out wounded.`
+              `Day ${prev.day}: ${dragonSnapshot.name} suffered permadeath in ${sessionSnapshot.title}. ${prev.factions.PLAYER.knight.name} bailed out wounded.`
             );
             return {
               ...s,
@@ -314,7 +516,7 @@ export default function App() {
           } else {
             // Survived sortie: update HP, XP, swallowed cargo
             const updatedDragons = s.garrisonDragons.map((d) => {
-              if (d.id !== selectedDragon.id) return d;
+              if (d.id !== dragonSnapshot.id) return d;
               const leveled = grantDragonXp(
                 {
                   ...d,
@@ -327,7 +529,7 @@ export default function App() {
               return leveled;
             });
             logs.push(
-              `Day ${prev.day}: ${selectedDragon.name} returned from ${arenaSession.title} (${outcome.status}) with +${outcome.xpEarned} XP and ${outcome.swallowedCargo.length} stomach items.`
+              `Day ${prev.day}: ${dragonSnapshot.name} returned from ${sessionSnapshot.title} (${outcome.status}) with +${outcome.xpEarned} XP and ${outcome.swallowedCargo.length} stomach items.`
             );
             return {
               ...s,
@@ -339,8 +541,8 @@ export default function App() {
         // Flip conquered settlement ownership on full gauntlet VICTORY
         if (
           outcome.status === 'VICTORY' &&
-          arenaTargetRef?.kind === 'SETTLEMENT' &&
-          s.id === arenaTargetRef.settlementId
+          targetRefSnapshot?.kind === 'SETTLEMENT' &&
+          s.id === targetRefSnapshot.settlementId
         ) {
           logs.push(
             `Day ${prev.day}: Conquered ${s.name}! All stored treasury, pens, and facilities transferred.`
@@ -364,8 +566,8 @@ export default function App() {
       };
     });
 
-    setLastOutcomeSummary({
-      title: arenaSession.title,
+    const summary = {
+      title: sessionSnapshot.title,
       status: outcome.status,
       xpEarned: outcome.xpEarned,
       cargoCount: outcome.swallowedCargo.length,
@@ -375,103 +577,200 @@ export default function App() {
           : outcome.status === 'RETREATED'
           ? 'Tactical break-off executed. Mount escaped alive with all currently swallowed stomach cargo.'
           : 'Mount fell at 0 HP (Permadeath). Knight bailed out alive to the nearest owned Lair.',
-    });
+    };
+
+    const canAnimateReturn =
+      outcome.status !== 'DEFEATED' &&
+      targetRefSnapshot?.kind !== 'SANDBOX' &&
+      world.activePlaneView === homeSettlement.plane &&
+      (sessionSnapshot.hexQ !== homeSettlement.hexQ ||
+        sessionSnapshot.hexR !== homeSettlement.hexR);
+
     setActiveLayer('WORLD_MAP');
+
+    if (canAnimateReturn) {
+      const returningDragon: DragonEntity = {
+        ...dragonSnapshot,
+        hp: outcome.survivingHp,
+        stomachCargo: outcome.swallowedCargo,
+      };
+      launchMapFlight(
+        {
+          kind: 'RETURN_SORTIE',
+          plane: homeSettlement.plane,
+          fromQ: sessionSnapshot.hexQ,
+          fromR: sessionSnapshot.hexR,
+          toQ: homeSettlement.hexQ,
+          toR: homeSettlement.hexR,
+          dragon: returningDragon,
+          loadout: loadoutSnapshot,
+          durationSec: 1.05,
+          label: `${returningDragon.name} returning to ${homeSettlement.name}`,
+          hasCargoGlint:
+            outcome.swallowedCargo.length > 0 || Boolean(outcome.claimedCrownId),
+        },
+        () => setLastOutcomeSummary(summary)
+      );
+    } else {
+      setLastOutcomeSummary(summary);
+    }
   };
 
   // Parallel Dynasty Auto-Battle Sortie (P12)
   const handleLaunchAutoSortieToPoi = (poi: MapPoi, dragonId: string) => {
+    if (activeMapFlight) return;
     const dragon = activeSettlement.garrisonDragons.find((d) => d.id === dragonId);
     if (!dragon) return;
     const royal = activeSettlement.royalCourt.find((r) => r.id === dragon.bondedRoyalId);
+    const homeSettlementId = activeSettlement.id;
 
-    const res = resolveDeterministicAutoBattle({
-      seed: world.seed + world.day * 313 + poi.hexQ * 17,
-      attackerDragon: dragon,
-      attackerLoadout: royal ? royal.loadout : null,
-      defenderDragons: poi.guardianDragons,
-      defenderMonsters: poi.guardianMonsters,
-      availableLoot: poi.lootCargo,
-    });
-
-    setWorld((prev) => {
-      const nextSettlements = prev.settlements.map((s) => {
-        if (s.id !== activeSettlement.id) return s;
-        if (!res.victory) {
-          return {
-            ...s,
-            garrisonDragons: s.garrisonDragons.filter((d) => d.id !== dragonId),
-            royalCourt: severBondOnDragonDeath(s.royalCourt, dragonId).map((r) =>
-              r.id === royal?.id ? { ...r, woundedTurns: 2 } : r
-            ),
-            cryptRemains: res.droppedAttackerRemains
-              ? [...s.cryptRemains, res.droppedAttackerRemains]
-              : s.cryptRemains,
-          };
-        }
-        return {
-          ...s,
-          garrisonDragons: s.garrisonDragons.map((d) =>
-            d.id === dragonId
-              ? grantDragonXp(
-                  {
-                    ...d,
-                    hp: res.survivingHp,
-                    stomachCargo: res.swallowedCargo,
-                    hasFlownThisTurn: true,
-                  },
-                  res.xpGained
-                )
-              : d
-          ),
-        };
+    const commitAutoBattle = () => {
+      const res = resolveDeterministicAutoBattle({
+        seed: world.seed + world.day * 313 + poi.hexQ * 17,
+        attackerDragon: dragon,
+        attackerLoadout: royal ? royal.loadout : null,
+        defenderDragons: poi.guardianDragons,
+        defenderMonsters: poi.guardianMonsters,
+        availableLoot: poi.lootCargo,
       });
 
-      const msg = res.victory
-        ? `Day ${prev.day} Auto-Sortie: ${royal?.name ?? 'Rider'} & ${dragon.name} cleared ${poi.name} (+${res.xpGained} XP, ${res.swallowedCargo.length} cargo items swallowed).`
-        : `Day ${prev.day} Auto-Sortie Defeat: ${dragon.name} fell at ${poi.name}; ${royal?.name ?? 'Rider'} returned wounded.`;
+      setWorld((prev) => {
+        const nextSettlements = prev.settlements.map((s) => {
+          if (s.id !== homeSettlementId) return s;
+          if (!res.victory) {
+            return {
+              ...s,
+              garrisonDragons: s.garrisonDragons.filter((d) => d.id !== dragonId),
+              royalCourt: severBondOnDragonDeath(s.royalCourt, dragonId).map((r) =>
+                r.id === royal?.id ? { ...r, woundedTurns: 2 } : r
+              ),
+              cryptRemains: res.droppedAttackerRemains
+                ? [...s.cryptRemains, res.droppedAttackerRemains]
+                : s.cryptRemains,
+            };
+          }
+          return {
+            ...s,
+            garrisonDragons: s.garrisonDragons.map((d) =>
+              d.id === dragonId
+                ? grantDragonXp(
+                    {
+                      ...d,
+                      hp: res.survivingHp,
+                      stomachCargo: res.swallowedCargo,
+                      hasFlownThisTurn: true,
+                    },
+                    res.xpGained
+                  )
+                : d
+            ),
+          };
+        });
 
-      return {
-        ...prev,
-        settlements: nextSettlements,
-        combatLog: [msg, ...prev.combatLog],
-      };
-    });
+        const msg = res.victory
+          ? `Day ${prev.day} Auto-Sortie: ${royal?.name ?? 'Rider'} & ${dragon.name} cleared ${poi.name} (+${res.xpGained} XP, ${res.swallowedCargo.length} cargo items swallowed).`
+          : `Day ${prev.day} Auto-Sortie Defeat: ${dragon.name} fell at ${poi.name}; ${royal?.name ?? 'Rider'} returned wounded.`;
+
+        return {
+          ...prev,
+          settlements: nextSettlements,
+          combatLog: [msg, ...prev.combatLog],
+        };
+      });
+    };
+
+    if (
+      poi.plane === activeSettlement.plane &&
+      (poi.hexQ !== activeSettlement.hexQ || poi.hexR !== activeSettlement.hexR)
+    ) {
+      launchMapFlight(
+        {
+          kind: 'AUTO_ROUNDTRIP',
+          plane: poi.plane,
+          fromQ: activeSettlement.hexQ,
+          fromR: activeSettlement.hexR,
+          toQ: poi.hexQ,
+          toR: poi.hexR,
+          dragon,
+          loadout: royal ? royal.loadout : null,
+          durationSec: 0.85,
+          label: `${royal?.name ?? 'Rider'} & ${dragon.name} raiding ${poi.name}`,
+          hasCargoGlint: true,
+        },
+        commitAutoBattle
+      );
+      return;
+    }
+
+    commitAutoBattle();
   };
 
   // 2x Ferry One-Way Rebasing between owned Lairs/Castles (Section 6.2 & P8)
   const handleFerryRebaseDragon = (targetSettlement: LairOrCastle, dragonId: string) => {
+    if (activeMapFlight) return;
     const cap = LAIR_ARCHETYPE_CATALOG[targetSettlement.archetypeId].maxDragons;
     if (targetSettlement.garrisonDragons.length >= cap) return;
     const dragon = activeSettlement.garrisonDragons.find((d) => d.id === dragonId);
     if (!dragon) return;
+    const originSettlement = activeSettlement;
+    const bondedRoyal = originSettlement.royalCourt.find((r) => r.id === dragon.bondedRoyalId);
+    const ferryLoadout = bondedRoyal ? bondedRoyal.loadout : world.factions.PLAYER.knight.loadout;
 
-    setWorld((prev) => ({
-      ...prev,
-      selectedSettlementId: targetSettlement.id,
-      settlements: prev.settlements.map((s) => {
-        if (s.id === activeSettlement.id) {
-          return {
-            ...s,
-            garrisonDragons: s.garrisonDragons.filter((d) => d.id !== dragonId),
-          };
-        }
-        if (s.id === targetSettlement.id) {
-          return {
-            ...s,
-            garrisonDragons: [
-              ...s.garrisonDragons,
-              { ...dragon, hasFlownThisTurn: true },
-            ],
-          };
-        }
-        return s;
-      }),
-      combatLog: [
-        `Day ${prev.day} 2x Ferry Rebase: ${dragon.name} rebased from ${activeSettlement.name} to ${targetSettlement.name}.`,
-        ...prev.combatLog,
-      ],
-    }));
+    const commitFerryRebase = () => {
+      setWorld((prev) => ({
+        ...prev,
+        selectedSettlementId: targetSettlement.id,
+        selectedDragonId: dragon.id,
+        settlements: prev.settlements.map((s) => {
+          if (s.id === originSettlement.id) {
+            return {
+              ...s,
+              garrisonDragons: s.garrisonDragons.filter((d) => d.id !== dragonId),
+            };
+          }
+          if (s.id === targetSettlement.id) {
+            return {
+              ...s,
+              garrisonDragons: [
+                ...s.garrisonDragons,
+                { ...dragon, hasFlownThisTurn: true },
+              ],
+            };
+          }
+          return s;
+        }),
+        combatLog: [
+          `Day ${prev.day} 2x Ferry Rebase: ${dragon.name} rebased from ${originSettlement.name} to ${targetSettlement.name}.`,
+          ...prev.combatLog,
+        ],
+      }));
+    };
+
+    if (
+      activeLayer === 'WORLD_MAP' &&
+      targetSettlement.plane === originSettlement.plane &&
+      (targetSettlement.hexQ !== originSettlement.hexQ ||
+        targetSettlement.hexR !== originSettlement.hexR)
+    ) {
+      launchMapFlight(
+        {
+          kind: 'FERRY_REBASE',
+          plane: targetSettlement.plane,
+          fromQ: originSettlement.hexQ,
+          fromR: originSettlement.hexR,
+          toQ: targetSettlement.hexQ,
+          toR: targetSettlement.hexR,
+          dragon,
+          loadout: ferryLoadout,
+          durationSec: 1.15,
+          label: `${dragon.name} ferrying to ${targetSettlement.name}`,
+        },
+        commitFerryRebase
+      );
+      return;
+    }
+
+    commitFerryRebase();
   };
 
   // Planar Rituals at Holy/Unholy POIs (Paths 3 & 4, Heaven/Hell Gates & P10 Dynamic Top-4 Roster)
@@ -643,10 +942,19 @@ export default function App() {
           if (cargoItem.metalId === 'MET-04') updatedSet.treasury.bronzeIngots += cargoItem.quantity;
           if (cargoItem.metalId === 'MET-05') updatedSet.treasury.silverIngots += cargoItem.quantity;
           if (cargoItem.metalId === 'MET-06') updatedSet.treasury.goldIngots += cargoItem.quantity;
+        } else if (cargoItem.kind === 'DRAGON_EGG') {
+          updatedSet.hatcheryEggs = [...updatedSet.hatcheryEggs, cargoItem.egg];
         }
 
         return updatedSet;
       }),
+      combatLog:
+        cargoItem.kind === 'DRAGON_EGG'
+          ? [
+              `Day ${prev.day} Hatchery Deposit: Regurgitated stolen ${cargoItem.name} (${cargoItem.rarity}) into ${activeSettlement.name} Hatchery (${cargoItem.egg.turnsRemaining} days to hatch into ${cargoItem.egg.offspringTemplate.name})!`,
+              ...prev.combatLog,
+            ]
+          : prev.combatLog,
     }));
   };
 
@@ -1213,7 +1521,10 @@ export default function App() {
   return (
     <main className="relative w-screen h-screen overflow-hidden bg-slate-950">
       {activeLayer === 'TITLE' && (
-        <TitleScreen onStartGame={handleStartCampaign} />
+        <TitleScreen
+          onStartGame={handleStartCampaign}
+          onStartInfiniteMode={handleStartInfiniteMode}
+        />
       )}
 
       {activeLayer === 'WORLD_MAP' && (
@@ -1222,6 +1533,7 @@ export default function App() {
           activeSettlement={activeSettlement}
           selectedDragon={selectedDragon}
           selectedDragonLoadout={selectedDragonLoadout}
+          activeFlight={activeMapFlight?.descriptor ?? null}
           onSelectPlane={(plane: PlaneId) =>
             setWorld((prev) => ({ ...prev, activePlaneView: plane }))
           }
@@ -1249,6 +1561,9 @@ export default function App() {
           }}
           onOpenMatrixInspector={() => setActiveLayer('MATRIX_INSPECTOR')}
           onEndTurnDay={() => setWorld((prev) => advanceWorldTurn(prev))}
+          onFlightMidpoint={handleFlightMidpoint}
+          onFlightComplete={handleFlightComplete}
+          onSkipFlight={handleSkipMapFlight}
         />
       )}
 

@@ -8,18 +8,17 @@ import {
   LAIR_ARCHETYPE_CATALOG,
 } from '../game/catalogs';
 import {
-  DRAGON_COLOR_PIXELFX,
-  ENVIRONMENT_PIXELFX,
   LAIR_PIXELFX,
   POI_PIXELFX,
 } from '../game/pixelfxMaps';
+import { getHexTerrainPixelFxId } from '../game/hexTilePixelFx';
 import {
-  calculateCastleWeeklyTax,
   calculateHexDistance,
   calculateReturnHexRange,
   calculateStomachCapacity,
   calculateStomachCargoWeight,
 } from '../game/rules';
+import { WorldMapFlightDescriptor } from '../game/worldMapFlight';
 import {
   CardinalRealm,
   DragonEntity,
@@ -33,12 +32,14 @@ import {
 import { LairDashboardTabId } from './LairDashboard';
 import { PixelFxStage } from './PixelFxStage';
 import { SandDragonSpriteStage, SandResourceSpriteStage } from './SandSpriteStage';
+import { WorldHexCanvas } from './WorldHexCanvas';
 
 interface WorldHexMapProps {
   world: WorldState;
   activeSettlement: LairOrCastle;
   selectedDragon: DragonEntity | null;
   selectedDragonLoadout: RiderLoadout | null;
+  activeFlight: WorldMapFlightDescriptor | null;
   onSelectPlane: (plane: PlaneId) => void;
   onSelectSettlement: (settlementId: string) => void;
   onSelectDragon: (dragonId: string) => void;
@@ -53,6 +54,9 @@ interface WorldHexMapProps {
   onOpenLairDashboard: (tab?: LairDashboardTabId) => void;
   onOpenMatrixInspector: () => void;
   onEndTurnDay: () => void;
+  onFlightMidpoint?: (flightId: string) => void;
+  onFlightComplete?: (flightId: string) => void;
+  onSkipFlight?: () => void;
 }
 
 export interface HexTileCell {
@@ -70,16 +74,6 @@ function axialToPixel(q: number, r: number, centerX: number, centerY: number, he
   const x = centerX + hexRadius * (Math.sqrt(3) * q + (Math.sqrt(3) / 2) * r);
   const y = centerY + hexRadius * ((3 / 2) * r);
   return { x, y };
-}
-
-function hexPolygonPoints(radius: number): string {
-  const pts: string[] = [];
-  for (let i = 0; i < 6; i++) {
-    const angleDeg = 60 * i - 30;
-    const angleRad = (Math.PI / 180) * angleDeg;
-    pts.push(`${(radius * Math.cos(angleRad)).toFixed(1)},${(radius * Math.sin(angleRad)).toFixed(1)}`);
-  }
-  return pts.join(' ');
 }
 
 /**
@@ -214,6 +208,7 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
   activeSettlement,
   selectedDragon,
   selectedDragonLoadout,
+  activeFlight,
   onSelectPlane,
   onSelectSettlement,
   onSelectDragon,
@@ -225,6 +220,9 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
   onOpenLairDashboard,
   onOpenMatrixInspector,
   onEndTurnDay,
+  onFlightMidpoint,
+  onFlightComplete,
+  onSkipFlight,
 }) => {
   const [selectedHexCoords, setSelectedHexCoords] = useState<{ q: number; r: number }>({
     q: activeSettlement.hexQ,
@@ -351,22 +349,6 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
     ) ??
     hexCells[0];
 
-  const CX = 510;
-  const CY = 335;
-  const HEX_R = 35;
-  const outerHexPts = useMemo(() => hexPolygonPoints(HEX_R - 1.5), [HEX_R]);
-  const innerHexPts = useMemo(() => hexPolygonPoints(HEX_R - 6), [HEX_R]);
-
-  const originPixel = axialToPixel(
-    activeSettlement.hexQ,
-    activeSettlement.hexR,
-    CX,
-    CY,
-    HEX_R
-  );
-  const inspectedPixel = activeHexCell
-    ? axialToPixel(activeHexCell.q, activeHexCell.r, CX, CY, HEX_R)
-    : originPixel;
   const inspectedDist = activeHexCell
     ? calculateHexDistance(
         activeSettlement.hexQ,
@@ -375,6 +357,7 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
         activeHexCell.r
       )
     : 0;
+  const isFlightInProgress = Boolean(activeFlight);
 
   return (
     <div className="flex w-screen h-screen bg-slate-950 text-slate-100 overflow-hidden select-none">
@@ -560,538 +543,63 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
           </button>
         </div>
 
-        {/* Full-Bleed Rich Visual SVG Hex Grid */}
-        <svg
-          viewBox="0 0 1020 670"
-          className="w-full h-full"
-          aria-label="Strategic World Hex Map"
-        >
-          <g
-            transform={`translate(${CX + pan.x}, ${CY + pan.y}) scale(${zoom}) translate(${-CX}, ${-CY})`}
+        {/* Full-Bleed Live 60fps PixelFX Terrain Hex Map & Flying Dragon Canvas */}
+        <WorldHexCanvas
+          plane={world.activePlaneView}
+          hexCells={hexCells}
+          visiblePois={visiblePois}
+          visibleSettlements={visibleSettlements}
+          crowns={world.crowns}
+          activeSettlement={activeSettlement}
+          selectedDragon={selectedDragon}
+          selectedDragonLoadout={selectedDragonLoadout}
+          returnRange={returnRange}
+          ferryRange={ferryRange}
+          selectedHexCoords={selectedHexCoords}
+          hoveredHexCoords={hoveredHexCoords}
+          activeHexCell={activeHexCell}
+          zoom={zoom}
+          pan={pan}
+          showFogOfWar={showFogOfWar}
+          activeFlight={activeFlight}
+          onSelectHex={(cell) => {
+            setSelectedHexCoords({ q: cell.q, r: cell.r });
+            if (cell.settlement && cell.settlement.ownerFactionId === 'PLAYER') {
+              onSelectSettlement(cell.settlement.id);
+            }
+          }}
+          onHoverHex={setHoveredHexCoords}
+          onDoubleClickPoi={(poi) => {
+            if (!isFlightInProgress) {
+              onLaunchManualSortieToPoi(poi);
+            }
+          }}
+          onPanChange={setPan}
+          onZoomChange={setZoom}
+          onFlightMidpoint={onFlightMidpoint}
+          onFlightComplete={onFlightComplete}
+        />
+
+        {/* Active Dragon Map Flight Banner */}
+        {activeFlight && (
+          <div
+            className="absolute bottom-14 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-4 py-2 rounded-md border border-amber-400/70 shadow-xl"
+            style={{ backgroundColor: 'rgba(9, 11, 16, 0.94)' }}
           >
-            {/* Cardinal Realm Geographic Banners on Map Canvas */}
-            {world.activePlaneView === 'Mortal' && (
-              <g pointerEvents="none" opacity="0.78">
-                <text
-                  x={CX}
-                  y={42}
-                  textAnchor="middle"
-                  fill="#7dd3fc"
-                  fontSize="12"
-                  fontWeight="800"
-                  letterSpacing="2"
-                >
-                  NORTH REALM · FROST-ASH WASTES (THICK LINNORM)
-                </text>
-                <text
-                  x={CX}
-                  y={648}
-                  textAnchor="middle"
-                  fill="#86efac"
-                  fontSize="12"
-                  fontWeight="800"
-                  letterSpacing="2"
-                >
-                  SOUTH REALM · CORAL &amp; ACID ATOLLS (SEA DRAGON)
-                </text>
-                <text
-                  x={865}
-                  y={140}
-                  textAnchor="middle"
-                  fill="#fde047"
-                  fontSize="11"
-                  fontWeight="800"
-                  letterSpacing="1.5"
-                >
-                  EAST REALM · CLOUD-SPIRE
-                </text>
-                <text
-                  x={155}
-                  y={525}
-                  textAnchor="middle"
-                  fill="#fdba74"
-                  fontSize="11"
-                  fontWeight="800"
-                  letterSpacing="1.5"
-                >
-                  WEST REALM · SUN-PLUME MESAS
-                </text>
-              </g>
+            <span className="text-xs font-bold tracking-wide text-amber-200 whitespace-nowrap">
+              {activeFlight.label}
+            </span>
+            {onSkipFlight && (
+              <button
+                type="button"
+                onClick={onSkipFlight}
+                className="px-2.5 py-1 text-[11px] font-bold text-slate-950 bg-amber-400 rounded hover:bg-amber-300 cursor-pointer whitespace-nowrap"
+              >
+                Skip Flight
+              </button>
             )}
-
-            {/* Layer 1: Individual Biome Hex Cells with Procedural Terrain Art */}
-            {hexCells.map((cell) => {
-              const { x, y } = axialToPixel(cell.q, cell.r, CX, CY, HEX_R);
-              const distFromActive = calculateHexDistance(
-                activeSettlement.hexQ,
-                activeSettlement.hexR,
-                cell.q,
-                cell.r
-              );
-              const inReturnRange =
-                activeSettlement.plane === world.activePlaneView &&
-                Boolean(selectedDragon) &&
-                distFromActive <= returnRange;
-              const inFerryRange =
-                activeSettlement.plane === world.activePlaneView &&
-                Boolean(selectedDragon) &&
-                distFromActive > returnRange &&
-                distFromActive <= ferryRange;
-
-              const isSelectedHex =
-                selectedHexCoords.q === cell.q && selectedHexCoords.r === cell.r;
-              const isHoveredHex =
-                hoveredHexCoords?.q === cell.q && hoveredHexCoords?.r === cell.r;
-              const isDimmedByFog = showFogOfWar && !cell.explored;
-
-              const palette = BIOME_PALETTE[cell.environmentId];
-              const outerFill = cell.isSeaChannel ? '#061527' : palette.fill;
-              const innerFill = cell.isSeaChannel ? '#0a213b' : palette.innerFill;
-
-              let strokeColor = cell.isSeaChannel ? '#1e3a5f' : palette.border;
-              let strokeW = 1.2;
-
-              if (isSelectedHex || isHoveredHex) {
-                strokeColor = '#ffffff';
-                strokeW = 2.6;
-              } else if (inReturnRange) {
-                strokeColor = '#facc15';
-                strokeW = 1.9;
-              } else if (inFerryRange) {
-                strokeColor = '#38bdf8';
-                strokeW = 1.5;
-              }
-
-              return (
-                <g
-                  key={`hex-${cell.q},${cell.r}`}
-                  transform={`translate(${x}, ${y})`}
-                  onClick={() => {
-                    setSelectedHexCoords({ q: cell.q, r: cell.r });
-                    if (cell.settlement && cell.settlement.ownerFactionId === 'PLAYER') {
-                      onSelectSettlement(cell.settlement.id);
-                    }
-                  }}
-                  onMouseEnter={() => setHoveredHexCoords({ q: cell.q, r: cell.r })}
-                  onMouseLeave={() => setHoveredHexCoords(null)}
-                  className="cursor-pointer"
-                  opacity={isDimmedByFog ? 0.35 : 1}
-                >
-                  {/* Outer Hex Polygon */}
-                  <polygon
-                    points={outerHexPts}
-                    fill={outerFill}
-                    stroke={strokeColor}
-                    strokeWidth={strokeW}
-                  />
-                  {/* Inner Hex Relief Surface */}
-                  <polygon
-                    points={innerHexPts}
-                    fill={innerFill}
-                    stroke={inReturnRange ? 'rgba(250, 204, 21, 0.22)' : 'none'}
-                    strokeWidth="1"
-                  />
-
-                  {/* Biome Micro-Terrain Illustration (when no major icon covers center) */}
-                  {!cell.settlement && !cell.poi && (
-                    <g pointerEvents="none" opacity="0.72">
-                      {cell.isSeaChannel ? (
-                        <>
-                          <path
-                            d="M-10,-2 Q-5,-6 0,-2 T10,-2"
-                            fill="none"
-                            stroke="#38bdf8"
-                            strokeWidth="1.3"
-                          />
-                          <path
-                            d="M-7,5 Q-2,1 3,5 T11,5"
-                            fill="none"
-                            stroke="#0284c7"
-                            strokeWidth="1.2"
-                          />
-                        </>
-                      ) : cell.environmentId === 'ENV-01' ? (
-                        /* Volcanic Caldera Cone & Lava Glow */
-                        <>
-                          <polygon points="-9,8 -2,-6 5,8" fill="#572016" />
-                          <polygon points="-3,-5 0,-5 2,-1 -4,-1" fill="#f97316" />
-                        </>
-                      ) : cell.environmentId === 'ENV-02' ? (
-                        /* Alpine Glacier Twin Peaks */
-                        <>
-                          <polygon points="-11,8 -4,-7 3,8" fill="#38bdf8" opacity="0.45" />
-                          <polygon points="-2,8 5,-5 11,8" fill="#bae6fd" opacity="0.55" />
-                        </>
-                      ) : cell.environmentId === 'ENV-03' ? (
-                        /* Storm Peaks Spire & Crag */
-                        <>
-                          <polygon points="-8,8 0,-8 8,8" fill="#4c1d95" />
-                          <polyline
-                            points="-1,-9 2,-3 -2,-2 1,4"
-                            fill="none"
-                            stroke="#facc15"
-                            strokeWidth="1.2"
-                          />
-                        </>
-                      ) : cell.environmentId === 'ENV-04' ? (
-                        /* Acid Canopy Boughs & Pool */
-                        <>
-                          <ellipse cx="0" cy="5" rx="9" ry="3.5" fill="#84cc16" opacity="0.45" />
-                          <circle cx="-4" cy="-2" r="5" fill="#15803d" />
-                          <circle cx="4" cy="-1" r="4.5" fill="#166534" />
-                        </>
-                      ) : cell.environmentId === 'ENV-06' ? (
-                        /* Dragon Graveyard Rib Arches */
-                        <>
-                          <path
-                            d="M-8,6 Q-8,-5 0,-5 Q8,-5 8,6"
-                            fill="none"
-                            stroke="#d6d3d1"
-                            strokeWidth="1.6"
-                          />
-                          <path
-                            d="M-4,7 Q-4,-1 0,-1 Q4,-1 4,7"
-                            fill="none"
-                            stroke="#5eead4"
-                            strokeWidth="1.2"
-                          />
-                        </>
-                      ) : (
-                        /* Pastoral Heartland Meadow Tuft */
-                        <>
-                          <path
-                            d="M-8,5 Q0,-2 8,5"
-                            fill="none"
-                            stroke="#4ade80"
-                            strokeWidth="1.4"
-                          />
-                          <circle cx="0" cy="-2" r="2" fill="#86efac" />
-                        </>
-                      )}
-                    </g>
-                  )}
-
-                  {/* Axial Coordinate Sub-Label */}
-                  <text
-                    y={23}
-                    textAnchor="middle"
-                    fill={inReturnRange ? '#fde047' : '#64748b'}
-                    fontSize="7.5"
-                    fontFamily="JetBrains Mono, monospace"
-                    pointerEvents="none"
-                  >
-                    {cell.q},{cell.r}
-                  </text>
-                </g>
-              );
-            })}
-
-            {/* Layer 2: Return Flight Sortie Ring (Solid Amber) & 2x Ferry Rebase Ring (Dashed Cyan) */}
-            {selectedDragon && activeSettlement.plane === world.activePlaneView && (() => {
-              const rPx = returnRange * HEX_R * 1.54;
-              const ferryPx = ferryRange * HEX_R * 1.54;
-              return (
-                <g pointerEvents="none">
-                  <circle
-                    cx={originPixel.x}
-                    cy={originPixel.y}
-                    r={rPx}
-                    fill="rgba(250, 204, 21, 0.035)"
-                    stroke="#facc15"
-                    strokeWidth="2.2"
-                  />
-                  <circle
-                    cx={originPixel.x}
-                    cy={originPixel.y}
-                    r={ferryPx}
-                    fill="none"
-                    stroke="#38bdf8"
-                    strokeWidth="1.8"
-                    strokeDasharray="7 6"
-                  />
-                </g>
-              );
-            })()}
-
-            {/* Layer 3: Interactive Sortie Flight Path Line from Active Settlement to Hovered/Selected Hex */}
-            {activeHexCell &&
-              (activeHexCell.q !== activeSettlement.hexQ ||
-                activeHexCell.r !== activeSettlement.hexR) && (
-                <g pointerEvents="none">
-                  <line
-                    x1={originPixel.x}
-                    y1={originPixel.y}
-                    x2={inspectedPixel.x}
-                    y2={inspectedPixel.y}
-                    stroke={
-                      inspectedDist <= returnRange
-                        ? '#facc15'
-                        : inspectedDist <= ferryRange
-                        ? '#38bdf8'
-                        : '#ef4444'
-                    }
-                    strokeWidth="2.5"
-                    strokeDasharray="5 4"
-                  />
-                  <g
-                    transform={`translate(${(originPixel.x + inspectedPixel.x) / 2}, ${
-                      (originPixel.y + inspectedPixel.y) / 2 - 10
-                    })`}
-                  >
-                    <rect
-                      x={-28}
-                      y={-10}
-                      width={56}
-                      height={18}
-                      rx={4}
-                      fill="#090b10"
-                      stroke={inspectedDist <= returnRange ? '#facc15' : '#38bdf8'}
-                      strokeWidth="1.2"
-                    />
-                    <text
-                      y={2}
-                      textAnchor="middle"
-                      fill="#f8fafc"
-                      fontSize="9.5"
-                      fontWeight="700"
-                      fontFamily="JetBrains Mono, monospace"
-                    >
-                      {inspectedDist} HEX
-                    </text>
-                  </g>
-                </g>
-              )}
-
-            {/* Layer 4: Points of Interest (POIs) with Custom Emblem Badges & Crown-Recovery Beacons */}
-            {visiblePois.map((poi) => {
-              const { x, y } = axialToPixel(poi.hexQ, poi.hexR, CX, CY, HEX_R);
-              const hasStolenCrown = Boolean(poi.stolenCrownId);
-              const gateOpen = poi.planarGateOpenTurns > 0;
-              const shortName = poi.name.split(' (')[0];
-
-              return (
-                <g
-                  key={poi.id}
-                  transform={`translate(${x}, ${y})`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedHexCoords({ q: poi.hexQ, r: poi.hexR });
-                  }}
-                  onDoubleClick={() => onLaunchManualSortieToPoi(poi)}
-                  className="cursor-pointer"
-                >
-                  {hasStolenCrown && (
-                    <circle
-                      r={23}
-                      fill="none"
-                      stroke="#facc15"
-                      strokeWidth="2"
-                      strokeDasharray="4 3"
-                    />
-                  )}
-                  {gateOpen && (
-                    <circle
-                      r={22}
-                      fill="rgba(168, 85, 247, 0.25)"
-                      stroke="#c084fc"
-                      strokeWidth="2"
-                    />
-                  )}
-
-                  <circle
-                    r={13}
-                    fill={
-                      hasStolenCrown
-                        ? '#713f12'
-                        : poi.archetypeId === 'POI-04'
-                        ? '#422006'
-                        : poi.archetypeId === 'POI-05'
-                        ? '#3b0764'
-                        : '#0f172a'
-                    }
-                    stroke={
-                      hasStolenCrown
-                        ? '#facc15'
-                        : poi.archetypeId === 'POI-04'
-                        ? '#fde047'
-                        : poi.archetypeId === 'POI-05'
-                        ? '#c084fc'
-                        : '#94a3b8'
-                    }
-                    strokeWidth="2"
-                  />
-
-                  {/* Symbolic POI Icon */}
-                  {hasStolenCrown ? (
-                    <polygon points="-7,4 -5,-5 0,-1 5,-5 7,4" fill="#facc15" />
-                  ) : poi.archetypeId === 'POI-01' ? (
-                    /* Pastoral Village Roof */
-                    <polygon points="-7,3 0,-6 7,3" fill="#4ade80" />
-                  ) : poi.archetypeId === 'POI-02' ? (
-                    /* Elemental Gem Diamond */
-                    <polygon points="0,-7 6,0 0,7 -6,0" fill="#f97316" />
-                  ) : poi.archetypeId === 'POI-04' ? (
-                    /* Holy Shrine Cross */
-                    <path d="M-2,-7 H2 V-2 H7 V2 H2 V7 H-2 V2 H-7 V-2 H-2 Z" fill="#fef08a" />
-                  ) : poi.archetypeId === 'POI-05' ? (
-                    /* Unholy Rift Crescent/Altar */
-                    <polygon points="-6,-5 6,-5 3,6 -3,6" fill="#c084fc" />
-                  ) : (
-                    /* Wild Roost / Graveyard */
-                    <circle r="5" fill="#38bdf8" />
-                  )}
-
-                  {/* Label Plaque positioned at y = -22 to guarantee zero vertical overlap with neighbor hexes */}
-                  <g transform="translate(0, -22)" pointerEvents="none">
-                    <rect
-                      x={-45}
-                      y={-7.5}
-                      width={90}
-                      height={13}
-                      rx={3}
-                      fill="rgba(9, 11, 16, 0.9)"
-                      stroke="rgba(148, 163, 184, 0.45)"
-                      strokeWidth="0.7"
-                    />
-                    <text
-                      y={2}
-                      textAnchor="middle"
-                      fill={hasStolenCrown ? '#fde047' : '#e2e8f0'}
-                      fontSize="8"
-                      fontWeight="700"
-                    >
-                      {shortName.length > 18 ? `${shortName.slice(0, 16)}..` : shortName}
-                    </text>
-                  </g>
-                </g>
-              );
-            })}
-
-            {/* Layer 5: Lairs, Mid-Sea Mini-Lairs & Crown-Linked Castles */}
-            {visibleSettlements.map((settlement) => {
-              const { x, y } = axialToPixel(
-                settlement.hexQ,
-                settlement.hexR,
-                CX,
-                CY,
-                HEX_R
-              );
-              const isSelected = settlement.id === activeSettlement.id;
-              const fac = FACTION_TEMPLATES[settlement.ownerFactionId];
-              const spec = LAIR_ARCHETYPE_CATALOG[settlement.archetypeId];
-              const hasCrownSecured =
-                spec.isCastle && calculateCastleWeeklyTax(settlement, world.crowns) > 0;
-
-              return (
-                <g
-                  key={settlement.id}
-                  transform={`translate(${x}, ${y})`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedHexCoords({ q: settlement.hexQ, r: settlement.hexR });
-                    if (settlement.ownerFactionId === 'PLAYER') {
-                      onSelectSettlement(settlement.id);
-                    }
-                  }}
-                  className="cursor-pointer"
-                >
-                  {/* Active Airbase Pulse Halo */}
-                  {isSelected && (
-                    <circle
-                      r={24}
-                      fill="none"
-                      stroke="#facc15"
-                      strokeWidth="2.2"
-                      strokeDasharray="5 3"
-                    />
-                  )}
-
-                  {spec.isCastle ? (
-                    /* Fortified Battlement Castle Silhouette */
-                    <g>
-                      <rect
-                        x={-16}
-                        y={-14}
-                        width={32}
-                        height={28}
-                        rx={3}
-                        fill="#090b10"
-                        stroke={isSelected ? '#ffffff' : fac.bannerHex}
-                        strokeWidth={isSelected ? 2.8 : 2.2}
-                      />
-                      {/* Battlement Crests */}
-                      <rect x={-14} y={-18} width={6} height={5} fill={fac.bannerHex} />
-                      <rect x={-3} y={-18} width={6} height={5} fill={fac.bannerHex} />
-                      <rect x={8} y={-18} width={6} height={5} fill={fac.bannerHex} />
-                      {/* Two-Key Crown Emblem above Castle */}
-                      <polygon
-                        points="-7,-2 -4,-9 0,-4 4,-9 7,-2"
-                        fill={hasCrownSecured ? '#facc15' : '#64748b'}
-                      />
-                    </g>
-                  ) : (
-                    /* Natural Breeding Lair / Mid-Sea Mini-Lair Silhouette */
-                    <g>
-                      <circle
-                        r={settlement.archetypeId === 'LAIR-M01' ? 13 : 16}
-                        fill="#090b10"
-                        stroke={isSelected ? '#ffffff' : fac.bannerHex}
-                        strokeWidth={isSelected ? 2.8 : 2.2}
-                      />
-                      <polygon
-                        points="-8,6 0,-8 8,6"
-                        fill={fac.bannerHex}
-                        opacity="0.85"
-                      />
-                    </g>
-                  )}
-
-                  {/* Garrison Dragon Wave Count Pips (Slots 1-4) */}
-                  <g transform="translate(0, 9)">
-                    {Array.from({ length: spec.maxDragons }).map((_, idx) => {
-                      const occupied = idx < settlement.garrisonDragons.length;
-                      const offset = (idx - (spec.maxDragons - 1) / 2) * 6;
-                      return (
-                        <circle
-                          key={idx}
-                          cx={offset}
-                          cy={0}
-                          r={2.2}
-                          fill={occupied ? '#4ade80' : '#334155'}
-                        />
-                      );
-                    })}
-                  </g>
-
-                  {/* Settlement Name Banner */}
-                  <g transform="translate(0, -24)" pointerEvents="none">
-                    <rect
-                      x={-58}
-                      y={-9}
-                      width={116}
-                      height={15}
-                      rx={3}
-                      fill="rgba(9, 11, 16, 0.9)"
-                      stroke={fac.bannerHex}
-                      strokeWidth="0.8"
-                    />
-                    <text
-                      y={2}
-                      textAnchor="middle"
-                      fill="#f8fafc"
-                      fontSize="9"
-                      fontWeight="700"
-                    >
-                      {settlement.name.length > 22
-                        ? `${settlement.name.slice(0, 20)}..`
-                        : settlement.name}
-                    </text>
-                  </g>
-                </g>
-              );
-            })}
-          </g>
-        </svg>
+          </div>
+        )}
 
         {/* Bottom Map Legend & Biome Key Strip */}
         <div
@@ -1136,9 +644,9 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                 : POI_PIXELFX[activeHexCell.poi.archetypeId]
               : activeHexCell.settlement
               ? LAIR_PIXELFX[activeHexCell.settlement.archetypeId]
-              : activeHexCell.isSeaChannel
-              ? 'water/whirlpool'
-              : ENVIRONMENT_PIXELFX[activeHexCell.environmentId].weatherFxId;
+              : getHexTerrainPixelFxId(
+                  activeHexCell.isSeaChannel ? 'SEA' : activeHexCell.environmentId
+                );
 
             return (
               <div className="p-3.5 bg-slate-950 border border-amber-500/40 rounded-md space-y-2.5">
@@ -1190,10 +698,22 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                     {activeHexCell.poi.guardianMonsters.length} Wingmen ·{' '}
                     {activeHexCell.poi.lootCargo.length} Loot Pickups
                   </div>
+                  {activeHexCell.poi.archetypeId === 'POI-09' && activeHexCell.poi.nestEgg && (
+                    <div className="p-2 rounded bg-amber-950/40 border border-amber-500/40 text-[11px] text-amber-200 space-y-0.5">
+                      <div className="font-bold uppercase tracking-wider text-amber-300">
+                        ★ Egg-Stealing Brood-Nest ({activeHexCell.poi.nestEgg.rarity} Egg ·{' '}
+                        {Math.ceil(activeHexCell.poi.nestEgg.escapeLengthPx / 10)}m Escape Run)
+                      </div>
+                      <div className="text-slate-300">
+                        Slay the defending Mother Dragon first OR snatch the egg and outfly her chase through the biome gauntlet!
+                      </div>
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       disabled={
+                        isFlightInProgress ||
                         (activeHexCell.poi.plane === activeSettlement.plane &&
                           inspectedDist > returnRange) ||
                         selectedDragon.hasFlownThisTurn
@@ -1201,12 +721,15 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                       onClick={() => onLaunchManualSortieToPoi(activeHexCell.poi!)}
                       className="px-3.5 py-1.5 text-xs font-bold text-slate-950 bg-amber-400 rounded hover:bg-amber-300 disabled:opacity-40 cursor-pointer"
                     >
-                      Launch Manual Joust Sortie
+                      {activeHexCell.poi.archetypeId === 'POI-09'
+                        ? 'Launch Egg-Stealing Sortie'
+                        : 'Launch Manual Joust Sortie'}
                     </button>
                     {selectedDragon.bondedRoyalId && (
                       <button
                         type="button"
                         disabled={
+                          isFlightInProgress ||
                           (activeHexCell.poi.plane === activeSettlement.plane &&
                             inspectedDist > returnRange) ||
                           selectedDragon.hasFlownThisTurn
@@ -1234,7 +757,11 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                     {activeHexCell.settlement.ownerFactionId === 'PLAYER' ? (
                       <button
                         type="button"
-                        disabled={inspectedDist > ferryRange || selectedDragon.hasFlownThisTurn}
+                        disabled={
+                          isFlightInProgress ||
+                          inspectedDist > ferryRange ||
+                          selectedDragon.hasFlownThisTurn
+                        }
                         onClick={() =>
                           onFerryRebaseDragon(activeHexCell.settlement!, selectedDragon.id)
                         }
@@ -1245,7 +772,11 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                     ) : (
                       <button
                         type="button"
-                        disabled={inspectedDist > returnRange || selectedDragon.hasFlownThisTurn}
+                        disabled={
+                          isFlightInProgress ||
+                          inspectedDist > returnRange ||
+                          selectedDragon.hasFlownThisTurn
+                        }
                         onClick={() =>
                           onLaunchManualSortieToSettlement(activeHexCell.settlement!)
                         }
@@ -1473,11 +1004,18 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                         <span className="text-xs font-bold text-slate-100">{poi.name}</span>
                         <span className="text-xs font-mono text-slate-400">{dist} Hexes</span>
                       </div>
+                      {poi.archetypeId === 'POI-09' && poi.nestEgg && (
+                        <div className="flex items-center justify-between text-[11px] font-mono text-amber-300 bg-amber-950/30 border border-amber-500/30 px-2 py-0.5 rounded">
+                          <span>{poi.nestEgg.rarity.toUpperCase()} EGG</span>
+                          <span>{Math.ceil(poi.nestEgg.escapeLengthPx / 10)}m Flappy Escape</span>
+                        </div>
+                      )}
 
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
                           disabled={
+                            isFlightInProgress ||
                             !inRange ||
                             selectedDragon.hasFlownThisTurn ||
                             playerFaction.knight.woundedTurns > 0
@@ -1485,13 +1023,15 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                           onClick={() => onLaunchManualSortieToPoi(poi)}
                           className="px-2.5 py-1 text-xs font-bold text-slate-950 bg-amber-400 rounded hover:bg-amber-300 disabled:opacity-40 cursor-pointer whitespace-nowrap"
                         >
-                          Manual Joust Sortie
+                          {poi.archetypeId === 'POI-09' ? 'Egg-Stealing Sortie' : 'Manual Joust Sortie'}
                         </button>
 
                         {selectedDragon.bondedRoyalId && (
                           <button
                             type="button"
-                            disabled={!inRange || selectedDragon.hasFlownThisTurn}
+                            disabled={
+                              isFlightInProgress || !inRange || selectedDragon.hasFlownThisTurn
+                            }
                             onClick={() => onLaunchAutoSortieToPoi(poi, selectedDragon.id)}
                             className="px-2.5 py-1 text-xs font-semibold text-sky-200 bg-slate-800 border border-sky-500/40 rounded hover:bg-slate-700 disabled:opacity-40 cursor-pointer whitespace-nowrap"
                           >
