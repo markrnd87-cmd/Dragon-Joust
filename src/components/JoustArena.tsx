@@ -49,17 +49,17 @@ import {
   roastSheepItem,
   stampResourcePickupSprite,
   stepPhysicalPickupBody,
+  stepRoyalBehavior,
   stepSheepBehavior,
+  triggerRoyalMagicShield,
 } from '../game/resourceSprites';
 import {
-  ChainHookAimCandidate,
-  computeChainHookAimAngle,
-  createChainHookState,
-  resetChainHookState,
-  stampChainHookToSandMatrix,
-  stepChainHook,
-  triggerChainHookAction,
-} from '../game/chainHook';
+  BowState,
+  createBowState,
+  resetBowState,
+  stampBowArrowsToSandMatrix,
+  stepBow,
+} from '../game/bow';
 import {
   createWarhammerState,
   resetWarhammerState,
@@ -110,6 +110,7 @@ import {
   CellMat,
   dragonColorToCellMat,
   elementToCellMat,
+  materialSlotToGearCellMat,
   WorkbookSandMatrix,
 } from '../simulation/WorkbookSandMatrix';
 import {
@@ -386,7 +387,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
       orbTimer: 0,
       orbTickTimer: 0,
       tetherTimer: 0,
-      chainHook: createChainHookState(),
+      bow: createBowState(),
       warhammer: createWarhammerState(),
       chillTimer: 0,
       sandDmgCooldown: 0,
@@ -430,6 +431,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
       jawGlow: number;
       hitFlashTimer: number;
       lastHitMat?: CellMat;
+      bow: BowState;
       warhammer: WarhammerState;
       serpentineHistory: SerpentinePathHistory;
     } | null,
@@ -603,7 +605,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
     sim.victoryCountdownTimer = 0;
     sim.player.spawnInvulnTimer = 2.5;
     sim.player.tetherTimer = 0;
-    resetChainHookState(sim.player.chainHook);
+    resetBowState(sim.player.bow);
     resetWarhammerState(sim.player.warhammer);
     sim.combatZones = [];
 
@@ -633,6 +635,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
         jawGlow: 0,
         hitFlashTimer: 0,
         lastHitMat: undefined,
+        bow: createBowState(),
         warhammer: createWarhammerState(),
         serpentineHistory: createSerpentineHistory(startX, startY, Math.PI),
       };
@@ -899,6 +902,20 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
         canvas.height = H;
       }
 
+      // Helper: activate the Golden Magic Royal Shield on an unshielded Royal defender when damaged!
+      const activateRoyalShield = (pk: ArenaPickupActor) => {
+        if (!triggerRoyalMagicShield(pk)) return;
+        soundEngine.playClash(true);
+        spawnDamagePopup(
+          pk.x,
+          pk.y - 34,
+          'MAGIC ROYAL SHIELD!',
+          '#facc15'
+        );
+        spawnParticles(pk.x, pk.y, '#facc15', 16, 155);
+        spawnArenaPixelFx('pickups/power-star', pk.x, pk.y);
+      };
+
       // Helper: blast nearby physical pickups (especially invulnerable Coins & Ingots!) outward from explosions
       const blastPickupsFromExplosion = (
         blastX: number,
@@ -907,6 +924,16 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
         blastStrength: number
       ) => {
         for (const pk of sim.pickups) {
+          if (pk.item.kind === 'ROYAL' && !pk.royalShielded) {
+            const distRoyal = Math.hypot(
+              wrapDeltaX(blastX, pk.x, W),
+              pk.y - blastY
+            );
+            if (distRoyal <= blastRadius) {
+              activateRoyalShield(pk);
+              continue;
+            }
+          }
           if (
             applyExplosionImpulseToPickup(
               pk,
@@ -934,9 +961,6 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
         sim.dragonsSlain += 1;
         sim.xpEarned += curEd.entity.level * 65;
         sim.player.tetherTimer = 0;
-        if (sim.player.chainHook.targetKind === 'ENEMY_DRAGON') {
-          resetChainHookState(sim.player.chainHook);
-        }
         soundEngine.playClash(true);
 
         const reaction = sandMatrix.triggerDragonDeathReaction({
@@ -2029,7 +2053,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
             }
           }
 
-          // Reusable Instant Swallow Helpers (triggered by single button press [S]/[Down]/[E] or WP-02 Chain Hook reel!)
+          // Reusable Instant Swallow Helpers (triggered by single button press [S]/[Down]/[E])
           const swallowPickupByIndex = (idx: number): boolean => {
             if (idx < 0 || idx >= sim.pickups.length) return false;
             const pk = sim.pickups[idx];
@@ -2128,6 +2152,14 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                   'GEM SWALLOWED (Q = NOVA!)',
                   GEM_CATALOG[pk.item.gemId].hex
                 );
+              } else if (pk.item.kind === 'ROYAL') {
+                spawnDamagePopup(
+                  p.x,
+                  p.y - 28,
+                  `♛ CAPTURED ${pk.item.name.toUpperCase()}! (RETURN TO LAIR)`,
+                  '#facc15'
+                );
+                spawnParticles(p.x, p.y, '#facc15', 16, 150);
               } else {
                 spawnDamagePopup(p.x, p.y - 26, `+ ${pk.item.name}`, '#4ade80');
               }
@@ -2195,90 +2227,17 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
             }
           }
 
-          // Active WP-02 Chain-Harpoon / Chain Hook ([C] / [K] / Click Arena / HUD Button)
-          const hasChainHook = sim.playerLoadout?.weapon === 'WP-02';
+          // Active WP-02 Warbow: Auto-Targeting Little Sand Arrows ([Auto] or [C] / [K] / Click)
+          const hasBow = sim.playerLoadout?.weapon === 'WP-02';
           const hookAnchorX = p.x + p.facing * 12;
           const hookAnchorY = p.y - 6;
 
-          if (hasChainHook && (hookJustPressed || sim.pendingHookPointer !== null)) {
-            const ptr = sim.pendingHookPointer;
-            sim.pendingHookPointer = null;
-
-            const candidates: ChainHookAimCandidate[] = [];
-            if (ed && ed.hp > 0) {
-              candidates.push({ x: ed.x, y: ed.y, priority: 4.0 });
+          if (hasBow || p.bow.arrows.length > 0) {
+            const ptr = hasBow ? sim.pendingHookPointer : null;
+            if (hasBow && sim.pendingHookPointer !== null) {
+              sim.pendingHookPointer = null;
             }
-            for (const m of sim.monsters) {
-              if (!m.isStunnedEgg && m.hp <= 0) continue;
-              candidates.push({
-                x: m.x,
-                y: m.y,
-                priority: m.isStunnedEgg ? 2.8 : 3.0,
-              });
-            }
-            for (const pk of sim.pickups) {
-              if (pk.armedNova) continue;
-              candidates.push({
-                x: pk.x,
-                y: pk.y,
-                priority: pk.isFloatingCrown ? 3.5 : 2.0,
-              });
-            }
-
-            const aimAngle = computeChainHookAimAngle({
-              anchorX: hookAnchorX,
-              anchorY: hookAnchorY,
-              facing: p.facing,
-              arenaW: W,
-              pointerX: ptr?.x,
-              pointerY: ptr?.y,
-              candidates,
-            });
-
-            const actionRes = triggerChainHookAction(
-              p.chainHook,
-              hookAnchorX,
-              hookAnchorY,
-              aimAngle
-            );
-
-            if (actionRes === 'FIRED') {
-              soundEngine.playRelicCast();
-              spawnArenaPixelFx('joust-ability/wp02-harpoon', hookAnchorX, hookAnchorY, {
-                flip: Math.cos(aimAngle) < 0,
-                weaponMaterial: sim.playerLoadout?.weaponMaterial,
-                owner: CELL_OWNER_PLAYER,
-              });
-              spawnDamagePopup(p.x, p.y - 28, 'CHAIN HOOK!', '#e2e8f0');
-            } else if (actionRes === 'HARD_YANK' && p.chainHook.targetKind === 'ENEMY_DRAGON' && ed && ed.hp > 0) {
-              const dx = wrapDeltaX(ed.x, hookAnchorX, W);
-              const dy = hookAnchorY - ed.y;
-              const dist = Math.max(1, Math.hypot(dx, dy));
-              ed.vx += (dx / dist) * 260;
-              ed.vy += (dy / dist) * 240;
-              soundEngine.playClash(true);
-              spawnArenaPixelFx('impacts/hit-spark', ed.x, ed.y);
-              applyCombatHitToEnemyDragon(
-                10,
-                18,
-                undefined,
-                false,
-                'YANK',
-                '#f1f5f9',
-                'Metal'
-              );
-            }
-          } else if (!hasChainHook && sim.pendingHookPointer !== null) {
-            sim.pendingHookPointer = null;
-          }
-
-          if (hasChainHook || p.chainHook.phase !== 'IDLE') {
-            const pMass = calculateDragonMass(
-              sim.playerDragon.body,
-              sim.playerDragon.color,
-              sim.playerDragon.level
-            );
-            const edHookRef =
+            const edBowRef =
               ed && ed.hp > 0
                 ? {
                     x: ed.x,
@@ -2286,16 +2245,10 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                     vx: ed.vx,
                     vy: ed.vy,
                     hp: ed.hp,
-                    mass: calculateDragonMass(
-                      ed.entity.body,
-                      ed.entity.color,
-                      ed.entity.level
-                    ),
                     radius: 26 * calculateDragonScale(ed.entity.level),
                   }
                 : null;
-            const monsterHookRefs = sim.monsters.map((m) => ({
-              ref: m,
+            const monBowRefs = sim.monsters.map((m) => ({
               id: m.entity.id,
               x: m.x,
               y: m.y,
@@ -2305,104 +2258,199 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               isStunnedEgg: m.isStunnedEgg,
             }));
 
-            const hookStep = stepChainHook({
-              hook: p.chainHook,
+            const sampleArrowLocalWind = (ax: number, ay: number) => {
+              const mat = sandMatrix.getMat(Math.round(ax / 4), Math.round(ay / 4));
+              if (mat === CellMat.ThermalUpdraft || mat === CellMat.WindPlume) {
+                return { vx: sandMatrix.windVx * 18, vy: -360 };
+              }
+              return { vx: 0, vy: 0 };
+            };
+
+            const bowEvents = stepBow({
+              bow: p.bow,
               dt,
               anchorX: hookAnchorX,
               anchorY: hookAnchorY,
-              playerVx: p.vx,
-              playerVy: p.vy,
-              playerMass: pMass,
+              facing: p.facing,
               arenaW: W,
               arenaH: H,
-              enemyDragon: edHookRef,
-              monsters: monsterHookRefs,
-              pickups: sim.pickups,
+              enemyDragon: edBowRef,
+              monsters: monBowRefs,
+              autoFireEnabled: hasBow && !sim.betweenWaves && sim.startCountdownTimer <= 0,
+              manualTrigger: hasBow && (hookJustPressed || ptr !== null),
+              pointerX: ptr?.x,
+              pointerY: ptr?.y,
+              disableHorizontalWrap: isEggEscaping,
+              windVx: sandMatrix.windVx,
+              localWindAtArena: sampleArrowLocalWind,
               isSolidTerrainAtArena: (ax, ay) =>
                 sandMatrix.isSolidTerrain(Math.round(ax / 4), Math.round(ay / 4)),
             });
 
-            // Apply updated monster reel coordinates/velocities
-            for (const mr of monsterHookRefs) {
-              mr.ref.x = mr.x;
-              mr.ref.y = mr.y;
-              mr.ref.vx = mr.vx;
-              mr.ref.vy = mr.vy;
-            }
-
-            // Apply mass-weighted tether forces cleanly
-            p.vx = Math.max(-440, Math.min(440, p.vx + hookStep.playerDvX));
-            p.vy = Math.max(-420, Math.min(420, p.vy + hookStep.playerDvY));
-            if (ed && ed.hp > 0) {
-              ed.vx = Math.max(-420, Math.min(420, ed.vx + hookStep.enemyDvX));
-              ed.vy = Math.max(-380, Math.min(380, ed.vy + hookStep.enemyDvY));
-            }
-
-            // Handle Chain Hook contact & retrieval events
-            const ev = hookStep.events;
-            if (ev.latchedEnemyDragon && ed && ed.hp > 0) {
-              const hookDmg = 18 + sim.playerDragon.level * 2;
-              soundEngine.playClash(true);
-              spawnArenaPixelFx('joust-ability/wp02-harpoon', ed.x, ed.y, {
-                flip: p.facing < 0,
+            if (bowEvents.firedArrow) {
+              soundEngine.playFlap();
+              spawnArenaPixelFx(WEAPON_PIXELFX['WP-02'], bowEvents.firedArrow.x, bowEvents.firedArrow.y, {
+                flip: Math.cos(bowEvents.firedArrow.angle) < 0,
                 weaponMaterial: sim.playerLoadout?.weaponMaterial,
                 owner: CELL_OWNER_PLAYER,
               });
-              applyCombatHitToEnemyDragon(
-                hookDmg,
-                24,
-                undefined,
-                false,
-                'HOOKED',
-                '#e2e8f0',
-                'Metal'
+            }
+
+            if (bowEvents.struckEnemyDragonCount > 0 && ed && ed.hp > 0) {
+              const matMult = sim.playerLoadout?.weaponMaterial
+                ? MATERIAL_CATALOG[sim.playerLoadout.weaponMaterial].powerMultiplier
+                : 1.0;
+              const arrowDmg = Math.max(
+                3,
+                Math.round(
+                  (WEAPON_CATALOG['WP-02'].baseDamage * 0.55 + sim.playerDragon.level * 0.85) *
+                    matMult
+                )
+              );
+              const gearMat = materialSlotToGearCellMat(
+                sim.playerLoadout?.weaponMaterial ?? 'MAT-02'
+              );
+              for (const imp of bowEvents.enemyImpacts) {
+                soundEngine.playClash(true);
+                spawnArenaPixelFx('impacts/hit-spark', imp.x, imp.y);
+                sandMatrix.spawnPhysicalSpriteDebris(
+                  imp.x,
+                  imp.y,
+                  gearMat,
+                  hex('#fde047'),
+                  6,
+                  120,
+                  CELL_OWNER_PLAYER
+                );
+                applyCombatHitToEnemyDragon(
+                  arrowDmg,
+                  4,
+                  undefined,
+                  false,
+                  'SAND ARROW',
+                  '#38bdf8',
+                  'Metal'
+                );
+              }
+            }
+
+            for (const mId of bowEvents.struckMonsterIds) {
+              const mon = sim.monsters.find((m) => m.entity.id === mId);
+              if (mon && !mon.isStunnedEgg && mon.hp > 0) {
+                const matMult = sim.playerLoadout?.weaponMaterial
+                  ? MATERIAL_CATALOG[sim.playerLoadout.weaponMaterial].powerMultiplier
+                  : 1.0;
+                const arrowMonDmg = Math.max(
+                  5,
+                  Math.round((7 + sim.playerDragon.level * 1.0) * matMult)
+                );
+                soundEngine.playClash(true);
+                spawnArenaPixelFx('impacts/hit-spark', mon.x, mon.y);
+                sandMatrix.spawnPhysicalSpriteDebris(
+                  mon.x,
+                  mon.y,
+                  materialSlotToGearCellMat(sim.playerLoadout?.weaponMaterial ?? 'MAT-02'),
+                  hex('#38bdf8'),
+                  5,
+                  110,
+                  CELL_OWNER_PLAYER
+                );
+                applyCombatHitToMonster(mon, arrowMonDmg, false, 'ARROW', '#38bdf8');
+              }
+            }
+
+            for (const imp of bowEvents.terrainImpacts) {
+              spawnParticles(imp.x, imp.y, '#fde047', 4, 80);
+              sandMatrix.spawnPhysicalSpriteDebris(
+                imp.x,
+                imp.y,
+                materialSlotToGearCellMat(sim.playerLoadout?.weaponMaterial ?? 'MAT-02'),
+                hex('#e2e8f0'),
+                4,
+                75,
+                CELL_OWNER_PLAYER
               );
             }
-            if (ev.latchedMonsterId) {
-              const mon = sim.monsters.find((m) => m.entity.id === ev.latchedMonsterId);
-              if (mon) {
-                if (mon.isStunnedEgg) {
-                  soundEngine.playRelicCast();
-                  spawnDamagePopup(mon.x, mon.y - 20, 'REELING EGG!', '#facc15');
-                } else {
-                  mon.hp = Math.max(0, mon.hp - 30);
-                  soundEngine.playClash(true);
-                  spawnArenaPixelFx('impacts/hit-spark', mon.x, mon.y);
-                  spawnDamagePopup(mon.x, mon.y - 20, '-30 HOOKED!', '#e2e8f0');
-                  if (mon.hp <= 0) {
-                    mon.isStunnedEgg = true;
-                    mon.stunTimer = 6.5;
-                    p.chainHook.phase = 'RETRACTING';
-                  }
+
+            // Check Player Warbow arrows grazing an unshielded Royal defender -> trigger Magic Royal Shield!
+            for (let ai = p.bow.arrows.length - 1; ai >= 0; ai--) {
+              const arr = p.bow.arrows[ai];
+              for (const pk of sim.pickups) {
+                if (pk.item.kind !== 'ROYAL' || pk.royalShielded) continue;
+                if (Math.hypot(wrapDeltaX(arr.x, pk.x, W), pk.y - arr.y) <= 24) {
+                  activateRoyalShield(pk);
+                  p.bow.arrows.splice(ai, 1);
+                  break;
                 }
               }
             }
-            if (ev.hookedPickupId) {
-              const pk = sim.pickups.find((item) => item.id === ev.hookedPickupId);
-              if (pk) {
-                soundEngine.playRelicCast();
-                spawnArenaPixelFx('impacts/hit-spark', pk.x, pk.y);
-                spawnDamagePopup(pk.x, pk.y - 18, 'HOOKED LOOT!', '#4ade80');
+          }
+
+          // Enemy WP-02 Warbow: Auto-Aiming Ballistic Sand Arrows against Player
+          if (
+            ed &&
+            ed.hp > 0 &&
+            (ed.loadout?.weapon === 'WP-02' || ed.bow.arrows.length > 0)
+          ) {
+            const edBowAnchorX = ed.x + ed.facing * 12;
+            const edBowAnchorY = ed.y - 6;
+            const edBowEvents = stepBow({
+              bow: ed.bow,
+              dt,
+              anchorX: edBowAnchorX,
+              anchorY: edBowAnchorY,
+              facing: ed.facing,
+              arenaW: W,
+              arenaH: H,
+              enemyDragon: {
+                x: p.x,
+                y: p.y,
+                vx: p.vx,
+                vy: p.vy,
+                hp: p.hp,
+                radius: 24 * calculateDragonScale(sim.playerDragon.level),
+              },
+              monsters: [],
+              autoFireEnabled:
+                ed.loadout?.weapon === 'WP-02' &&
+                !isEggEscaping &&
+                sim.startCountdownTimer <= 0,
+              disableHorizontalWrap: isEggEscaping,
+              windVx: sandMatrix.windVx,
+              localWindAtArena: (ax, ay) => {
+                const mat = sandMatrix.getMat(Math.round(ax / 4), Math.round(ay / 4));
+                if (mat === CellMat.ThermalUpdraft || mat === CellMat.WindPlume) {
+                  return { vx: sandMatrix.windVx * 18, vy: -360 };
+                }
+                return { vx: 0, vy: 0 };
+              },
+              isSolidTerrainAtArena: (ax, ay) =>
+                sandMatrix.isSolidTerrain(Math.round(ax / 4), Math.round(ay / 4)),
+            });
+            if (edBowEvents.firedArrow) {
+              spawnArenaPixelFx(WEAPON_PIXELFX['WP-02'], edBowEvents.firedArrow.x, edBowEvents.firedArrow.y, {
+                flip: Math.cos(edBowEvents.firedArrow.angle) < 0,
+                weaponMaterial: ed.loadout?.weaponMaterial,
+                owner: CELL_OWNER_ENEMY,
+              });
+            }
+            if (edBowEvents.struckEnemyDragonCount > 0) {
+              const edArrowDmg = Math.max(3, Math.round(4 + ed.entity.level * 0.75));
+              for (const imp of edBowEvents.enemyImpacts) {
+                soundEngine.playClash(false);
+                spawnArenaPixelFx('impacts/hit-spark', imp.x, imp.y);
+                applyCombatHitToPlayer(
+                  edArrowDmg,
+                  4,
+                  2,
+                  undefined,
+                  'ENEMY ARROW',
+                  '#fb923c'
+                );
               }
             }
-            if (ev.reeledPickupId) {
-              const pkIdx = sim.pickups.findIndex((item) => item.id === ev.reeledPickupId);
-              if (pkIdx !== -1) {
-                swallowPickupByIndex(pkIdx);
-              }
-            }
-            if (ev.reeledMonsterId) {
-              const monIdx = sim.monsters.findIndex((m) => m.entity.id === ev.reeledMonsterId);
-              if (monIdx !== -1) {
-                swallowStunnedMonsterByIndex(monIdx);
-              }
-            }
-            if (ev.hitTerrain) {
-              spawnParticles(p.chainHook.tipX, p.chainHook.tipY, '#e2e8f0', 7, 130);
-              spawnArenaPixelFx('impacts/hit-spark', p.chainHook.tipX, p.chainHook.tipY);
-            }
-            if (ev.snapped) {
-              spawnDamagePopup(p.x, p.y - 26, 'CHAIN SNAPPED!', '#94a3b8');
+            for (const imp of edBowEvents.terrainImpacts) {
+              spawnParticles(imp.x, imp.y, '#fb923c', 3, 65);
             }
           }
 
@@ -2509,6 +2557,19 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
             }
             if (hammerEvents.returnedToHand) {
               spawnParticles(hookAnchorX, hookAnchorY, '#fef08a', 4, 70);
+            }
+            if (p.warhammer.phase !== 'IDLE') {
+              for (const pk of sim.pickups) {
+                if (pk.item.kind !== 'ROYAL' || pk.royalShielded) continue;
+                if (
+                  Math.hypot(
+                    wrapDeltaX(p.warhammer.x, pk.x, W),
+                    pk.y - p.warhammer.y
+                  ) <= 36
+                ) {
+                  activateRoyalShield(pk);
+                }
+              }
             }
           }
 
@@ -2832,7 +2893,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                 }
               }
 
-              // (WP-02 Chain-Harpoon tether forces are now driven by active wrap-aware stepChainHook above)
+              // Enemy movement step
 
               ed.x += ed.vx * dt;
               ed.y += ed.vy * dt;
@@ -2995,19 +3056,6 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               if (playerScore >= enemyScore || p.spawnInvulnTimer > 0) {
                 const dmg = Math.round(28 + Math.min(35, Math.max(0, playerScore - enemyScore) * 0.45));
                 soundEngine.playClash(true);
-
-                // WP-02 Chain-Harpoon also auto-latches on melee clash win if idle!
-                if (
-                  sim.playerLoadout?.weapon === 'WP-02' &&
-                  p.chainHook.phase === 'IDLE'
-                ) {
-                  p.chainHook.phase = 'LATCHED';
-                  p.chainHook.targetKind = 'ENEMY_DRAGON';
-                  p.chainHook.targetId = 'ENEMY_DRAGON';
-                  p.chainHook.latchTimer = 2.4;
-                  p.chainHook.tipX = ed.x;
-                  p.chainHook.tipY = ed.y;
-                }
 
                 // Trigger Custom Weapon Melee Clash PixelFX (with physical Gear metallurgy sparks!)
                 if (sim.playerLoadout) {
@@ -3583,6 +3631,49 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                   }
                 }
               }
+              // Check ALL Breath & Relic Combat Zones against unshielded Royal Defenders (activates Magic Royal Shield!)
+              for (const pk of sim.pickups) {
+                if (pk.item.kind !== 'ROYAL' || pk.royalShielded) continue;
+                const hitRoyal =
+                  zone.kind === 'BREATH' && zone.headSlot
+                    ? evaluateBreathWeaponHitbox({
+                        headSlot: zone.headSlot,
+                        originX: zone.originX,
+                        originY: zone.originY,
+                        aimAngle: zone.aimAngle,
+                        targetX: pk.x,
+                        targetY: pk.y,
+                        targetRadius: 26,
+                        arenaWidth: W,
+                        beamEffectiveLengthArena: zone.beamEffectiveLengthArena,
+                        mortarOrbX: zone.mortarX,
+                        mortarOrbY: zone.mortarY,
+                        mortarDetonated: zone.mortarDetonated,
+                      })
+                    : zone.relicForm
+                      ? evaluateRelicAbilityHitbox({
+                          form: zone.relicForm,
+                          originX: zone.originX,
+                          originY: zone.originY,
+                          facing: zone.facing,
+                          dragonScale: calculateDragonScale(
+                            sim.playerDragon.level
+                          ),
+                          animTime: sim.animTime,
+                          targetX: pk.x,
+                          targetY: pk.y,
+                          targetRadius: 26,
+                          arenaWidth: W,
+                          pillarTopY: zone.pillarTopY,
+                          pillarBottomY: zone.pillarBottomY,
+                          javelinX: zone.javelinX,
+                          javelinY: zone.javelinY,
+                        })
+                      : false;
+                if (hitRoyal) {
+                  activateRoyalShield(pk);
+                }
+              }
             }
 
             if (zone.elapsed >= zone.duration) {
@@ -3590,7 +3681,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
             }
           }
 
-          // --- PHYSICAL PICKUPS: WANDERING/SKIPPING SHEEP, KICKABLE INVULNERABLE METALS & ARMED GEM NOVAS ---
+          // --- PHYSICAL PICKUPS: WANDERING/SKIPPING SHEEP, ROYAL DEFENDERS, KICKABLE INVULNERABLE METALS & ARMED GEM NOVAS ---
           const playerScale = calculateDragonScale(sim.playerDragon.level);
           const enemyScale = ed ? calculateDragonScale(ed.entity.level) : 1;
           for (let i = sim.pickups.length - 1; i >= 0; i--) {
@@ -3600,17 +3691,49 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
             let hitTerrain = false;
             if (pk.item.kind === 'SHEEP') {
               stepSheepBehavior(pk, dt, ledges, W, H);
+            } else if (pk.item.kind === 'ROYAL') {
+              stepRoyalBehavior(pk, dt, ledges, W, H);
+              // Check hazardous falling-sand contact on unshielded Royals -> Magic Royal Shield!
+              if (!pk.royalShielded) {
+                const rgx = Math.round(pk.x / 4);
+                const rgy = Math.round(pk.y / 4);
+                let hitHazardSand = false;
+                for (let oy = -3; oy <= 3 && !hitHazardSand; oy += 3) {
+                  for (let ox = -3; ox <= 3; ox += 3) {
+                    const mat = sandMatrix.getMat(rgx + ox, rgy + oy);
+                    if (
+                      mat === CellMat.Fire ||
+                      mat === CellMat.Frost ||
+                      mat === CellMat.Lightning ||
+                      mat === CellMat.VenomAcid ||
+                      mat === CellMat.HolyLight ||
+                      mat === CellMat.DarkShadow ||
+                      mat === CellMat.Hellfire ||
+                      mat === CellMat.ArcaneAether ||
+                      mat === CellMat.GhostMist ||
+                      mat === CellMat.Lava ||
+                      mat === CellMat.IcicleShard
+                    ) {
+                      hitHazardSand = true;
+                      break;
+                    }
+                  }
+                }
+                if (hitHazardSand) {
+                  activateRoyalShield(pk);
+                }
+              }
             } else {
               const physRes = stepPhysicalPickupBody(pk, dt, ledges, W, H);
               hitTerrain = physRes.hitTerrain;
             }
 
             // Dragons flying past physically kick invulnerable Metals (and loose non-armed pickups)!
+            // Fast dragon impact on an unshielded Royal activates their golden Magic Royal Shield!
             if (!pk.armedNova) {
               if (
                 !p.isCrouching &&
                 !eatJustPressed &&
-                !(p.chainHook.targetKind === 'PICKUP' && p.chainHook.targetId === pk.id) &&
                 applyDragonKickToPickup(
                   pk,
                   p.x,
@@ -3621,7 +3744,9 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                   W
                 )
               ) {
-                if (isMetalCargo(pk.item)) {
+                if (pk.item.kind === 'ROYAL' && !pk.royalShielded) {
+                  activateRoyalShield(pk);
+                } else if (isMetalCargo(pk.item)) {
                   spawnParticles(pk.x, pk.y, '#fef08a', 6, 155);
                   spawnArenaPixelFx('impacts/hit-spark', pk.x, pk.y);
                 }
@@ -3638,7 +3763,9 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                   W
                 )
               ) {
-                if (isMetalCargo(pk.item)) {
+                if (pk.item.kind === 'ROYAL' && !pk.royalShielded) {
+                  activateRoyalShield(pk);
+                } else if (isMetalCargo(pk.item)) {
                   spawnParticles(pk.x, pk.y, '#fef08a', 6, 155);
                   spawnArenaPixelFx('impacts/hit-spark', pk.x, pk.y);
                 }
@@ -3743,7 +3870,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
             p.parryTimer = 0;
             p.orbTimer = 0;
             p.tetherTimer = 0;
-            resetChainHookState(p.chainHook);
+            resetBowState(p.bow);
             resetWarhammerState(p.warhammer);
             p.spawnInvulnTimer = 3.2;
             p.squashX = 1.15;
@@ -4047,21 +4174,27 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           isAirborne: Math.abs(pk.vy) > 26,
           armedNova: pk.armedNova,
           spinPhase: pk.spinPhase,
+          royalShielded: pk.royalShielded,
         });
       }
 
-      // Stamp active WP-02 Chain-Harpoon metallic chain links & 3-prong barbed hook into Cellular Sand Matrix
+      // Stamp active WP-02 Warbow little sand arrows & WP-03 Warhammer into Cellular Sand Matrix
       const p = sim.player;
       const ed = sim.enemyDragon;
-      if (p.chainHook.phase !== 'IDLE') {
-        stampChainHookToSandMatrix({
+      if (p.bow.arrows.length > 0) {
+        stampBowArrowsToSandMatrix({
           sandMatrix,
-          hook: p.chainHook,
-          anchorX: p.x + p.facing * 12,
-          anchorY: p.y - 6,
+          bow: p.bow,
           weaponMaterial: sim.playerLoadout?.weaponMaterial ?? 'MAT-02',
-          arenaW: W,
-          animTime: sim.animTime,
+          owner: CELL_OWNER_PLAYER,
+        });
+      }
+      if (ed && ed.hp > 0 && ed.bow.arrows.length > 0) {
+        stampBowArrowsToSandMatrix({
+          sandMatrix,
+          bow: ed.bow,
+          weaponMaterial: ed.loadout?.weaponMaterial ?? 'MAT-02',
+          owner: CELL_OWNER_ENEMY,
         });
       }
       if (p.warhammer.phase !== 'IDLE') {
@@ -4360,11 +4493,18 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           }
         }
 
-        // Process Cellular Falling-Sand Sheep Roasting Triggers (Fire, Lava, Hellfire, CinderAsh, Lightning touching Wool!)
+        // Process Cellular Falling-Sand Sheep Roasting & Royal Magic Shield Triggers
         for (const rTrig of sandMatrix.roastTriggers) {
           const rx = rTrig.x * 4;
           const ry = rTrig.y * 4;
           for (const pk of sim.pickups) {
+            if (pk.item.kind === 'ROYAL' && !pk.royalShielded) {
+              if (Math.hypot(wrapDeltaX(rx, pk.x, W), pk.y - ry) <= 50) {
+                activateRoyalShield(pk);
+                break;
+              }
+              continue;
+            }
             if (pk.item.kind !== 'SHEEP') continue;
             if (Math.hypot(wrapDeltaX(rx, pk.x, W), pk.y - ry) <= 48) {
               pk.item = roastSheepItem(pk.item);
@@ -4481,13 +4621,76 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
         ctx.imageSmoothingEnabled = prevSmoothing;
       }
 
-      // Crisp Pickup & Stunned Egg Labels above the 4x Pixel Canvas
+      // Crisp Pickup, Magic Royal Shield Bubble Overlay & Stunned Egg Labels above the 4x Pixel Canvas
       for (const pk of sim.pickups) {
         const labelY = pk.isFloatingCrown
           ? Math.min(H - 58, pk.y + Math.sin(sim.animTime * 4 + pk.x) * 4)
           : pk.y;
+
+        // Luminous Golden Magic Royal Shield Bubble + Floating Crown Emblem
+        if (pk.item.kind === 'ROYAL' && pk.royalShielded) {
+          const pulse = 0.5 + 0.5 * Math.sin(sim.animTime * 5.2 + pk.x * 0.05);
+          const bubbleR = 37 + pulse * 2.5;
+          ctx.save();
+          const grad = ctx.createRadialGradient(
+            pk.x - 10,
+            labelY - 12,
+            4,
+            pk.x,
+            labelY,
+            bubbleR
+          );
+          grad.addColorStop(0, 'rgba(254, 249, 195, 0.34)');
+          grad.addColorStop(0.55, 'rgba(250, 204, 21, 0.18)');
+          grad.addColorStop(0.86, 'rgba(234, 179, 8, 0.38)');
+          grad.addColorStop(1, 'rgba(254, 240, 138, 0.72)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(pk.x, labelY, bubbleR, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle =
+            pulse > 0.5 ? 'rgba(254, 240, 138, 0.95)' : 'rgba(250, 204, 21, 0.85)';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(pk.x, labelY, bubbleR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Glossy bubble highlight crescent
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.68)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(pk.x, labelY, bubbleR - 5, -Math.PI * 0.82, -Math.PI * 0.45);
+          ctx.stroke();
+
+          // Floating Golden Crown perched right atop the shield bubble
+          const crownY = labelY - bubbleR - 8 + Math.sin(sim.animTime * 4.5) * 2.2;
+          ctx.fillStyle = '#facc15';
+          ctx.strokeStyle = '#713f12';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(pk.x - 13, crownY + 8);
+          ctx.lineTo(pk.x - 15, crownY - 4);
+          ctx.lineTo(pk.x - 6, crownY + 2);
+          ctx.lineTo(pk.x, crownY - 8);
+          ctx.lineTo(pk.x + 6, crownY + 2);
+          ctx.lineTo(pk.x + 15, crownY - 4);
+          ctx.lineTo(pk.x + 13, crownY + 8);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          // Ruby & diamond crown jewels
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(pk.x - 2, crownY + 2, 4, 4);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(pk.x - 1, crownY - 5, 2, 2);
+          ctx.restore();
+        }
+
         ctx.font =
-          pk.armedNova || pk.item.kind === 'DRAGON_EGG'
+          pk.armedNova ||
+          pk.item.kind === 'DRAGON_EGG' ||
+          (pk.item.kind === 'ROYAL' && pk.royalShielded)
             ? '800 11px "JetBrains Mono", monospace'
             : '600 11px "Plus Jakarta Sans", sans-serif';
         ctx.textAlign = 'center';
@@ -4498,10 +4701,22 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           const rarityHex = EGG_RARITY_ESCAPE_CONFIG[pk.item.rarity].badgeHex;
           ctx.fillStyle = rarityHex;
           ctx.fillText(
-            `★ ${pk.item.name.toUpperCase()} — PRESS [S / E] OR HOOK TO STEAL! ★`,
+            `★ ${pk.item.name.toUpperCase()} — PRESS [S / E] TO STEAL! ★`,
             pk.x,
             labelY - 30
           );
+        } else if (pk.item.kind === 'ROYAL') {
+          if (pk.royalShielded) {
+            ctx.fillStyle = '#fde047';
+            ctx.fillText(
+              `♛ ${pk.item.name.toUpperCase()} — MAGIC SHIELD [S/E CAPTURE]`,
+              pk.x,
+              labelY - 58
+            );
+          } else {
+            ctx.fillStyle = '#fef08a';
+            ctx.fillText(`♛ ${pk.item.name} (Royal · ${pk.item.weight}wt)`, pk.x, labelY - 26);
+          }
         } else if (pk.item.kind === 'ROAST_LAMB') {
           ctx.fillStyle = '#fbbf24';
           ctx.fillText('Roast Lamb (Eat Only · 2wt)', pk.x, labelY - 20);
@@ -4895,15 +5110,15 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           data-testid="joust-start-countdown"
           className="fixed inset-x-0 top-28 z-30 flex flex-col items-center justify-center pointer-events-none"
         >
-          <div className="px-8 py-4 rounded-lg border-2 border-amber-400/80 bg-slate-950/90 shadow-[0_0_30px_rgba(251,191,36,0.45)] text-center">
-            <span className="text-xs font-bold tracking-widest text-amber-300 uppercase block">
-              {hudState.arenaTitle} · Prepare to Joust
+          <div className="px-8 py-4 arcade-panel text-center">
+            <span className="font-arcade text-[10px] text-amber-300 uppercase block">
+              {hudState.arenaTitle} · READY!
             </span>
-            <div className="text-5xl font-extrabold font-mono text-amber-400 tabular-nums mt-1">
+            <div className="font-arcade text-5xl text-amber-300 tabular-nums mt-2">
               {Math.ceil(hudState.startCountdownSec)}
             </div>
-            <span className="text-[11px] font-mono text-slate-300 block mt-0.5">
-              Starting in {hudState.startCountdownSec.toFixed(1)}s
+            <span className="text-[11px] font-mono font-bold text-[#d4c8ae] block mt-1.5">
+              LAUNCHING IN {hudState.startCountdownSec.toFixed(1)}s
             </span>
           </div>
         </div>
@@ -4915,49 +5130,46 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           data-testid="joust-victory-countdown"
           className="fixed inset-x-0 top-28 z-30 flex flex-col items-center justify-center pointer-events-none"
         >
-          <div className="px-7 py-3 rounded-lg border-2 border-emerald-400/80 bg-slate-950/90 shadow-[0_0_25px_rgba(52,211,153,0.4)] text-center">
-            <span className="text-xs font-bold tracking-widest text-emerald-300 uppercase block">
-              All Dragons Defeated · Swallow Remaining Spoils
+          <div className="px-7 py-3.5 arcade-panel border-emerald-400 text-center">
+            <span className="font-arcade text-[10px] text-emerald-300 uppercase block">
+              STAGE CLEAR · SWALLOW SPOILS!
             </span>
-            <div className="text-2xl font-extrabold font-mono text-emerald-400 tabular-nums mt-0.5">
-              {hudState.infiniteMode ? 'Next Arena Warp' : 'Victory Complete'} in{' '}
+            <div className="font-arcade text-lg text-amber-300 tabular-nums mt-1.5">
+              {hudState.infiniteMode ? 'NEXT ARENA' : 'VICTORY'} IN{' '}
               {hudState.victoryCountdownSec.toFixed(1)}s
             </div>
           </div>
         </div>
       )}
 
-      {/* Top Perimeter HUD (Pointer Pass-Through) */}
-      <div className="fixed inset-x-0 top-0 z-20 flex items-start justify-between px-6 py-4 pointer-events-none">
+      {/* Top Perimeter Arcade HUD (Pointer Pass-Through) */}
+      <div className="fixed inset-x-0 top-0 z-20 flex items-start justify-between px-4 py-3 pointer-events-none">
         {/* Left Cluster: Dragon HP, Rider Poise, Focus, Stomach Cargo Pips */}
-        <div
-          className="p-3.5 rounded-md border border-amber-500/30 space-y-2 pointer-events-auto"
-          style={{ backgroundColor: 'rgba(9, 11, 16, 0.88)' }}
-        >
-          <div className="flex items-center justify-between gap-6">
+        <div className="p-3 arcade-panel space-y-2 pointer-events-auto">
+          <div className="flex items-center justify-between gap-5">
             <div>
-              <span className="text-[11px] font-semibold tracking-wider text-amber-400 uppercase block">
-                {hudState.riderName} · {hudState.dragonName} (Lv.{hudState.dragonLevel})
+              <span className="font-arcade text-[9px] text-amber-300 uppercase block">
+                {hudState.riderName} · {hudState.dragonName} (LV.{hudState.dragonLevel})
               </span>
-              <span className="text-[10px] font-mono text-slate-400 block">
+              <span className="text-[10px] font-mono text-[#afa48f] block mt-0.5">
                 {hudState.dragonColorName} · {hudState.dragonBodyName} · {WEAPON_CATALOG[hudState.weaponId].name}
               </span>
-              <div className="flex items-baseline gap-4 mt-0.5">
+              <div className="flex items-baseline gap-4 mt-1">
                 <div>
-                  <span className="text-[10px] text-slate-400 uppercase mr-1.5">HP</span>
-                  <span className="text-xl font-bold text-emerald-400 font-mono tabular-nums">
+                  <span className="font-arcade text-[8px] text-[#afa48f] mr-1.5">HP</span>
+                  <span className="text-lg font-bold text-emerald-400 font-mono tabular-nums">
                     {hudState.hp}/{hudState.maxHp}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-slate-400 uppercase mr-1.5">POISE</span>
-                  <span className="text-xl font-bold text-amber-300 font-mono tabular-nums">
+                  <span className="font-arcade text-[8px] text-[#afa48f] mr-1.5">POISE</span>
+                  <span className="text-lg font-bold text-amber-300 font-mono tabular-nums">
                     {hudState.poise}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-slate-400 uppercase mr-1.5">FOCUS</span>
-                  <span className="text-xl font-bold text-sky-400 font-mono tabular-nums">
+                  <span className="font-arcade text-[8px] text-[#afa48f] mr-1.5">FOCUS</span>
+                  <span className="text-lg font-bold text-sky-300 font-mono tabular-nums">
                     {hudState.focus}%
                   </span>
                 </div>
@@ -4966,17 +5178,17 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
 
             {/* Stomach Weight Readout */}
             <div className="text-right">
-              <span className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase block">
-                STOMACH CARGO
+              <span className="font-arcade text-[8px] text-[#afa48f] uppercase block">
+                CARGO
               </span>
-              <span className="text-xl font-bold text-amber-200 font-mono tabular-nums">
+              <span className="text-lg font-bold text-amber-200 font-mono tabular-nums">
                 {hudState.cargoWeight}/{hudState.stomachCap} wt
               </span>
             </div>
           </div>
 
-          {/* Stomach Capacity Visual Pips */}
-          <div className="flex items-center gap-1">
+          {/* Stomach Capacity Visual Arcade Meter Pips */}
+          <div className="flex items-center gap-1 p-1 arcade-meter">
             {Array.from({ length: Math.min(20, hudState.stomachCap) }).map((_, idx) => {
               const filled =
                 idx <
@@ -4987,8 +5199,8 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               return (
                 <div
                   key={idx}
-                  className={`h-2 flex-1 rounded-xs ${
-                    filled ? 'bg-amber-400' : 'bg-slate-800'
+                  className={`h-2 flex-1 ${
+                    filled ? 'bg-amber-400' : 'bg-[#1c1630]'
                   }`}
                 />
               );
@@ -4996,36 +5208,33 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           </div>
         </div>
 
-        {/* Center Wave & Cellular Falling-Sand Arena Banner */}
-        <div
-          className="px-5 py-2.5 rounded-md border border-slate-700/70 text-center min-w-[360px]"
-          style={{ backgroundColor: 'rgba(9, 11, 16, 0.88)' }}
-        >
+        {/* Center Stage, Wave & Boss Arcade Marquee */}
+        <div className="px-5 py-2.5 arcade-panel text-center min-w-[350px]">
           {hudState.infiniteMode && (
             <div
               data-testid="infinite-dragons-hud-badge"
-              className="text-[10px] font-bold font-mono tracking-widest text-fuchsia-300 uppercase mb-0.5"
+              className="font-arcade text-[9px] text-amber-300 uppercase mb-1"
             >
-              INFINITE DRAGONS · STAGE {hudState.infiniteStage} · SLAIN: {hudState.dragonsSlain} · MOUNTS: {hudState.mountsUsed}
+              INFINITE · STG {hudState.infiniteStage} · KO {hudState.dragonsSlain} · MOUNTS {hudState.mountsUsed}
             </div>
           )}
           {hudState.eggStealMode && (
             <div
               data-testid="egg-escape-hud"
-              className="mb-1.5 pb-1.5 border-b border-amber-500/30 space-y-1"
+              className="mb-1.5 pb-1.5 border-b border-[#3a2f59] space-y-1"
             >
-              <div className="flex items-center justify-between gap-3 text-[10px] font-bold font-mono uppercase">
+              <div className="flex items-center justify-between gap-3 text-[10px] font-mono font-bold uppercase">
                 <span className="text-amber-300">
                   {hudState.eggPhase === 'NEST'
                     ? 'PHASE 1: DRAGON NEST'
                     : hudState.eggPhase === 'ESCAPING'
-                    ? 'PHASE 2: FLAPPY SIDE-SCROLL ESCAPE'
-                    : 'LAIR ESCAPE COMPLETE!'}
+                    ? 'PHASE 2: ESCAPE RUN'
+                    : 'LAIR ESCAPED!'}
                 </span>
                 <span
                   className={
                     hudState.eggRarity === 'Planar'
-                      ? 'text-rose-400'
+                      ? 'text-red-400'
                       : hudState.eggRarity === 'Mythic'
                       ? 'text-purple-300'
                       : hudState.eggRarity === 'Rare'
@@ -5033,15 +5242,15 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                       : 'text-amber-300'
                   }
                 >
-                  {hudState.eggName.toUpperCase()} ({hudState.eggTotalMeters}m RUN)
+                  {hudState.eggName.toUpperCase()} ({hudState.eggTotalMeters}M)
                 </span>
               </div>
               {hudState.eggPhase !== 'NEST' && (
                 <div className="space-y-0.5">
-                  <div className="relative h-2.5 w-full bg-slate-800 rounded-xs overflow-hidden border border-slate-700">
+                  <div className="relative h-3 w-full arcade-meter overflow-hidden">
                     <div
                       className={`h-full transition-all duration-75 ${
-                        hudState.eggMotherChasing ? 'bg-rose-500' : 'bg-sky-400'
+                        hudState.eggMotherChasing ? 'bg-red-500' : 'bg-emerald-400'
                       }`}
                       style={{
                         width: `${Math.round(hudState.eggProgressRatio * 100)}%`,
@@ -5052,54 +5261,51 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                     <span
                       className={
                         hudState.eggMotherChasing
-                          ? 'text-rose-400 font-bold'
-                          : 'text-emerald-400'
+                          ? 'text-red-400 font-bold'
+                          : 'text-emerald-400 font-bold'
                       }
                     >
                       {hudState.eggMotherChasing
-                        ? '⚠ MOTHER DRAGON CHASING!'
-                        : '✓ MOTHER SLAIN — UNPURSUED RUN'}
+                        ? '! MOTHER CHASING !'
+                        : 'MOTHER SLAIN — CLEAR'}
                     </span>
-                    <span className="text-slate-200 tabular-nums">
+                    <span className="text-[#f8f1dc] tabular-nums">
                       GATES {hudState.eggGatesCleared}/{hudState.eggTotalGates} ·{' '}
-                      {hudState.eggRemainingMeters}m TO EXIT
+                      {hudState.eggRemainingMeters}M LEFT
                     </span>
                   </div>
                 </div>
               )}
             </div>
           )}
-          <div className="text-xs font-semibold tracking-widest text-amber-400 uppercase">
-            {hudState.arenaTitle} · WAVE {hudState.waveIdx}/{hudState.totalWaves} ·{' '}
-            <span className="text-emerald-400 font-mono">
-              SAND+PIXELFX ({hudState.activeSandCells} VOXELS)
-            </span>
+          <div className="font-arcade text-[9px] text-amber-300 uppercase">
+            {hudState.arenaTitle} · WAVE {hudState.waveIdx}/{hudState.totalWaves}
           </div>
-          <div className="text-sm font-bold text-slate-100 mt-0.5">
+          <div className="text-sm font-bold text-[#f8f1dc] mt-1">
             {hudState.enemyName}
             {hudState.enemyHp > 0 && (
-              <span className="ml-2 text-rose-400 font-mono tabular-nums">
+              <span className="ml-2 text-red-400 font-mono tabular-nums">
                 ({hudState.enemyHp}/{hudState.enemyMaxHp} HP)
               </span>
             )}
           </div>
           {hudState.statusBanner && (
-            <div className="text-xs font-semibold text-emerald-400 mt-1">
+            <div className="text-xs font-mono font-bold text-emerald-300 mt-1">
               {hudState.statusBanner}
             </div>
           )}
         </div>
 
-        {/* Right Cluster: Tactical Sortie Actions */}
+        {/* Right Cluster: Tactical Sortie Arcade Actions */}
         <div className="flex items-center gap-2 pointer-events-auto">
           {hudState.infiniteMode && (
             <button
               type="button"
               data-testid="infinite-reroll-mount-btn"
               onClick={() => simRef.current.justPressed.add('KeyR')}
-              className="px-3.5 py-2 text-xs font-bold text-fuchsia-200 uppercase bg-fuchsia-950/90 border border-fuchsia-500/60 rounded hover:bg-fuchsia-900 cursor-pointer whitespace-nowrap"
+              className="arcade-btn arcade-btn-violet px-3 py-2 text-[9px]"
             >
-              New Random Dragon [R]
+              Reroll Dragon [R]
             </button>
           )}
           {!hudState.infiniteMode &&
@@ -5110,17 +5316,17 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               <button
                 type="button"
                 onClick={() => triggerManualVictoryOrRetreat(true)}
-                className="px-4 py-2 text-xs font-bold text-slate-950 uppercase bg-emerald-400 rounded hover:bg-emerald-300 cursor-pointer whitespace-nowrap"
+                className="arcade-btn arcade-btn-emerald px-3.5 py-2 text-[9px]"
               >
-                Claim Spoils &amp; Return
+                Claim Spoils
               </button>
             )}
           <button
             type="button"
             onClick={() => triggerManualVictoryOrRetreat(false)}
-            className="px-3.5 py-2 text-xs font-semibold text-amber-200 uppercase bg-slate-900 border border-amber-500/40 rounded hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+            className="arcade-btn arcade-btn-stone px-3 py-2 text-[9px] text-amber-200"
           >
-            {hudState.infiniteMode ? 'Exit Infinite Mode' : 'Break Off / Retreat'}
+            {hudState.infiniteMode ? 'Exit Mode' : 'Retreat'}
           </button>
           <button
             type="button"
@@ -5129,7 +5335,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               e.currentTarget.blur();
               onTogglePause();
             }}
-            className="px-3 py-2 text-xs font-semibold text-slate-200 bg-slate-900 border border-slate-700 rounded hover:bg-slate-800 cursor-pointer"
+            className="arcade-btn arcade-btn-stone px-3 py-2 text-[9px]"
           >
             Pause [P]
           </button>
@@ -5140,24 +5346,24 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
       {hudState.betweenWavesPrompt && !hudState.infiniteMode && (
         <div
           className="fixed inset-0 z-30 flex items-center justify-center"
-          style={{ backgroundColor: 'rgba(9, 11, 16, 0.78)' }}
+          style={{ backgroundColor: 'rgba(10, 8, 20, 0.84)' }}
         >
-          <div className="w-full max-w-md p-6 bg-slate-900 border border-amber-500/50 rounded-lg shadow-2xl space-y-4">
-            <h2 className="text-2xl font-bold text-amber-200 font-display">
-              Wave {hudState.waveIdx} Cleared
+          <div className="w-full max-w-md p-6 arcade-panel space-y-4">
+            <h2 className="font-arcade text-base text-amber-300">
+              WAVE {hudState.waveIdx} CLEARED!
             </h2>
-            <p className="text-sm text-slate-300">
-              Attacker HP ({hudState.hp}/{hudState.maxHp}) and swallowed Stomach Cargo (
+            <p className="text-sm text-[#d4c8ae] leading-relaxed">
+              Dragon HP ({hudState.hp}/{hudState.maxHp}) and Stomach Cargo (
               {hudState.cargoWeight}/{hudState.stomachCap} wt) carry into Wave{' '}
-              {hudState.waveIdx + 1}. Press forward or Break Off now with your current spoils?
+              {hudState.waveIdx + 1}. Press forward or break off with your spoils?
             </p>
             <div className="flex items-center justify-end gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => triggerManualVictoryOrRetreat(false)}
-                className="px-4 py-2.5 text-xs font-semibold text-slate-200 bg-slate-800 border border-slate-600 rounded hover:bg-slate-700 cursor-pointer whitespace-nowrap"
+                className="arcade-btn arcade-btn-stone px-3.5 py-2.5 text-[9px]"
               >
-                Break Off With Current Loot
+                Break Off
               </button>
               <button
                 type="button"
@@ -5165,17 +5371,17 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                   loadWave(simRef.current.waveIndex + 1);
                   setHudState((prev) => ({ ...prev, betweenWavesPrompt: false }));
                 }}
-                className="px-5 py-2.5 text-xs font-bold text-slate-950 uppercase bg-amber-400 rounded hover:bg-amber-300 cursor-pointer whitespace-nowrap"
+                className="arcade-btn arcade-btn-gold px-4 py-2.5 text-[10px]"
               >
-                Launch Wave {hudState.waveIdx + 1}
+                Start Wave {hudState.waveIdx + 1}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Touch / Mobile & Quick Arcade Control Bar (Bottom Perimeter) */}
-      <div className="fixed inset-x-0 bottom-3 z-20 flex items-center justify-between px-6 pointer-events-none">
+      {/* Touch / Mobile & Quick Arcade Cabinet Control Deck (Bottom Perimeter) */}
+      <div className="fixed inset-x-0 bottom-3 z-20 flex items-center justify-between px-4 pointer-events-none">
         <div className="flex items-center gap-2 pointer-events-auto">
           <button
             type="button"
@@ -5183,16 +5389,16 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
             onMouseUp={() => simRef.current.keysHeld.delete('KeyA')}
             onTouchStart={() => simRef.current.keysHeld.add('KeyA')}
             onTouchEnd={() => simRef.current.keysHeld.delete('KeyA')}
-            className="px-4 py-2.5 text-xs font-bold text-slate-200 bg-slate-900/90 border border-slate-700 rounded cursor-pointer"
+            className="arcade-btn arcade-btn-stone px-3.5 py-2.5 text-[9px]"
           >
             LEFT [A]
           </button>
           <button
             type="button"
             onClick={() => simRef.current.justPressed.add('KeyS')}
-            className="px-4 py-2.5 text-xs font-bold text-emerald-300 bg-slate-900/90 border border-emerald-600/50 rounded hover:bg-emerald-950/60 cursor-pointer whitespace-nowrap"
+            className="arcade-btn arcade-btn-emerald px-3.5 py-2.5 text-[9px]"
           >
-            EAT / GRAB [S / E]
+            EAT/GRAB [S]
           </button>
           <button
             type="button"
@@ -5200,7 +5406,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
             onMouseUp={() => simRef.current.keysHeld.delete('KeyD')}
             onTouchStart={() => simRef.current.keysHeld.add('KeyD')}
             onTouchEnd={() => simRef.current.keysHeld.delete('KeyD')}
-            className="px-4 py-2.5 text-xs font-bold text-slate-200 bg-slate-900/90 border border-slate-700 rounded cursor-pointer"
+            className="arcade-btn arcade-btn-stone px-3.5 py-2.5 text-[9px]"
           >
             RIGHT [D]
           </button>
@@ -5210,41 +5416,41 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           <button
             type="button"
             onClick={() => simRef.current.justPressed.add('KeyQ')}
-            className="px-3.5 py-2.5 text-xs font-semibold text-amber-300 bg-slate-900/90 border border-amber-500/40 rounded cursor-pointer whitespace-nowrap"
+            className="arcade-btn arcade-btn-stone px-3 py-2.5 text-[9px] text-amber-200"
           >
-            Jettison Cargo [Q]
+            DROP [Q]
           </button>
           <button
             type="button"
             onClick={() => simRef.current.justPressed.add('KeyF')}
-            className="px-3.5 py-2.5 text-xs font-bold text-orange-300 bg-slate-900/90 border border-orange-500/50 rounded cursor-pointer whitespace-nowrap"
+            className="arcade-btn arcade-btn-crimson px-3.5 py-2.5 text-[9px]"
           >
-            Sand+PixelFX Breath [F]
+            BREATH [F]
           </button>
           {hudState.weaponId === 'WP-02' && (
             <button
               type="button"
               onClick={() => simRef.current.justPressed.add('KeyC')}
-              className="px-3.5 py-2.5 text-xs font-bold text-slate-100 bg-slate-800/95 border border-slate-400/70 rounded hover:bg-slate-700 cursor-pointer whitespace-nowrap"
+              className="arcade-btn arcade-btn-cobalt px-3.5 py-2.5 text-[9px]"
             >
-              Chain Hook [C / Click]
+              WARBOW [C]
             </button>
           )}
           {hudState.weaponId === 'WP-03' && (
             <button
               type="button"
               onClick={() => simRef.current.justPressed.add('KeyC')}
-              className="px-3.5 py-2.5 text-xs font-bold text-amber-200 bg-amber-950/90 border border-amber-400/70 rounded hover:bg-amber-900 cursor-pointer whitespace-nowrap"
+              className="arcade-btn arcade-btn-gold px-3.5 py-2.5 text-[9px]"
             >
-              360° Hammer Throw [Auto / C]
+              HAMMER [C]
             </button>
           )}
           <button
             type="button"
             onClick={() => simRef.current.justPressed.add('KeyJ')}
-            className="px-4 py-2.5 text-xs font-bold text-sky-300 bg-slate-900/90 border border-sky-500/50 rounded cursor-pointer whitespace-nowrap"
+            className="arcade-btn arcade-btn-violet px-3.5 py-2.5 text-[9px]"
           >
-            Left-Hand Relic [Shift / J]
+            RELIC [SHIFT]
           </button>
           <button
             type="button"
@@ -5253,9 +5459,9 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               simRef.current.keysHeld.add('Space');
               setTimeout(() => simRef.current.keysHeld.delete('Space'), 120);
             }}
-            className="px-6 py-2.5 text-xs font-bold text-slate-950 uppercase bg-amber-400 rounded hover:bg-amber-300 cursor-pointer whitespace-nowrap"
+            className="arcade-btn arcade-btn-gold px-5 py-2.5 text-[10px]"
           >
-            Flap / Thrust [Space]
+            FLAP [SPACE]
           </button>
         </div>
       </div>

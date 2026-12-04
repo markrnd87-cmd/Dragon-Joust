@@ -28,6 +28,16 @@ import {
   getHexTerrainPixelFxId,
 } from './hexTilePixelFx';
 import {
+  ALL_POI_ARCHETYPES,
+  createPoiSpritePixelFxModule,
+  getPoiSpritePixelFxId,
+} from './poiSpritePixelFx';
+import {
+  ALL_LAIR_ARCHETYPES,
+  createLairSpritePixelFxModule,
+  getLairSpritePixelFxId,
+} from './lairSpritePixelFx';
+import {
   createTitleScreenPixelFxModule,
   TITLE_PIXELFX_ID,
 } from './titleScreenPixelFx';
@@ -302,7 +312,7 @@ export const DRAGON_COLOR_PIXELFX: Record<ColorSlotId, DragonColorPixelFxProfile
  */
 export const WEAPON_PIXELFX: Record<WeaponSlotId, string> = {
   'WP-01': 'joust-ability/wp01-lance', // Sky-Lance
-  'WP-02': 'joust-ability/wp02-harpoon', // Chain-Harpoon
+  'WP-02': 'joust-ability/wp02-bow', // Warbow
   'WP-03': 'joust-ability/wp03-flail', // Warhammer / Flail
   'WP-04': 'joust-ability/wp04-sword', // Broadsword
 };
@@ -400,7 +410,7 @@ stockEffects['joust-ability/wa03-wind-wake'] = createCustomNobleAuraPixelFxModul
 stockEffects['joust-ability/wa04-rime-ash-wake'] = createCustomNobleAuraPixelFxModule('W-A04');
 
 stockEffects['joust-ability/wp01-lance'] = createCustomWeaponClashPixelFxModule('WP-01');
-stockEffects['joust-ability/wp02-harpoon'] = createCustomWeaponClashPixelFxModule('WP-02');
+stockEffects['joust-ability/wp02-bow'] = createCustomWeaponClashPixelFxModule('WP-02');
 stockEffects['joust-ability/wp03-flail'] = createCustomWeaponClashPixelFxModule('WP-03');
 stockEffects['joust-ability/wp04-sword'] = createCustomWeaponClashPixelFxModule('WP-04');
 
@@ -419,6 +429,12 @@ for (const envId of ALL_ENVIRONMENTS) {
 }
 for (const hexKey of ALL_HEX_TERRAIN_KEYS) {
   stockEffects[getHexTerrainPixelFxId(hexKey)] = createHexTerrainPixelFxModule(hexKey);
+}
+for (const poiId of ALL_POI_ARCHETYPES) {
+  stockEffects[getPoiSpritePixelFxId(poiId)] = createPoiSpritePixelFxModule(poiId);
+}
+for (const lairId of ALL_LAIR_ARCHETYPES) {
+  stockEffects[getLairSpritePixelFxId(lairId)] = createLairSpritePixelFxModule(lairId);
 }
 stockEffects[TITLE_PIXELFX_ID] = createTitleScreenPixelFxModule();
 
@@ -448,6 +464,16 @@ export const PIXELFX_CATEGORIES: PixelFxCategory[] = [
     id: 'joust-hex',
     name: 'World Map Hex Terrain',
     blurb: 'Handcrafted animated pixel-art terrain hexes with 4 spatial variants per biome + Sea.',
+  },
+  {
+    id: 'joust-poi',
+    name: 'World Map POI Dioramas',
+    blurb: 'Evocative 48x48 animated PixelFX & sand landmark sprites for every POI on the World Map.',
+  },
+  {
+    id: 'joust-lair',
+    name: 'Castles & Lair Dioramas',
+    blurb: 'Handcrafted 56x56 animated PixelFX & sand sprites for all 10 Castles, Natural Lairs & Planar Citadels.',
   },
   ...stockCategories,
 ];
@@ -505,31 +531,31 @@ export const ENVIRONMENT_PIXELFX: Record<
  * Maps POI Archetypes to their signature pixelfx preview animation.
  */
 export const POI_PIXELFX: Record<PoiArchetypeId, string> = {
-  'POI-01': 'fire/campfire', // Pastoral Village
-  'POI-02': 'pickups/gem-spin', // Elemental Vein / Mine
-  'POI-03': 'critters/bird', // Wild Dragon Roost
-  'POI-04': 'holy/holy-pillar', // Holy Shrine / Cathedral
-  'POI-05': 'shadow/void-orb', // Unholy Altar / Rift
-  'POI-06': 'spawn/soul-rise', // Dragon Graveyard
-  'POI-07': 'water/wave-crash', // Mid-Sea Island Mini-Lair
-  'POI-08': 'arcane/portal', // Planar Vault / Sanctum
-  'POI-09': 'arcane/rune-circle', // Egg-Stealing Dragon Nest / Brood-Lair
+  'POI-01': getPoiSpritePixelFxId('POI-01'), // Pastoral Village
+  'POI-02': getPoiSpritePixelFxId('POI-02'), // Elemental Vein / Mine
+  'POI-03': getPoiSpritePixelFxId('POI-03'), // Wild Dragon Roost
+  'POI-04': getPoiSpritePixelFxId('POI-04'), // Holy Shrine / Cathedral
+  'POI-05': getPoiSpritePixelFxId('POI-05'), // Unholy Altar / Rift
+  'POI-06': getPoiSpritePixelFxId('POI-06'), // Dragon Graveyard
+  'POI-07': getPoiSpritePixelFxId('POI-07'), // Mid-Sea Island Mini-Lair
+  'POI-08': getPoiSpritePixelFxId('POI-08'), // Planar Vault / Sanctum
+  'POI-09': getPoiSpritePixelFxId('POI-09'), // Egg-Stealing Dragon Nest / Brood-Lair
 };
 
 /**
  * Maps Lair & Castle Archetypes to their signature pixelfx preview animation.
  */
 export const LAIR_PIXELFX: Record<LairArchetypeId, string> = {
-  'LAIR-01': 'lightning/storm-cloud', // Highland Roost
-  'LAIR-02': 'fire/brazier', // Forge Cavern
-  'LAIR-03': 'shadow/necro-skulls', // Crypt Hollow
-  'LAIR-04': 'water/wave-crash', // Coastal Aerie
-  'LAIR-05': 'pickups/power-star', // Mortal Royal Castle
-  'LAIR-06': 'arcane/rune-circle', // Noble Breeding Lair
-  'LAIR-07': 'pickups/power-star', // Noble Realm Castle
-  'LAIR-M01': 'water/whirlpool', // Mid-Sea Island Mini-Lair
-  'LAIR-P01': 'holy/halo', // Kingdom of Heaven
-  'LAIR-P02': 'fire/fire-tornado', // Kingdom of Hell
+  'LAIR-01': getLairSpritePixelFxId('LAIR-01'), // Highland Roost
+  'LAIR-02': getLairSpritePixelFxId('LAIR-02'), // Forge Cavern
+  'LAIR-03': getLairSpritePixelFxId('LAIR-03'), // Crypt Hollow
+  'LAIR-04': getLairSpritePixelFxId('LAIR-04'), // Coastal Aerie
+  'LAIR-05': getLairSpritePixelFxId('LAIR-05'), // Mortal Royal Castle
+  'LAIR-06': getLairSpritePixelFxId('LAIR-06'), // Noble Breeding Lair
+  'LAIR-07': getLairSpritePixelFxId('LAIR-07'), // Noble Realm Castle
+  'LAIR-M01': getLairSpritePixelFxId('LAIR-M01'), // Mid-Sea Island Mini-Lair
+  'LAIR-P01': getLairSpritePixelFxId('LAIR-P01'), // Kingdom of Heaven
+  'LAIR-P02': getLairSpritePixelFxId('LAIR-P02'), // Kingdom of Hell
 };
 
 /**

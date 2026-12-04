@@ -13,6 +13,7 @@ import {
 } from '../game/pixelfxMaps';
 import { getHexTerrainPixelFxId } from '../game/hexTilePixelFx';
 import {
+  calculateCastleWeeklyTax,
   calculateHexDistance,
   calculateReturnHexRange,
   calculateStomachCapacity,
@@ -360,58 +361,55 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
   const isFlightInProgress = Boolean(activeFlight);
 
   return (
-    <div className="flex w-screen h-screen bg-slate-950 text-slate-100 overflow-hidden select-none">
+    <div className="flex w-screen h-screen bg-[#0a0814] text-[#f8f1dc] overflow-hidden select-none">
       {/* Left Interactive Visual World Hex Grid Viewport */}
-      <div className="relative flex-1 h-full overflow-hidden bg-slate-950">
-        {/* Top Command Header Bar */}
-        <div
-          className="absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-4 px-4 py-2.5 rounded-md border border-slate-800"
-          style={{ backgroundColor: 'rgba(9, 11, 16, 0.94)' }}
-        >
+      <div className="relative flex-1 h-full overflow-hidden bg-[#0a0814]">
+        {/* Top Arcade Command Marquee Bar */}
+        <div className="absolute top-2.5 left-2.5 right-2.5 z-20 flex items-center justify-between gap-3 px-4 py-2.5 arcade-bar border-2">
           <div className="flex items-center gap-4 min-w-0">
             <div className="whitespace-nowrap shrink-0">
-              <span className="text-[11px] font-semibold tracking-widest text-amber-400 uppercase block">
-                Day {world.day} · Week {world.week}
+              <span className="font-arcade text-[9px] text-amber-300 uppercase block">
+                DAY {world.day} · WK {world.week}
               </span>
-              <span className="text-sm font-bold text-slate-100">
+              <span className="text-sm font-bold text-[#f8f1dc] tracking-wide">
                 {activeSettlement.name}
               </span>
             </div>
 
             {/* Plane Toggles (Mortal / Heaven / Hell) */}
-            <div className="flex items-center gap-1 p-1 bg-slate-900 border border-slate-800 rounded shrink-0">
+            <div className="flex items-center gap-1 p-1 arcade-subpanel shrink-0">
               <button
                 type="button"
                 onClick={() => onSelectPlane('Mortal')}
-                className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-2.5 py-1 text-[10px] font-arcade uppercase transition-colors cursor-pointer whitespace-nowrap ${
                   world.activePlaneView === 'Mortal'
-                    ? 'bg-amber-400 text-slate-950'
-                    : 'text-slate-300 hover:text-white'
+                    ? 'bg-amber-400 text-[#140d04]'
+                    : 'text-[#d4c8ae] hover:text-white'
                 }`}
               >
-                Mortal Hex World
+                Mortal
               </button>
               <button
                 type="button"
                 onClick={() => onSelectPlane('Heaven')}
-                className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-2.5 py-1 text-[10px] font-arcade uppercase transition-colors cursor-pointer whitespace-nowrap ${
                   world.activePlaneView === 'Heaven'
-                    ? 'bg-amber-300 text-slate-950'
+                    ? 'bg-amber-200 text-[#140d04]'
                     : 'text-amber-200/80 hover:text-amber-100'
                 }`}
               >
-                Heaven {heavenGateOpen ? '(Gate Active)' : ''}
+                Heaven{heavenGateOpen ? ' ★' : ''}
               </button>
               <button
                 type="button"
                 onClick={() => onSelectPlane('Hell')}
-                className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-2.5 py-1 text-[10px] font-arcade uppercase transition-colors cursor-pointer whitespace-nowrap ${
                   world.activePlaneView === 'Hell'
-                    ? 'bg-rose-500 text-white'
-                    : 'text-rose-300/80 hover:text-rose-200'
+                    ? 'bg-red-600 text-white'
+                    : 'text-red-300/85 hover:text-red-200'
                 }`}
               >
-                Hell {hellGateOpen ? '(Gate Active)' : ''}
+                Hell{hellGateOpen ? ' ★' : ''}
               </button>
             </div>
           </div>
@@ -420,35 +418,35 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
             <button
               type="button"
               onClick={() => onOpenLairDashboard('TAB_GARRISON_MONSTERS_FERRY')}
-              className="px-3 py-1.5 text-xs font-bold text-amber-200 bg-slate-900 border border-amber-500/40 rounded hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+              className="arcade-btn arcade-btn-stone px-2.5 py-1.5 text-[9px] text-amber-200"
             >
-              1. Slots, Monsters &amp; Ferry
+              1. Slots &amp; Ferry
             </button>
             <button
               type="button"
               onClick={() => onOpenLairDashboard('TAB_BREEDING_GENETICS')}
-              className="px-3 py-1.5 text-xs font-bold text-emerald-200 bg-slate-900 border border-emerald-500/40 rounded hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+              className="arcade-btn arcade-btn-emerald px-2.5 py-1.5 text-[9px]"
             >
-              2. Dragon Breeding
+              2. Breeding
             </button>
             <button
               type="button"
               onClick={() => onOpenLairDashboard('TAB_DYNASTY_FORGE_INVENTORY')}
-              className="px-3 py-1.5 text-xs font-bold text-purple-200 bg-slate-900 border border-purple-500/40 rounded hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+              className="arcade-btn arcade-btn-violet px-2.5 py-1.5 text-[9px]"
             >
-              3. Captives, Dynasty &amp; Forge
+              3. Court &amp; Forge
             </button>
             <button
               type="button"
               onClick={onOpenMatrixInspector}
-              className="px-3 py-1.5 text-xs font-bold text-sky-200 bg-slate-900 border border-sky-500/40 rounded hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+              className="arcade-btn arcade-btn-cobalt px-2.5 py-1.5 text-[9px]"
             >
               4-Axis Matrix
             </button>
             <button
               type="button"
               onClick={onEndTurnDay}
-              className="px-4 py-1.5 text-xs font-bold text-slate-950 uppercase bg-amber-400 rounded hover:bg-amber-300 cursor-pointer whitespace-nowrap"
+              className="arcade-btn arcade-btn-gold px-3.5 py-1.5 text-[10px]"
             >
               End Day
             </button>
@@ -456,12 +454,9 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
         </div>
 
         {/* Cardinal Realm Quick-Focus & Zoom Controls (Top-Left Sub-Toolbar) */}
-        <div
-          className="absolute top-18 left-3 z-20 flex items-center gap-1.5 p-1.5 rounded-md border border-slate-800"
-          style={{ backgroundColor: 'rgba(9, 11, 16, 0.9)' }}
-        >
-          <span className="px-2 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
-            Realm Camera:
+        <div className="absolute top-[74px] left-2.5 z-20 flex items-center gap-1.5 px-2.5 py-1.5 arcade-bar border-2">
+          <span className="pr-1 font-arcade text-[8px] text-amber-300 uppercase">
+            CAM:
           </span>
           <button
             type="button"
@@ -469,9 +464,9 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
               setPan({ x: 0, y: 0 });
               setZoom(1.0);
             }}
-            className="px-2 py-1 text-xs font-semibold text-slate-200 bg-slate-900 border border-slate-700 rounded hover:bg-slate-800 cursor-pointer"
+            className="px-2 py-1 text-[11px] font-mono font-bold text-[#f8f1dc] bg-[#211a3a] border border-[#5d4e80] hover:border-amber-400 cursor-pointer"
           >
-            Mainland (0,0)
+            Mainland
           </button>
           <button
             type="button"
@@ -479,9 +474,9 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
               setPan({ x: 0, y: 170 });
               setZoom(1.15);
             }}
-            className="px-2 py-1 text-xs font-semibold text-sky-200 bg-slate-900 border border-slate-700 rounded hover:bg-slate-800 cursor-pointer"
+            className="px-2 py-1 text-[11px] font-mono font-bold text-sky-200 bg-[#211a3a] border border-[#5d4e80] hover:border-amber-400 cursor-pointer"
           >
-            North Realm
+            North
           </button>
           <button
             type="button"
@@ -489,9 +484,9 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
               setPan({ x: -240, y: 50 });
               setZoom(1.15);
             }}
-            className="px-2 py-1 text-xs font-semibold text-amber-200 bg-slate-900 border border-slate-700 rounded hover:bg-slate-800 cursor-pointer"
+            className="px-2 py-1 text-[11px] font-mono font-bold text-amber-200 bg-[#211a3a] border border-[#5d4e80] hover:border-amber-400 cursor-pointer"
           >
-            East Realm
+            East
           </button>
           <button
             type="button"
@@ -499,9 +494,9 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
               setPan({ x: 20, y: -170 });
               setZoom(1.15);
             }}
-            className="px-2 py-1 text-xs font-semibold text-emerald-200 bg-slate-900 border border-slate-700 rounded hover:bg-slate-800 cursor-pointer"
+            className="px-2 py-1 text-[11px] font-mono font-bold text-emerald-200 bg-[#211a3a] border border-[#5d4e80] hover:border-amber-400 cursor-pointer"
           >
-            South Realm
+            South
           </button>
           <button
             type="button"
@@ -509,15 +504,15 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
               setPan({ x: 230, y: -30 });
               setZoom(1.15);
             }}
-            className="px-2 py-1 text-xs font-semibold text-orange-200 bg-slate-900 border border-slate-700 rounded hover:bg-slate-800 cursor-pointer"
+            className="px-2 py-1 text-[11px] font-mono font-bold text-orange-200 bg-[#211a3a] border border-[#5d4e80] hover:border-amber-400 cursor-pointer"
           >
-            West Realm
+            West
           </button>
-          <span className="text-slate-700 px-1">|</span>
+          <span className="text-[#5d4e80] px-0.5">|</span>
           <button
             type="button"
             onClick={() => setZoom((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))))}
-            className="px-2 py-1 text-xs font-mono text-slate-200 bg-slate-900 border border-slate-700 rounded hover:bg-slate-800 cursor-pointer"
+            className="px-2 py-1 text-xs font-mono font-bold text-[#f8f1dc] bg-[#211a3a] border border-[#5d4e80] hover:border-amber-400 cursor-pointer"
             aria-label="Zoom In Hex Map"
           >
             +
@@ -525,7 +520,7 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
           <button
             type="button"
             onClick={() => setZoom((z) => Math.max(0.75, Number((z - 0.15).toFixed(2))))}
-            className="px-2 py-1 text-xs font-mono text-slate-200 bg-slate-900 border border-slate-700 rounded hover:bg-slate-800 cursor-pointer"
+            className="px-2 py-1 text-xs font-mono font-bold text-[#f8f1dc] bg-[#211a3a] border border-[#5d4e80] hover:border-amber-400 cursor-pointer"
             aria-label="Zoom Out Hex Map"
           >
             -
@@ -533,13 +528,13 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
           <button
             type="button"
             onClick={() => setShowFogOfWar((f) => !f)}
-            className={`px-2.5 py-1 text-xs font-semibold rounded border cursor-pointer ${
+            className={`px-2 py-1 text-[11px] font-mono font-bold border cursor-pointer ${
               showFogOfWar
                 ? 'bg-amber-400/20 border-amber-400 text-amber-200'
-                : 'bg-slate-900 border-slate-700 text-slate-300'
+                : 'bg-[#211a3a] border-[#5d4e80] text-[#d4c8ae]'
             }`}
           >
-            {showFogOfWar ? 'Fog: ON' : 'Fog: OFF'}
+            {showFogOfWar ? 'FOG: ON' : 'FOG: OFF'}
           </button>
         </div>
 
@@ -582,18 +577,15 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
 
         {/* Active Dragon Map Flight Banner */}
         {activeFlight && (
-          <div
-            className="absolute bottom-14 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-4 py-2 rounded-md border border-amber-400/70 shadow-xl"
-            style={{ backgroundColor: 'rgba(9, 11, 16, 0.94)' }}
-          >
-            <span className="text-xs font-bold tracking-wide text-amber-200 whitespace-nowrap">
+          <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-4 py-2 arcade-panel">
+            <span className="font-arcade text-[10px] text-amber-200 whitespace-nowrap">
               {activeFlight.label}
             </span>
             {onSkipFlight && (
               <button
                 type="button"
                 onClick={onSkipFlight}
-                className="px-2.5 py-1 text-[11px] font-bold text-slate-950 bg-amber-400 rounded hover:bg-amber-300 cursor-pointer whitespace-nowrap"
+                className="arcade-btn arcade-btn-gold px-2.5 py-1 text-[9px]"
               >
                 Skip Flight
               </button>
@@ -602,22 +594,18 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
         )}
 
         {/* Bottom Map Legend & Biome Key Strip */}
-        <div
-          className="absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-4 px-4 py-2 text-xs rounded border border-slate-800"
-          style={{ backgroundColor: 'rgba(9, 11, 16, 0.92)' }}
-        >
-          <div className="flex items-center gap-4">
-            <span className="text-amber-300 font-semibold">
-              Solid Amber Ring: Return Flight Sortie ({returnRange} Hexes)
+        <div className="absolute bottom-2.5 left-2.5 right-2.5 z-20 flex flex-wrap items-center justify-between gap-4 px-4 py-2 text-xs arcade-bar border-2">
+          <div className="flex items-center gap-3 font-mono text-[11px]">
+            <span className="text-amber-300 font-bold">
+              SOLID GOLD: Return Sortie ({returnRange}h)
             </span>
-            <span className="text-slate-600">·</span>
-            <span className="text-sky-300 font-semibold">
-              Dashed Cyan Ring: 2x One-Way Ferry Rebase ({ferryRange} Hexes)
+            <span className="text-[#5d4e80]">|</span>
+            <span className="text-sky-300 font-bold">
+              DASHED BLUE: 2x Ferry Rebase ({ferryRange}h)
             </span>
           </div>
 
-          <div className="flex items-center gap-3 text-[11px] text-slate-300">
-            <span>Biomes:</span>
+          <div className="flex items-center gap-2.5 text-[11px] font-mono text-[#d4c8ae]">
             <span className="text-emerald-400">Heartland</span>
             <span>·</span>
             <span className="text-orange-400">Volcanic</span>
@@ -633,11 +621,13 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
         </div>
       </div>
 
-      {/* Right Selected Hex Tile Inspector & Airbase Sortie Command Dock */}
-      <aside className="w-[440px] h-full bg-slate-900 border-l border-slate-800 flex flex-col justify-between overflow-y-auto p-5 space-y-4">
-        <div className="space-y-4">
-          {/* 1. Live Inspected Hex Tile Card with Live PixelFX Biome/POI Visualizer */}
+      {/* Right Selected Hex Tile Inspector & Airbase Sortie Arcade Command Dock */}
+      <aside className="w-[440px] h-full bg-[#110d1f] border-l-2 border-[#d9a036] flex flex-col justify-between overflow-y-auto p-4 space-y-3.5">
+        <div className="space-y-3.5">
+          {/* 1. Live Inspected Hex Tile Card with Crisp 16-Bit PixelFX Diorama Bezel */}
           {activeHexCell && (() => {
+            const isPoi = Boolean(activeHexCell.poi && !activeHexCell.poi.stolenCrownId);
+            const isLair = Boolean(!activeHexCell.poi && activeHexCell.settlement);
             const hexFxId = activeHexCell.poi
               ? activeHexCell.poi.stolenCrownId
                 ? 'pickups/power-star'
@@ -648,20 +638,33 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                   activeHexCell.isSeaChannel ? 'SEA' : activeHexCell.environmentId
                 );
 
+            const stageOptions =
+              activeHexCell.poi?.archetypeId === 'POI-09' && activeHexCell.poi.nestEgg
+                ? { rarity: activeHexCell.poi.nestEgg.rarity }
+                : isLair && activeHexCell.settlement
+                ? {
+                    bannerHex:
+                      FACTION_TEMPLATES[activeHexCell.settlement.ownerFactionId].bannerHex,
+                    hasCrown:
+                      LAIR_ARCHETYPE_CATALOG[activeHexCell.settlement.archetypeId].isCastle &&
+                      calculateCastleWeeklyTax(activeHexCell.settlement, world.crowns) > 0,
+                  }
+                : undefined;
+
             return (
-              <div className="p-3.5 bg-slate-950 border border-amber-500/40 rounded-md space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold tracking-wider text-amber-400 uppercase">
-                    Inspected Hex Tile ({activeHexCell.q}, {activeHexCell.r})
+              <div className="p-3.5 arcade-panel space-y-2.5">
+                <div className="flex items-center justify-between border-b border-[#3a2f59] pb-1.5">
+                  <span className="font-arcade text-[9px] text-amber-300 uppercase">
+                    SECTOR ({activeHexCell.q}, {activeHexCell.r})
                   </span>
-                  <span className="text-xs font-mono text-slate-300">
-                    Distance: {inspectedDist} Hexes
+                  <span className="text-xs font-mono font-bold text-[#d4c8ae]">
+                    DIST {inspectedDist} HEX
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <h2 className="text-base font-bold text-slate-100 font-display truncate">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <h2 className="font-arcade text-xs leading-relaxed text-[#f8f1dc] truncate">
                       {activeHexCell.settlement
                         ? activeHexCell.settlement.name
                         : activeHexCell.poi
@@ -670,62 +673,43 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                         ? 'Open Sea Channel'
                         : BIOME_PALETTE[activeHexCell.environmentId].label}
                     </h2>
-                    <p className="text-xs text-slate-400">
-                      Realm: <strong className="text-slate-200">{activeHexCell.realm}</strong> ·{' '}
+                    <p className="text-xs text-[#b5aa95]">
+                      <strong className="text-amber-200">{activeHexCell.realm}</strong> ·{' '}
                       {ENVIRONMENT_CATALOG[activeHexCell.environmentId].hazardName}
                     </p>
-                    <span className="inline-block mt-1 px-2 py-0.5 text-[10px] font-mono text-amber-300 bg-slate-900 border border-amber-500/30 rounded">
-                      PixelFX: {hexFxId}
-                    </span>
                   </div>
 
-                  {/* Live PixelFX Biome/POI Miniature Stage */}
-                  <div className="w-28 h-16 rounded border border-slate-800 bg-slate-900/90 overflow-hidden shrink-0">
+                  {/* Live PixelFX POI / Castle / Lair / Biome Arcade CRT Diorama Frame */}
+                  <div className="w-24 h-20 arcade-screen-bezel overflow-hidden shrink-0">
                     <PixelFxStage
                       effectId={hexFxId}
-                      pixelWidth={140}
-                      pixelHeight={88}
+                      pixelWidth={isPoi ? 54 : isLair ? 64 : 128}
+                      pixelHeight={isPoi ? 48 : isLair ? 56 : 90}
+                      effectOptions={stageOptions}
                       className="w-full h-full pixelated"
                     />
                   </div>
                 </div>
 
-              {/* Direct Contextual Actions on the Selected Hex */}
-              {activeHexCell.poi && selectedDragon && (
-                <div className="pt-2 border-t border-slate-800 space-y-2">
-                  <div className="text-xs text-slate-300">
-                    Guardians: {activeHexCell.poi.guardianDragons.length} Dragons ·{' '}
-                    {activeHexCell.poi.guardianMonsters.length} Wingmen ·{' '}
-                    {activeHexCell.poi.lootCargo.length} Loot Pickups
-                  </div>
-                  {activeHexCell.poi.archetypeId === 'POI-09' && activeHexCell.poi.nestEgg && (
-                    <div className="p-2 rounded bg-amber-950/40 border border-amber-500/40 text-[11px] text-amber-200 space-y-0.5">
-                      <div className="font-bold uppercase tracking-wider text-amber-300">
-                        ★ Egg-Stealing Brood-Nest ({activeHexCell.poi.nestEgg.rarity} Egg ·{' '}
-                        {Math.ceil(activeHexCell.poi.nestEgg.escapeLengthPx / 10)}m Escape Run)
-                      </div>
-                      <div className="text-slate-300">
-                        Slay the defending Mother Dragon first OR snatch the egg and outfly her chase through the biome gauntlet!
-                      </div>
+                {/* Direct Contextual Actions on the Selected Hex */}
+                {activeHexCell.poi && selectedDragon && (
+                  <div className="pt-2 border-t border-[#3a2f59] space-y-2">
+                    <div className="text-xs font-mono text-[#d4c8ae]">
+                      FOES: {activeHexCell.poi.guardianDragons.length} DRAGONS ·{' '}
+                      {activeHexCell.poi.guardianMonsters.length} WINGMEN ·{' '}
+                      {activeHexCell.poi.lootCargo.length} LOOT
                     </div>
-                  )}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={
-                        isFlightInProgress ||
-                        (activeHexCell.poi.plane === activeSettlement.plane &&
-                          inspectedDist > returnRange) ||
-                        selectedDragon.hasFlownThisTurn
-                      }
-                      onClick={() => onLaunchManualSortieToPoi(activeHexCell.poi!)}
-                      className="px-3.5 py-1.5 text-xs font-bold text-slate-950 bg-amber-400 rounded hover:bg-amber-300 disabled:opacity-40 cursor-pointer"
-                    >
-                      {activeHexCell.poi.archetypeId === 'POI-09'
-                        ? 'Launch Egg-Stealing Sortie'
-                        : 'Launch Manual Joust Sortie'}
-                    </button>
-                    {selectedDragon.bondedRoyalId && (
+                    {activeHexCell.poi.archetypeId === 'POI-09' && activeHexCell.poi.nestEgg && (
+                      <div className="p-2 arcade-subpanel border-amber-500/70 text-[11px] text-amber-200 space-y-0.5">
+                        <div className="font-arcade text-[9px] text-amber-300">
+                          ★ {activeHexCell.poi.nestEgg.rarity.toUpperCase()} EGG NEST ({Math.ceil(activeHexCell.poi.nestEgg.escapeLengthPx / 10)}M ESCAPE)
+                        </div>
+                        <div className="text-[#d4c8ae]">
+                          Slay the defending Mother Dragon or snatch the egg and outfly her through the gauntlet.
+                        </div>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         disabled={
@@ -734,78 +718,108 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                             inspectedDist > returnRange) ||
                           selectedDragon.hasFlownThisTurn
                         }
-                        onClick={() =>
-                          onLaunchAutoSortieToPoi(activeHexCell.poi!, selectedDragon.id)
-                        }
-                        className="px-3 py-1.5 text-xs font-semibold text-sky-200 bg-slate-800 border border-sky-500/40 rounded hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                        onClick={() => onLaunchManualSortieToPoi(activeHexCell.poi!)}
+                        className="arcade-btn arcade-btn-gold px-3 py-1.5 text-[9px]"
                       >
-                        Dynasty Auto-Battle
+                        {activeHexCell.poi.archetypeId === 'POI-09'
+                          ? 'Egg-Steal Sortie'
+                          : 'Launch Sortie'}
                       </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {activeHexCell.settlement &&
-                activeHexCell.settlement.id !== activeSettlement.id &&
-                selectedDragon && (
-                  <div className="pt-2 border-t border-slate-800 flex items-center justify-between">
-                    <span className="text-xs text-slate-300">
-                      Owner: {FACTION_TEMPLATES[activeHexCell.settlement.ownerFactionId].name} (
-                      {activeHexCell.settlement.garrisonDragons.length} Waves)
-                    </span>
-                    {activeHexCell.settlement.ownerFactionId === 'PLAYER' ? (
-                      <button
-                        type="button"
-                        disabled={
-                          isFlightInProgress ||
-                          inspectedDist > ferryRange ||
-                          selectedDragon.hasFlownThisTurn
-                        }
-                        onClick={() =>
-                          onFerryRebaseDragon(activeHexCell.settlement!, selectedDragon.id)
-                        }
-                        className="px-3 py-1.5 text-xs font-semibold text-sky-200 bg-slate-800 border border-sky-500/40 rounded hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
-                      >
-                        2x Ferry Rebase Here
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={
-                          isFlightInProgress ||
-                          inspectedDist > returnRange ||
-                          selectedDragon.hasFlownThisTurn
-                        }
-                        onClick={() =>
-                          onLaunchManualSortieToSettlement(activeHexCell.settlement!)
-                        }
-                        className="px-3.5 py-1.5 text-xs font-bold text-slate-950 bg-rose-400 rounded hover:bg-rose-300 disabled:opacity-40 cursor-pointer"
-                      >
-                        Launch Siege Gauntlet
-                      </button>
-                    )}
+                      {selectedDragon.bondedRoyalId && (
+                        <button
+                          type="button"
+                          disabled={
+                            isFlightInProgress ||
+                            (activeHexCell.poi.plane === activeSettlement.plane &&
+                              inspectedDist > returnRange) ||
+                            selectedDragon.hasFlownThisTurn
+                          }
+                          onClick={() =>
+                            onLaunchAutoSortieToPoi(activeHexCell.poi!, selectedDragon.id)
+                          }
+                          className="arcade-btn arcade-btn-cobalt px-3 py-1.5 text-[9px]"
+                        >
+                          Auto-Battle
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
+
+                {activeHexCell.settlement &&
+                  activeHexCell.settlement.id !== activeSettlement.id &&
+                  selectedDragon && (
+                    <div className="pt-2 border-t border-[#3a2f59] space-y-1.5">
+                      {LAIR_ARCHETYPE_CATALOG[activeHexCell.settlement.archetypeId].isCastle && (
+                        <div className="flex items-center justify-between text-[11px] font-mono text-amber-300">
+                          <span>
+                            ♛ Royal Family: {activeHexCell.settlement.royalCourt.length} in Court
+                          </span>
+                          <span className="text-[#d4c8ae]">
+                            {activeHexCell.settlement.royalCourt.length > 0
+                              ? '1 Royal defends Wave 1'
+                              : 'Court Captured'}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-mono text-[#d4c8ae] truncate">
+                          {FACTION_TEMPLATES[activeHexCell.settlement.ownerFactionId].name} (
+                          {activeHexCell.settlement.garrisonDragons.length} Waves)
+                        </span>
+                      {activeHexCell.settlement.ownerFactionId === 'PLAYER' ? (
+                        <button
+                          type="button"
+                          disabled={
+                            isFlightInProgress ||
+                            inspectedDist > ferryRange ||
+                            selectedDragon.hasFlownThisTurn
+                          }
+                          onClick={() =>
+                            onFerryRebaseDragon(activeHexCell.settlement!, selectedDragon.id)
+                          }
+                          className="arcade-btn arcade-btn-cobalt px-3 py-1.5 text-[9px]"
+                        >
+                          2x Ferry Rebase
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={
+                            isFlightInProgress ||
+                            inspectedDist > returnRange ||
+                            selectedDragon.hasFlownThisTurn
+                          }
+                          onClick={() =>
+                            onLaunchManualSortieToSettlement(activeHexCell.settlement!)
+                          }
+                          className="arcade-btn arcade-btn-crimson px-3 py-1.5 text-[9px]"
+                        >
+                          Siege Gauntlet
+                        </button>
+                      )}
+                      </div>
+                    </div>
+                  )}
               </div>
             );
           })()}
 
           {/* 2. Active Airbase Summary, 3-Tab Lair Launcher & Owned Lairs Switcher */}
-          <div className="p-3.5 bg-slate-950 border border-slate-800 rounded-md space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold tracking-wider text-slate-400 uppercase">
-                Active Staging Airbase
+          <div className="p-3.5 arcade-panel space-y-2.5">
+            <div className="flex items-center justify-between border-b border-[#3a2f59] pb-1.5">
+              <span className="font-arcade text-[9px] text-amber-300 uppercase">
+                STAGING AIRBASE
               </span>
-              <span className="text-xs font-mono text-amber-300">
-                Hex ({activeSettlement.hexQ}, {activeSettlement.hexR})
+              <span className="text-xs font-mono font-bold text-[#d4c8ae]">
+                HEX ({activeSettlement.hexQ}, {activeSettlement.hexR})
               </span>
             </div>
 
             {/* Live Sand + PixelFX Treasury Strip */}
             <div className="grid grid-cols-3 gap-1.5">
-              <div className="flex items-center gap-1.5 p-1.5 bg-slate-900/90 border border-slate-800 rounded">
-                <div className="w-8 h-7 rounded bg-slate-950 overflow-hidden shrink-0">
+              <div className="flex items-center gap-1.5 p-1.5 arcade-subpanel">
+                <div className="w-8 h-7 bg-[#06050c] border border-[#3a2f59] overflow-hidden shrink-0">
                   <SandResourceSpriteStage
                     item={{ id: 'hud-silv', kind: 'METAL', metalId: 'MET-02', name: 'Silver', weight: 1, quantity: 1 }}
                     width={36}
@@ -814,12 +828,12 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                   />
                 </div>
                 <div className="text-[11px] leading-tight">
-                  <span className="text-slate-400 block">Silver</span>
-                  <strong className="text-slate-100 font-mono">{activeSettlement.treasury.silverCoins}</strong>
+                  <span className="text-[#afa48f] block text-[10px] uppercase">Silver</span>
+                  <strong className="text-[#f8f1dc] font-mono">{activeSettlement.treasury.silverCoins}</strong>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 p-1.5 bg-slate-900/90 border border-slate-800 rounded">
-                <div className="w-8 h-7 rounded bg-slate-950 overflow-hidden shrink-0">
+              <div className="flex items-center gap-1.5 p-1.5 arcade-subpanel">
+                <div className="w-8 h-7 bg-[#06050c] border border-[#3a2f59] overflow-hidden shrink-0">
                   <SandResourceSpriteStage
                     item={{ id: 'hud-gold', kind: 'METAL', metalId: 'MET-03', name: 'Gold', weight: 1, quantity: 1 }}
                     width={36}
@@ -828,12 +842,12 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                   />
                 </div>
                 <div className="text-[11px] leading-tight">
-                  <span className="text-slate-400 block">Gold</span>
+                  <span className="text-[#afa48f] block text-[10px] uppercase">Gold</span>
                   <strong className="text-amber-300 font-mono">{activeSettlement.treasury.goldCoins}</strong>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 p-1.5 bg-slate-900/90 border border-slate-800 rounded">
-                <div className="w-8 h-7 rounded bg-slate-950 overflow-hidden shrink-0">
+              <div className="flex items-center gap-1.5 p-1.5 arcade-subpanel">
+                <div className="w-8 h-7 bg-[#06050c] border border-[#3a2f59] overflow-hidden shrink-0">
                   <SandResourceSpriteStage
                     item={{ id: 'hud-sheep', kind: 'SHEEP', name: 'Sheep', weight: 3 }}
                     width={36}
@@ -842,7 +856,7 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                   />
                 </div>
                 <div className="text-[11px] leading-tight">
-                  <span className="text-slate-400 block">Sheep</span>
+                  <span className="text-[#afa48f] block text-[10px] uppercase">Sheep</span>
                   <strong className="text-emerald-300 font-mono">{activeSettlement.sheepCount}</strong>
                 </div>
               </div>
@@ -853,23 +867,23 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenLairDashboard('TAB_GARRISON_MONSTERS_FERRY')}
-                className="px-2 py-1.5 text-[11px] font-bold text-amber-200 bg-slate-900 border border-amber-500/40 rounded hover:bg-slate-800 cursor-pointer text-center"
+                className="arcade-btn arcade-btn-stone px-1.5 py-1.5 text-[8px] text-amber-200"
               >
-                1. Slots &amp; Ferry
+                1. Slots
               </button>
               <button
                 type="button"
                 onClick={() => onOpenLairDashboard('TAB_BREEDING_GENETICS')}
-                className="px-2 py-1.5 text-[11px] font-bold text-emerald-200 bg-slate-900 border border-emerald-500/40 rounded hover:bg-slate-800 cursor-pointer text-center"
+                className="arcade-btn arcade-btn-emerald px-1.5 py-1.5 text-[8px]"
               >
-                2. Breeding
+                2. Breed
               </button>
               <button
                 type="button"
                 onClick={() => onOpenLairDashboard('TAB_DYNASTY_FORGE_INVENTORY')}
-                className="px-2 py-1.5 text-[11px] font-bold text-purple-200 bg-slate-900 border border-purple-500/40 rounded hover:bg-slate-800 cursor-pointer text-center"
+                className="arcade-btn arcade-btn-violet px-1.5 py-1.5 text-[8px]"
               >
-                3. Court &amp; Forge
+                3. Court
               </button>
             </div>
 
@@ -884,10 +898,10 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                       onSelectSettlement(s.id);
                       setSelectedHexCoords({ q: s.hexQ, r: s.hexR });
                     }}
-                    className={`px-2.5 py-1 text-xs font-semibold rounded cursor-pointer ${
+                    className={`px-2.5 py-1 text-xs font-mono font-bold border cursor-pointer ${
                       s.id === activeSettlement.id
-                        ? 'bg-amber-400 text-slate-950'
-                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        ? 'bg-amber-400 text-[#140d04] border-amber-100'
+                        : 'bg-[#1c1633] text-[#d4c8ae] border-[#4f4370] hover:border-amber-400'
                     }`}
                   >
                     {s.name}
@@ -899,11 +913,11 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
           {/* 3. Stationed Garrison Dragons with Live Sand+PixelFX Sprite Cards */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold tracking-wider text-slate-300 uppercase">
-                Garrison Dragons (Waves 1–{activeSettlement.garrisonDragons.length})
+              <h3 className="font-arcade text-[9px] text-amber-300 uppercase">
+                GARRISON ROSTER (1–{activeSettlement.garrisonDragons.length})
               </h3>
-              <span className="text-xs text-slate-400 font-mono">
-                Cap {activeSettlement.garrisonDragons.length}/
+              <span className="text-xs text-[#afa48f] font-mono font-bold">
+                CAP {activeSettlement.garrisonDragons.length}/
                 {LAIR_ARCHETYPE_CATALOG[activeSettlement.archetypeId].maxDragons}
               </span>
             </div>
@@ -929,13 +943,13 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                     key={dragon.id}
                     type="button"
                     onClick={() => onSelectDragon(dragon.id)}
-                    className={`w-full text-left p-2 rounded-md border transition-colors cursor-pointer flex items-center gap-2.5 ${
+                    className={`w-full text-left p-2 border-2 transition-colors cursor-pointer flex items-center gap-2.5 ${
                       isSelected
-                        ? 'bg-slate-800/90 border-amber-400'
-                        : 'bg-slate-950 border-slate-800 hover:border-slate-700'
+                        ? 'bg-[#251d42] border-amber-400 shadow-[inset_0_0_0_1px_#090612]'
+                        : 'bg-[#0d0a1a] border-[#3d3359] hover:border-[#7868a3]'
                     }`}
                   >
-                    <div className="w-20 h-12 rounded border border-slate-800 bg-slate-950 overflow-hidden shrink-0">
+                    <div className="w-20 h-12 border-2 border-[#3a2f59] bg-[#06050c] overflow-hidden shrink-0">
                       <SandDragonSpriteStage
                         dragon={dragon}
                         loadout={riderLoadout}
@@ -946,22 +960,22 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                       />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-100 truncate">
-                          Slot {idx + 1}: {dragon.name} (Lv.{dragon.level})
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#f8f1dc] truncate">
+                          #{idx + 1} {dragon.name} (Lv.{dragon.level})
                         </span>
-                        <span className="text-xs font-mono text-amber-300 shrink-0">
-                          {rngHex}h / {rngHex * 2}h Ferry
+                        <span className="text-[11px] font-mono font-bold text-amber-300 shrink-0">
+                          {rngHex}h / {rngHex * 2}h
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-400 mt-0.5 flex items-center justify-between">
+                      <div className="text-[11px] text-[#afa48f] mt-0.5 flex items-center justify-between">
                         <span className="truncate">
                           {COLOR_CATALOG[dragon.color].name} {BODY_CATALOG[dragon.body].name} · HP{' '}
-                          <span className="font-mono text-emerald-400">
+                          <span className="font-mono font-bold text-emerald-400">
                             {dragon.hp}/{dragon.maxHp}
                           </span>{' '}
                           ·{' '}
-                          <span className="font-mono text-amber-200">
+                          <span className="font-mono font-bold text-amber-200">
                             {cargoWt}/{maxWt}wt
                           </span>
                         </span>
@@ -976,8 +990,8 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
           {/* 4. Quick Sortie Target Directory */}
           {selectedDragon && (
             <div className="space-y-2">
-              <h3 className="text-xs font-bold tracking-wider text-amber-400 uppercase">
-                Sortie Targets &amp; Planar Rituals
+              <h3 className="font-arcade text-[9px] text-amber-300 uppercase">
+                SORTIE TARGETS &amp; RITUALS
               </h3>
 
               <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
@@ -998,16 +1012,16 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                       key={poi.id}
                       onMouseEnter={() => setHoveredHexCoords({ q: poi.hexQ, r: poi.hexR })}
                       onMouseLeave={() => setHoveredHexCoords(null)}
-                      className="p-2.5 bg-slate-950 border border-slate-800 rounded-md space-y-1.5"
+                      className="p-2.5 arcade-subpanel space-y-1.5"
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-100">{poi.name}</span>
-                        <span className="text-xs font-mono text-slate-400">{dist} Hexes</span>
+                        <span className="text-xs font-bold text-[#f8f1dc]">{poi.name}</span>
+                        <span className="text-xs font-mono text-[#afa48f]">{dist} HEX</span>
                       </div>
                       {poi.archetypeId === 'POI-09' && poi.nestEgg && (
-                        <div className="flex items-center justify-between text-[11px] font-mono text-amber-300 bg-amber-950/30 border border-amber-500/30 px-2 py-0.5 rounded">
+                        <div className="flex items-center justify-between text-[11px] font-mono text-amber-300 bg-[#1e1508] border border-amber-500/50 px-2 py-0.5">
                           <span>{poi.nestEgg.rarity.toUpperCase()} EGG</span>
-                          <span>{Math.ceil(poi.nestEgg.escapeLengthPx / 10)}m Flappy Escape</span>
+                          <span>{Math.ceil(poi.nestEgg.escapeLengthPx / 10)}M ESCAPE</span>
                         </div>
                       )}
 
@@ -1021,9 +1035,9 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                             playerFaction.knight.woundedTurns > 0
                           }
                           onClick={() => onLaunchManualSortieToPoi(poi)}
-                          className="px-2.5 py-1 text-xs font-bold text-slate-950 bg-amber-400 rounded hover:bg-amber-300 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                          className="arcade-btn arcade-btn-gold px-2.5 py-1 text-[9px]"
                         >
-                          {poi.archetypeId === 'POI-09' ? 'Egg-Stealing Sortie' : 'Manual Joust Sortie'}
+                          {poi.archetypeId === 'POI-09' ? 'Egg-Steal' : 'Joust Sortie'}
                         </button>
 
                         {selectedDragon.bondedRoyalId && (
@@ -1033,9 +1047,9 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                               isFlightInProgress || !inRange || selectedDragon.hasFlownThisTurn
                             }
                             onClick={() => onLaunchAutoSortieToPoi(poi, selectedDragon.id)}
-                            className="px-2.5 py-1 text-xs font-semibold text-sky-200 bg-slate-800 border border-sky-500/40 rounded hover:bg-slate-700 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                            className="arcade-btn arcade-btn-cobalt px-2.5 py-1 text-[9px]"
                           >
-                            Dynasty Auto-Battle
+                            Auto-Battle
                           </button>
                         )}
 
@@ -1045,16 +1059,16 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                               type="button"
                               disabled={activeSettlement.cryptRemains.length === 0}
                               onClick={() => onPerformPlanarRitualAtPoi(poi, 'CONSECRATE')}
-                              className="px-2 py-1 text-[11px] font-semibold text-amber-200 bg-slate-900 border border-amber-400/40 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                              className="arcade-btn arcade-btn-stone px-2 py-1 text-[8px] text-amber-200"
                             >
-                              Consecrate Bone
+                              Consecrate
                             </button>
                             <button
                               type="button"
                               onClick={() => onPerformPlanarRitualAtPoi(poi, 'OPEN_GATE')}
-                              className="px-2 py-1 text-[11px] font-semibold text-amber-300 bg-slate-900 border border-amber-400/50 rounded hover:bg-slate-800 cursor-pointer"
+                              className="arcade-btn arcade-btn-gold px-2 py-1 text-[8px]"
                             >
-                              Open Heaven Gate
+                              Heaven Gate
                             </button>
                           </>
                         )}
@@ -1065,16 +1079,16 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                               type="button"
                               disabled={activeSettlement.cryptRemains.length === 0}
                               onClick={() => onPerformPlanarRitualAtPoi(poi, 'DESECRATE')}
-                              className="px-2 py-1 text-[11px] font-semibold text-purple-200 bg-slate-900 border border-purple-400/40 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                              className="arcade-btn arcade-btn-violet px-2 py-1 text-[8px]"
                             >
-                              Desecrate Bone
+                              Desecrate
                             </button>
                             <button
                               type="button"
                               onClick={() => onPerformPlanarRitualAtPoi(poi, 'OPEN_GATE')}
-                              className="px-2 py-1 text-[11px] font-semibold text-rose-300 bg-slate-900 border border-rose-500/50 rounded hover:bg-slate-800 cursor-pointer"
+                              className="arcade-btn arcade-btn-crimson px-2 py-1 text-[8px]"
                             >
-                              Open Hellgate
+                              Hellgate
                             </button>
                           </>
                         )}
@@ -1088,11 +1102,11 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
         </div>
 
         {/* Bottom Campaign Chronicle */}
-        <div className="p-3 bg-slate-950 border border-slate-800 rounded-md space-y-1">
-          <div className="text-xs font-bold tracking-wider text-amber-400 uppercase">
-            Campaign Chronicle
+        <div className="p-3 arcade-subpanel space-y-1">
+          <div className="font-arcade text-[8px] text-amber-300 uppercase">
+            CAMPAIGN LOG
           </div>
-          <div className="space-y-1 max-h-20 overflow-y-auto text-xs text-slate-300">
+          <div className="space-y-1 max-h-20 overflow-y-auto text-xs text-[#d4c8ae]">
             {world.combatLog.slice(0, 3).map((entry, idx) => (
               <div key={idx} className="leading-snug">
                 {entry}

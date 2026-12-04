@@ -725,7 +725,7 @@ export const ARMOUR_CATALOG: Record<ArmourSlotId, { id: ArmourSlotId; name: stri
 
 export const WEAPON_CATALOG: Record<WeaponSlotId, { id: WeaponSlotId; name: string; baseWeight: number; reachBonus: number; speedScaling: number; baseDamage: number; description: string }> = {
   'WP-01': { id: 'WP-01', name: 'Sky-Lance', baseWeight: 2.5, reachBonus: 24, speedScaling: 1.5, baseDamage: 28, description: 'Long frontal point; massive scaling with closing speed & dive stoop.' },
-  'WP-02': { id: 'WP-02', name: 'Chain-Harpoon', baseWeight: 3, reachBonus: 18, speedScaling: 1.1, baseDamage: 24, description: 'Mid-range tether line; links and yanks rival dragons for 2s.' },
+  'WP-02': { id: 'WP-02', name: 'Warbow', baseWeight: 1.5, reachBonus: 22, speedScaling: 1.0, baseDamage: 9, description: 'Auto-aiming mounted bow; looses light, arcing sand arrows susceptible to wind and gravity.' },
   'WP-03': { id: 'WP-03', name: 'Warhammer / Flail', baseWeight: 4, reachBonus: 12, speedScaling: 0.85, baseDamage: 36, description: 'Knight spins the hammer 360°, then launches it as an auto-targeting returning projectile at short-range enemies.' },
   'WP-04': { id: 'WP-04', name: 'Sword', baseWeight: 2, reachBonus: 16, speedScaling: 1.15, baseDamage: 26, description: 'Fast wide-arc slash above, ahead & below saddle; ideal for loops.' },
 };

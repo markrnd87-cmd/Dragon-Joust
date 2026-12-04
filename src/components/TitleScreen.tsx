@@ -338,12 +338,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         />
       </div>
 
-      {/* Sleek Arcade Command Deck Footer (zero occlusion of the artwork or its subtitle) */}
-      <footer className="relative z-20 flex items-center justify-between gap-4 px-6 py-3 bg-slate-950/95 border-t-2 border-amber-500/50">
+      {/* 16-Bit Arcade Cabinet Control Deck Footer */}
+      <footer className="relative z-20 flex items-center justify-between gap-4 px-5 py-3 arcade-bar border-t-2">
         <div className="flex items-center gap-3 min-w-0">
-          <span className="inline-block w-2.5 h-2.5 rounded-none bg-cyan-400 animate-pulse shrink-0" />
-          <span className="text-xs font-bold tracking-widest text-amber-300 uppercase font-display truncate">
-            Dragon Joust · Live PixelFX &amp; Falling-Sand Edition
+          <span className="font-arcade text-[10px] text-amber-300 arcade-blink whitespace-nowrap shrink-0">
+            1P / FREE PLAY
+          </span>
+          <span className="hidden md:inline text-[#6e628a] font-mono text-xs">|</span>
+          <span className="hidden md:inline font-mono text-[11px] font-bold tracking-wider text-[#d4c8ae] uppercase truncate">
+            Dragon Joust · Arcade Edition
           </span>
         </div>
 
@@ -356,9 +359,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               e.currentTarget.blur();
               onStartGame();
             }}
-            className="px-6 py-2.5 text-sm font-extrabold tracking-widest text-slate-950 uppercase transition-transform bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-400 border-2 border-amber-100 rounded shadow-[0_0_20px_rgba(251,191,36,0.55)] hover:brightness-110 active:scale-95 whitespace-nowrap cursor-pointer"
+            className="arcade-btn arcade-btn-gold px-5 py-2.5 text-[11px]"
           >
-            Launch Campaign [Enter]
+            1P Campaign [Enter]
           </button>
 
           <button
@@ -369,15 +372,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               e.currentTarget.blur();
               onStartInfiniteMode();
             }}
-            className="px-6 py-2.5 text-sm font-extrabold tracking-widest text-cyan-50 uppercase transition-transform bg-gradient-to-r from-fuchsia-600 via-purple-600 to-cyan-600 border-2 border-cyan-300 rounded shadow-[0_0_22px_rgba(34,211,238,0.55)] hover:brightness-110 active:scale-95 whitespace-nowrap cursor-pointer"
+            className="arcade-btn arcade-btn-crimson px-5 py-2.5 text-[11px]"
             title="Endless 4-wave random dragon gauntlets across rotating biomes; respawn on a new random dragon whenever you fall"
           >
             Infinite Dragons [I]
           </button>
         </div>
 
-        <div className="hidden xl:block text-[11px] font-mono tracking-wide text-slate-400 whitespace-nowrap truncate">
-          WASD / Arrows Steer &amp; Flap · F Breath · S / E Grab · C Chain Hook · Shift Relic · Q Jettison
+        <div className="hidden xl:block text-[11px] font-mono tracking-wide text-[#b5aa95] whitespace-nowrap truncate">
+          WASD Flap · F Breath · S/E Grab · C Bow/Hammer · Shift Relic · Q Drop
         </div>
       </footer>
     </div>

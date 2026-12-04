@@ -86,7 +86,7 @@ export type ArmourSlotId =
 
 export type WeaponSlotId =
   | 'WP-01' // Sky-Lance
-  | 'WP-02' // Chain-Harpoon
+  | 'WP-02' // Warbow
   | 'WP-03' // Warhammer / Flail
   | 'WP-04'; // Sword
 

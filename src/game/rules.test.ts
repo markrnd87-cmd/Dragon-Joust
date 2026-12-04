@@ -1693,7 +1693,7 @@ test('Resource & Gem Sand Sprites: Gem Energy Nova, Wandering/Roasting Wool Shee
   assert.ok(Math.abs(metalBody.x - beforeBounceX) > 40, 'Kicked/blasted invulnerable metal travels and bounces physically across the arena');
 });
 
-test('Instant Pickup, Full-Screen Biome Weather PixelFX, Sculpted Ledges/Lava & Active WP-02 Chain Hook', async () => {
+test('Instant Pickup, Full-Screen Biome Weather PixelFX, Sculpted Ledges/Lava & Auto-Targeting WP-02 Warbow', async () => {
   const { composite, createFrame, createFx } = await import('pixelfx');
   const { ENVIRONMENT_PIXELFX, PIXELFX_EFFECTS } = await import('./pixelfxMaps');
   const {
@@ -1702,12 +1702,11 @@ test('Instant Pickup, Full-Screen Biome Weather PixelFX, Sculpted Ledges/Lava & 
   } = await import('../simulation/WorkbookSandMatrix');
   const { findBestInstantPickupTarget } = await import('./resourceSprites');
   const {
-    computeChainHookAimAngle,
-    createChainHookState,
-    stampChainHookToSandMatrix,
-    stepChainHook,
-    triggerChainHookAction,
-  } = await import('./chainHook');
+    createBowState,
+    findNearestBowTarget,
+    stampBowArrowsToSandMatrix,
+    stepBow,
+  } = await import('./bow');
 
   const allBiomes = [
     'ENV-01',
@@ -1817,91 +1816,179 @@ test('Instant Pickup, Full-Screen Biome Weather PixelFX, Sculpted Ledges/Lava & 
   });
   assert.equal(monsterPick?.kind, 'STUNNED_MONSTER', 'Instant pickup ignores armed Gem Nova and grabs stunned egg');
 
-  // 4. Active WP-02 Chain Hook: fire -> latch enemy dragon -> mass-weighted reel + Hard Yank + sand chain stamping
-  const hook = createChainHookState();
-  const enemy = { x: 410, y: 260, vx: 0, vy: 0, hp: 120, mass: 1.5, radius: 26 };
-  const aim = computeChainHookAimAngle({
-    anchorX: 252,
-    anchorY: 254,
-    facing: 1,
-    arenaW: 1200,
-    candidates: [{ x: enemy.x, y: enemy.y, priority: 4 }],
-  });
-  assert.equal(triggerChainHookAction(hook, 252, 254, aim), 'FIRED', 'Chain hook fires cleanly from IDLE');
-  assert.equal(hook.phase, 'EXTENDING');
+  // 4. Auto-Targeting WP-02 Warbow: locks onto nearest enemy (monster vs dragon), fires little sand arrows & stamps sand pixels
+  const bow = createBowState();
+  bow.cooldown = 0;
+  const farDragon = { x: 640, y: 260, vx: 0, vy: 0, hp: 120, radius: 26 };
+  const nearMonster = { id: 'mon-1', x: 400, y: 260, vx: 0, vy: 0, hp: 40, isStunnedEgg: false };
 
-  let latchedEnemy = false;
-  let pulledEnemy = false;
+  const nearestPick = findNearestBowTarget({
+    originX: 252,
+    originY: 254,
+    arenaW: 1200,
+    maxRange: 540,
+    enemyDragon: farDragon,
+    monsters: [nearMonster],
+  });
+  assert.equal(nearestPick?.kind, 'MONSTER', 'Warbow auto-targets nearest active enemy (closer wingman monster)');
+  assert.equal(nearestPick?.id, 'mon-1');
+
+  let firedAtMonster = false;
+  let struckMonster = false;
+  let stampedArrowPx = 0;
+  const bowSand = new WorkbookSandMatrix(300, 170, 8803);
+
   for (let i = 0; i < 20; i++) {
-    const res = stepChainHook({
-      hook,
+    const ev = stepBow({
+      bow,
       dt: 0.03,
       anchorX: 252,
       anchorY: 254,
-      playerVx: 0,
-      playerVy: 0,
-      playerMass: 1.2,
+      facing: 1,
       arenaW: 1200,
       arenaH: 680,
-      enemyDragon: enemy,
-      monsters: [],
-      pickups: [],
+      enemyDragon: farDragon,
+      monsters: [nearMonster],
+      autoFireEnabled: true,
       isSolidTerrainAtArena: () => false,
     });
-    if (res.events.latchedEnemyDragon) latchedEnemy = true;
-    if (res.enemyDvX < -1) pulledEnemy = true;
+    if (ev.firedArrow) firedAtMonster = true;
+    if (bow.arrows.length > 0 && stampedArrowPx === 0) {
+      bowSand.clearTransientSpriteMasks();
+      stampedArrowPx = stampBowArrowsToSandMatrix({
+        sandMatrix: bowSand,
+        bow,
+        weaponMaterial: 'MAT-03',
+      });
+    }
+    if (ev.struckMonsterIds.includes('mon-1')) {
+      struckMonster = true;
+      break;
+    }
   }
-  assert.equal(latchedEnemy, true, 'Chain hook latches onto enemy dragon in flight');
-  assert.equal(hook.phase, 'LATCHED');
-  assert.equal(pulledEnemy, true, 'Latched chain hook reels enemy dragon toward player');
-  assert.equal(
-    triggerChainHookAction(hook, 252, 254, aim),
-    'HARD_YANK',
-    'Re-pressing Chain Hook while latched executes a Hard Yank burst'
-  );
+  assert.equal(firedAtMonster, true, 'Warbow automatically fires little sand arrows when an enemy is in range');
+  assert.ok(stampedArrowPx >= 9, `Warbow arrow stamped ${stampedArrowPx} miniature sand arrow pixels`);
+  assert.equal(struckMonster, true, 'Auto-targeted sand arrow hits the nearest enemy');
 
-  // Stamp active Chain Hook links & barbed 3-prong head into WorkbookSandMatrix
-  const chainSand = new WorkbookSandMatrix(300, 170, 8803);
-  chainSand.clearTransientSpriteMasks();
-  const stampedChainPx = stampChainHookToSandMatrix({
-    sandMatrix: chainSand,
-    hook,
-    anchorX: 252,
-    anchorY: 254,
-    weaponMaterial: 'MAT-03',
-    arenaW: 1200,
-    animTime: 0.5,
-  });
-  assert.ok(stampedChainPx >= 20, `Chain hook stamped ${stampedChainPx} metallic chain & harpoon pixels`);
-
-  // 5. Active WP-02 Chain Hook reels an Arena Pickup straight into the dragon!
-  const lootHook = createChainHookState();
-  const pickups = [{ id: 'pk-gem-1', x: 380, y: 260, vx: 0, vy: 0, armedNova: false }];
-  assert.equal(triggerChainHookAction(lootHook, 252, 260, 0), 'FIRED');
-  let hookedId: string | undefined;
-  let reeledId: string | undefined;
-  for (let i = 0; i < 30; i++) {
-    const res = stepChainHook({
-      hook: lootHook,
+  // 5. WP-02 Warbow switches auto-target to Enemy Dragon once monster is down and hits cleanly!
+  const dragonBow = createBowState();
+  dragonBow.cooldown = 0;
+  const dragonTarget = { x: 440, y: 220, vx: 0, vy: 0, hp: 100, radius: 26 };
+  let struckDragonCount = 0;
+  for (let i = 0; i < 25; i++) {
+    const ev = stepBow({
+      bow: dragonBow,
       dt: 0.03,
       anchorX: 252,
-      anchorY: 260,
-      playerVx: 0,
-      playerVy: 0,
-      playerMass: 1.0,
+      anchorY: 254,
+      facing: 1,
+      arenaW: 1200,
+      arenaH: 680,
+      enemyDragon: dragonTarget,
+      monsters: [],
+      autoFireEnabled: true,
+      isSolidTerrainAtArena: () => false,
+    });
+    struckDragonCount += ev.struckEnemyDragonCount;
+  }
+  assert.ok(struckDragonCount >= 1, 'Warbow auto-targets and strikes the Enemy Dragon with sand arrows');
+
+  // 6. Balanced Warbow physics: slower fire rate, lower damage, strong gravity drop & wind deflection
+  const {
+    BOW_AUTO_COOLDOWN,
+    BOW_MANUAL_COOLDOWN,
+    BOW_ARROW_GRAVITY,
+    BOW_HOMING_TURN_RATE,
+  } = await import('./bow');
+  const { WEAPON_CATALOG } = await import('./catalogs');
+
+  assert.ok(BOW_AUTO_COOLDOWN >= 1.0, 'Warbow auto-fire cooldown is tuned slower to prevent auto-win spam');
+  assert.ok(BOW_MANUAL_COOLDOWN >= 0.7, 'Warbow manual-fire cooldown prevents rapid-click spam');
+  assert.equal(BOW_HOMING_TURN_RATE, 0, 'Warbow arrows do not heat-seek mid-air');
+  assert.ok(BOW_ARROW_GRAVITY >= 250, 'Warbow arrows experience strong gravitational drop');
+  assert.ok(WEAPON_CATALOG['WP-02'].baseDamage <= 10, 'Warbow base damage is lowered for balanced chip DPS');
+
+  // Verify crosswind & gravity visibly deflect airborne arrows compared to calm flight
+  const calmBow = createBowState();
+  calmBow.cooldown = 0;
+  const windyBow = createBowState();
+  windyBow.cooldown = 0;
+
+  // Fire straight up-right manually with no targets so arrows fly freely for 0.6s
+  stepBow({
+    bow: calmBow,
+    dt: 0.02,
+    anchorX: 300,
+    anchorY: 320,
+    facing: 1,
+    arenaW: 1200,
+    arenaH: 680,
+    enemyDragon: null,
+    monsters: [],
+    autoFireEnabled: false,
+    manualTrigger: true,
+    pointerX: 400,
+    pointerY: 220,
+    windVx: 0,
+    isSolidTerrainAtArena: () => false,
+  });
+  stepBow({
+    bow: windyBow,
+    dt: 0.02,
+    anchorX: 300,
+    anchorY: 320,
+    facing: 1,
+    arenaW: 1200,
+    arenaH: 680,
+    enemyDragon: null,
+    monsters: [],
+    autoFireEnabled: false,
+    manualTrigger: true,
+    pointerX: 400,
+    pointerY: 220,
+    windVx: -14,
+    isSolidTerrainAtArena: () => false,
+  });
+
+  const initialVy = calmBow.arrows[0].vy;
+  for (let s = 0; s < 25; s++) {
+    stepBow({
+      bow: calmBow,
+      dt: 0.02,
+      anchorX: 300,
+      anchorY: 320,
+      facing: 1,
       arenaW: 1200,
       arenaH: 680,
       enemyDragon: null,
       monsters: [],
-      pickups,
+      autoFireEnabled: false,
+      windVx: 0,
       isSolidTerrainAtArena: () => false,
     });
-    if (res.events.hookedPickupId) hookedId = res.events.hookedPickupId;
-    if (res.events.reeledPickupId) reeledId = res.events.reeledPickupId;
+    stepBow({
+      bow: windyBow,
+      dt: 0.02,
+      anchorX: 300,
+      anchorY: 320,
+      facing: 1,
+      arenaW: 1200,
+      arenaH: 680,
+      enemyDragon: null,
+      monsters: [],
+      autoFireEnabled: false,
+      windVx: -14,
+      isSolidTerrainAtArena: () => false,
+    });
   }
-  assert.equal(hookedId, 'pk-gem-1', 'Chain hook snags arena pickup mid-flight');
-  assert.equal(reeledId, 'pk-gem-1', 'Chain hook reels snagged pickup all the way back to the player for instant capture');
-  assert.equal(lootHook.phase, 'IDLE', 'Chain hook resets cleanly to IDLE after reeling loot');
+  assert.ok(
+    calmBow.arrows[0].vy > initialVy + 100,
+    'Gravity significantly arcs airborne sand arrows downward'
+  );
+  assert.ok(
+    windyBow.arrows[0].x < calmBow.arrows[0].x - 30,
+    'Headwind crosswind strongly pushes airborne sand arrows backward'
+  );
 });
 
 test('3-Tab Lair Breeding Genetics Calculator: Mendelian Inheritance, Gem/Ingot Catalysts & Noble Realm Resonance', async () => {
@@ -2765,6 +2852,396 @@ test('Suite 25: Egg-Stealing POI (POI-09), 8 Biome Lair Setups, Rarity Escape Le
     );
   }
 });
+
+test('World Map PixelFX POI Dioramas (POI-01..POI-09): registered, animated 48x48 sand sprites & rarity variants', async () => {
+  const { createFrame, clearFrame, createFx, composite } = await import('pixelfx');
+  const {
+    ALL_POI_ARCHETYPES,
+    POI_SPRITE_TEX_W,
+    POI_SPRITE_TEX_H,
+    getPoiSpritePixelFxId,
+  } = await import('./poiSpritePixelFx');
+  const { POI_PIXELFX, getPixelFxModule } = await import('./pixelfxMaps');
+
+  assert.equal(ALL_POI_ARCHETYPES.length, 9, 'All 9 POI archetypes (POI-01..POI-09) are defined');
+  assert.equal(POI_SPRITE_TEX_W, 48);
+  assert.equal(POI_SPRITE_TEX_H, 48);
+
+  const countVisiblePixels = (rgba: Uint8ClampedArray): number => {
+    let count = 0;
+    for (let i = 3; i < rgba.length; i += 4) {
+      if (rgba[i] > 0) count++;
+    }
+    return count;
+  };
+
+  const countChangedPixels = (a: Uint8ClampedArray, b: Uint8ClampedArray): number => {
+    let changed = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2] || a[i + 3] !== b[i + 3]) {
+        changed++;
+      }
+    }
+    return changed;
+  };
+
+  for (const poiId of ALL_POI_ARCHETYPES) {
+    const fxId = getPoiSpritePixelFxId(poiId);
+    assert.equal(POI_PIXELFX[poiId], fxId, `POI_PIXELFX[${poiId}] points to ${fxId}`);
+
+    const mod = getPixelFxModule(fxId);
+    assert.ok(mod, `Module ${fxId} is registered`);
+    assert.deepEqual(
+      mod.meta?.size,
+      [POI_SPRITE_TEX_W, POI_SPRITE_TEX_H],
+      `${fxId} declares 48x48 diorama dimensions`
+    );
+
+    const frame = createFrame(POI_SPRITE_TEX_W, POI_SPRITE_TEX_H);
+    const rgbaA = new Uint8ClampedArray(POI_SPRITE_TEX_W * POI_SPRITE_TEX_H * 4);
+    const rgbaB = new Uint8ClampedArray(POI_SPRITE_TEX_W * POI_SPRITE_TEX_H * 4);
+    const inst = createFx(mod, {
+      x: POI_SPRITE_TEX_W / 2,
+      y: POI_SPRITE_TEX_H / 2,
+      loop: true,
+    });
+
+    // Step 10 frames and capture snapshot A
+    for (let f = 0; f < 10; f++) {
+      inst.update(1 / 60);
+    }
+    clearFrame(frame);
+    inst.draw(frame);
+    composite(frame, rgbaA, null, 1.0);
+
+    const visibleA = countVisiblePixels(rgbaA);
+    assert.ok(
+      visibleA >= 80,
+      `${fxId} renders a substantial pixel diorama (${visibleA} visible pixels)`
+    );
+
+    // Step 18 more frames and capture snapshot B to verify live animation
+    for (let f = 0; f < 18; f++) {
+      inst.update(1 / 60);
+    }
+    clearFrame(frame);
+    inst.draw(frame);
+    composite(frame, rgbaB, null, 1.0);
+
+    const diffPixels = countChangedPixels(rgbaA, rgbaB);
+    assert.ok(
+      diffPixels > 0,
+      `${fxId} animates falling-sand / particle pixels across frames (${diffPixels} changed pixels)`
+    );
+  }
+
+  // Verify POI-09 rarity tinting produces distinct egg visuals across rarities
+  const modNest = getPixelFxModule(getPoiSpritePixelFxId('POI-09'));
+  const renderRarity = (rarity: 'Common' | 'Rare' | 'Mythic' | 'Planar'): Uint8ClampedArray => {
+    const frame = createFrame(POI_SPRITE_TEX_W, POI_SPRITE_TEX_H);
+    const rgba = new Uint8ClampedArray(POI_SPRITE_TEX_W * POI_SPRITE_TEX_H * 4);
+    const inst = createFx(modNest, {
+      x: POI_SPRITE_TEX_W / 2,
+      y: POI_SPRITE_TEX_H / 2,
+      loop: true,
+      rarity,
+    } as Record<string, unknown>);
+    for (let f = 0; f < 12; f++) {
+      inst.update(1 / 60);
+    }
+    clearFrame(frame);
+    inst.draw(frame);
+    composite(frame, rgba, null, 1.0);
+    return rgba;
+  };
+
+  const commonBuf = renderRarity('Common');
+  const mythicBuf = renderRarity('Mythic');
+  const planarBuf = renderRarity('Planar');
+
+  const diffCommonMythic = countChangedPixels(commonBuf, mythicBuf);
+  const diffMythicPlanar = countChangedPixels(mythicBuf, planarBuf);
+  assert.ok(diffCommonMythic > 10, 'POI-09 Common vs Mythic egg dioramas render distinct palettes');
+  assert.ok(diffMythicPlanar > 10, 'POI-09 Mythic vs Planar egg dioramas render distinct palettes');
+});
+
+test('World Map PixelFX Castle & Lair Dioramas (LAIR-01..LAIR-P02): registered, animated 56x56 sand sprites, faction banners & crowns', async () => {
+  const { createFrame, clearFrame, createFx, composite } = await import('pixelfx');
+  const {
+    ALL_LAIR_ARCHETYPES,
+    LAIR_SPRITE_TEX_W,
+    LAIR_SPRITE_TEX_H,
+    getLairSpritePixelFxId,
+  } = await import('./lairSpritePixelFx');
+  const { LAIR_PIXELFX, getPixelFxModule } = await import('./pixelfxMaps');
+
+  assert.equal(ALL_LAIR_ARCHETYPES.length, 10, 'All 10 Castle & Lair archetypes (LAIR-01..LAIR-P02) are defined');
+  assert.equal(LAIR_SPRITE_TEX_W, 56);
+  assert.equal(LAIR_SPRITE_TEX_H, 56);
+
+  const countVisiblePixels = (rgba: Uint8ClampedArray): number => {
+    let count = 0;
+    for (let i = 3; i < rgba.length; i += 4) {
+      if (rgba[i] > 0) count++;
+    }
+    return count;
+  };
+
+  const countChangedPixels = (a: Uint8ClampedArray, b: Uint8ClampedArray): number => {
+    let changed = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2] || a[i + 3] !== b[i + 3]) {
+        changed++;
+      }
+    }
+    return changed;
+  };
+
+  for (const lairId of ALL_LAIR_ARCHETYPES) {
+    const fxId = getLairSpritePixelFxId(lairId);
+    assert.equal(LAIR_PIXELFX[lairId], fxId, `LAIR_PIXELFX[${lairId}] points to ${fxId}`);
+
+    const mod = getPixelFxModule(fxId);
+    assert.ok(mod, `Module ${fxId} is registered`);
+    assert.deepEqual(
+      mod.meta?.size,
+      [LAIR_SPRITE_TEX_W, LAIR_SPRITE_TEX_H],
+      `${fxId} declares 56x56 diorama dimensions`
+    );
+
+    const frame = createFrame(LAIR_SPRITE_TEX_W, LAIR_SPRITE_TEX_H);
+    const rgbaA = new Uint8ClampedArray(LAIR_SPRITE_TEX_W * LAIR_SPRITE_TEX_H * 4);
+    const rgbaB = new Uint8ClampedArray(LAIR_SPRITE_TEX_W * LAIR_SPRITE_TEX_H * 4);
+    const inst = createFx(mod, {
+      x: LAIR_SPRITE_TEX_W / 2,
+      y: LAIR_SPRITE_TEX_H / 2,
+      loop: true,
+      bannerHex: '#f59e0b',
+      hasCrown: true,
+    } as Record<string, unknown>);
+
+    for (let f = 0; f < 10; f++) {
+      inst.update(1 / 60);
+    }
+    clearFrame(frame);
+    inst.draw(frame);
+    composite(frame, rgbaA, null, 1.0);
+
+    const visibleA = countVisiblePixels(rgbaA);
+    assert.ok(
+      visibleA >= 180,
+      `${fxId} renders a substantial 56x56 fortress/lair diorama (${visibleA} visible pixels)`
+    );
+
+    for (let f = 0; f < 18; f++) {
+      inst.update(1 / 60);
+    }
+    clearFrame(frame);
+    inst.draw(frame);
+    composite(frame, rgbaB, null, 1.0);
+
+    const diffPixels = countChangedPixels(rgbaA, rgbaB);
+    assert.ok(
+      diffPixels > 0,
+      `${fxId} animates banners, embers, halos, or surf across frames (${diffPixels} changed pixels)`
+    );
+  }
+
+  // Verify dynamic faction banner coloring & Two-Key Crown crest toggle on LAIR-05 Castle
+  const castleMod = getPixelFxModule(getLairSpritePixelFxId('LAIR-05'));
+  const renderCastle = (bannerHex: string, hasCrown: boolean): Uint8ClampedArray => {
+    const frame = createFrame(LAIR_SPRITE_TEX_W, LAIR_SPRITE_TEX_H);
+    const rgba = new Uint8ClampedArray(LAIR_SPRITE_TEX_W * LAIR_SPRITE_TEX_H * 4);
+    const inst = createFx(castleMod, {
+      x: LAIR_SPRITE_TEX_W / 2,
+      y: LAIR_SPRITE_TEX_H / 2,
+      loop: true,
+      bannerHex,
+      hasCrown,
+    } as Record<string, unknown>);
+    for (let f = 0; f < 12; f++) inst.update(1 / 60);
+    clearFrame(frame);
+    inst.draw(frame);
+    composite(frame, rgba, null, 1.0);
+    return rgba;
+  };
+
+  const goldCrowned = renderCastle('#f59e0b', true);
+  const crimsonUncrowned = renderCastle('#ef4444', false);
+  const goldUncrowned = renderCastle('#f59e0b', false);
+
+  assert.ok(
+    countChangedPixels(goldCrowned, crimsonUncrowned) > 25,
+    'Castle dioramas visibly recolor roofs and fluttering faction banners'
+  );
+  assert.ok(
+    countChangedPixels(goldCrowned, goldUncrowned) > 8,
+    'Castle dioramas visibly toggle the golden Two-Key Sovereign Crown crest'
+  );
+});
+
+test('Castle 4-Member Royal Families, Animated Royal Resource Sprite, Magic Royal Shield Bubble & Feast XP', async () => {
+  const { LAIR_ARCHETYPE_CATALOG } = await import('./catalogs');
+  const { grantDragonXp } = await import('./rules');
+  const { createInitialWorldState } = await import('./worldInit');
+  const {
+    applyDragonKickToPickup,
+    applyExplosionImpulseToPickup,
+    calculateRoyalFeastXp,
+    stampResourcePickupSprite,
+    stepRoyalBehavior,
+    triggerRoyalMagicShield,
+  } = await import('./resourceSprites');
+  const { CellMat, WorkbookSandMatrix } = await import('../simulation/WorkbookSandMatrix');
+
+  // 1. Every castle in the world starts with a full Royal Family of 4 (King, Queen, Prince, Princess)
+  const world = createInitialWorldState(1337);
+  const castles = world.settlements.filter(
+    (s) => LAIR_ARCHETYPE_CATALOG[s.archetypeId].isCastle
+  );
+  assert.ok(castles.length >= 7, `Expected all 7 castles in world (got ${castles.length})`);
+
+  for (const castle of castles) {
+    assert.equal(
+      castle.royalCourt.length,
+      4,
+      `${castle.name} starts with a full Royal Family of 4`
+    );
+    const sovereigns = castle.royalCourt.filter((r) => r.rank === 'BIO-04');
+    const heirs = castle.royalCourt.filter((r) => r.rank === 'BIO-03');
+    assert.equal(sovereigns.length, 2, `${castle.name} has 2 Sovereigns (King & Queen)`);
+    assert.equal(heirs.length, 2, `${castle.name} has 2 Heirs (Prince & Princess)`);
+    assert.equal(sovereigns[0].spouseId, sovereigns[1].id);
+    assert.equal(sovereigns[1].spouseId, sovereigns[0].id);
+  }
+
+  // 2. Royal resource sprite stamps cleanly into WorkbookSandMatrix while walking AND inside golden Magic Royal Shield
+  const heartlandCastle = castles.find((c) => c.id === 'set-castle-heartland')!;
+  const royalDefender = heartlandCastle.royalCourt[0];
+  const royalCargo = {
+    id: `siege-royal-${royalDefender.id}`,
+    kind: 'ROYAL' as const,
+    royal: royalDefender,
+    name: royalDefender.name,
+    weight: 4,
+  };
+
+  const sandWalk = new WorkbookSandMatrix(300, 170, 8801);
+  sandWalk.clearTransientSpriteMasks();
+  const walkPixels = stampResourcePickupSprite({
+    sandMatrix: sandWalk,
+    arenaX: 600,
+    arenaY: 320,
+    item: royalCargo,
+    animTime: 0.4,
+    facing: 1,
+    hopPhase: 0.2,
+    royalShielded: false,
+  });
+  assert.ok(walkPixels >= 50, `Walking Royal sprite stamps crisp pixel art (${walkPixels} px)`);
+
+  const sandShield = new WorkbookSandMatrix(300, 170, 8802);
+  sandShield.clearTransientSpriteMasks();
+  const shieldPixels = stampResourcePickupSprite({
+    sandMatrix: sandShield,
+    arenaX: 600,
+    arenaY: 320,
+    item: royalCargo,
+    animTime: 0.4,
+    facing: 1,
+    hopPhase: 0.2,
+    royalShielded: true,
+  });
+  assert.ok(
+    shieldPixels > walkPixels + 45,
+    `Magic Royal Shield adds golden bubble + crown crest pixels (${shieldPixels} vs ${walkPixels})`
+  );
+
+  // Verify the shielded bubble + crown crest stamped CrownToken cells
+  let crownTokenCells = 0;
+  for (let y = 0; y < sandShield.height; y++) {
+    for (let x = 0; x < sandShield.width; x++) {
+      if (sandShield.getMat(x, y) === CellMat.CrownToken) crownTokenCells++;
+    }
+  }
+  assert.ok(
+    crownTokenCells >= 90,
+    `Magic Royal Shield stamps golden CrownToken bubble & crown (${crownTokenCells} cells)`
+  );
+
+  // 3. Behavior: walks/hops like sheep until damaged -> Magic Royal Shield protects from kicks/explosions
+  const ledges = [{ x: 460, y: 340, w: 280, h: 16 }];
+  const royalBody: import('./resourceSprites').PhysicalPickupBody = {
+    id: 'pk-royal-test',
+    item: royalCargo,
+    x: 600,
+    y: 324,
+    vx: 0,
+    vy: 0,
+    floatingCrown: false,
+    facing: 1,
+    wanderTimer: 2,
+    hopTimer: 0.2,
+    hopPhase: 0,
+    kickCooldown: 0,
+    spinPhase: 0,
+  };
+
+  const startX = royalBody.x;
+  for (let i = 0; i < 30; i++) {
+    stepRoyalBehavior(royalBody, 1 / 60, ledges, 1200, 680, () => 0.4);
+  }
+  assert.ok(
+    Math.abs(royalBody.x - startX) > 8,
+    'Unshielded Royal walks/hops across ledges like sheep'
+  );
+
+  // Trigger Magic Royal Shield on first damage (idempotent on repeated hits)
+  assert.equal(triggerRoyalMagicShield(royalBody), true, 'First damage activates Magic Royal Shield');
+  assert.equal(royalBody.royalShielded, true);
+  assert.equal(
+    triggerRoyalMagicShield(royalBody),
+    false,
+    'Already shielded Royal ignores subsequent shield activation'
+  );
+
+  // Shielded Royal is protected from dragon kicks & explosion blasts
+  assert.equal(
+    applyDragonKickToPickup(royalBody, royalBody.x - 10, royalBody.y, 260, 0, 1.0, 1200),
+    false,
+    'Magic Royal Shield blocks dragon kick knockback'
+  );
+  assert.equal(
+    applyExplosionImpulseToPickup(royalBody, royalBody.x + 12, royalBody.y, 200, 450, 1200),
+    false,
+    'Magic Royal Shield blocks explosion blast impulse'
+  );
+
+  // Shielded Royal hovers safely in place instead of falling to the bottom
+  const shieldY = royalBody.y;
+  for (let i = 0; i < 40; i++) {
+    stepRoyalBehavior(royalBody, 1 / 60, ledges, 1200, 680, () => 0.4);
+  }
+  assert.ok(
+    Math.abs(royalBody.y - shieldY) < 40,
+    'Shielded Royal hovers safely in the golden bubble awaiting pickup'
+  );
+
+  // 4. Feeding captured Royals to Dragons grants significant XP & levels them up
+  const kingXp = calculateRoyalFeastXp(heartlandCastle.royalCourt[0]); // BIO-04
+  const princeXp = calculateRoyalFeastXp(heartlandCastle.royalCourt[2]); // BIO-03
+  assert.ok(kingXp >= 600, `Feeding a captured Sovereign grants major XP (${kingXp} XP)`);
+  assert.ok(princeXp >= 400, `Feeding a captured Heir grants significant XP (${princeXp} XP)`);
+
+  const youngDragon = makeTestDragon({ id: 'drg-feast-test', level: 1, xp: 0 });
+  const fedDragon = grantDragonXp(youngDragon, kingXp);
+  assert.ok(
+    fedDragon.level >= 3,
+    `Feeding a captured Sovereign levels a Lv 1 dragon significantly (now Lv ${fedDragon.level})`
+  );
+});
+
+
 
 
 

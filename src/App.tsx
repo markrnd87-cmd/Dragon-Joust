@@ -38,6 +38,7 @@ import {
   transformRemainsToPlanarDragon,
   validateBreedingAttempt,
 } from './game/rules';
+import { calculateRoyalFeastXp } from './game/resourceSprites';
 import {
   ArmourSlotId,
   CargoItem,
@@ -354,6 +355,26 @@ export default function App() {
       ? world.crowns.find((c) => c.id === target.linkedCrownId) ?? null
       : null;
 
+    const targetSpec = LAIR_ARCHETYPE_CATALOG[target.archetypeId];
+    const siegeInitialPickups: CargoItem[] = [];
+    if (targetSpec.isCastle && target.royalCourt.length > 0) {
+      const defendingRoyal =
+        target.royalCourt.find((r) => !r.bondedDragonId) ?? target.royalCourt[0];
+      siegeInitialPickups.push({
+        id: `siege-royal-${defendingRoyal.id}`,
+        kind: 'ROYAL',
+        royal: defendingRoyal,
+        name: defendingRoyal.name,
+        weight: 4,
+      });
+    }
+    siegeInitialPickups.push({
+      id: `siege-sheep-${target.id}`,
+      kind: 'SHEEP',
+      name: 'Live Garrison Sheep',
+      weight: 3,
+    });
+
     setArenaTargetRef({ kind: 'SETTLEMENT', settlementId: target.id });
     setArenaSession({
       title: `Siege of ${target.name}`,
@@ -364,9 +385,7 @@ export default function App() {
       playerRiderName: world.factions.PLAYER.knight.name,
       playerLoadout: loadout,
       waves,
-      initialPickups: [
-        { id: `siege-sheep-${target.id}`, kind: 'SHEEP', name: 'Live Garrison Sheep', weight: 3 },
-      ],
+      initialPickups: siegeInitialPickups,
       floatingCrownId: linkedCrown?.id ?? null,
       floatingCrownName: linkedCrown?.name ?? null,
     });
@@ -493,6 +512,14 @@ export default function App() {
         );
       }
 
+      const capturedRoyals =
+        outcome.status !== 'DEFEATED'
+          ? outcome.swallowedCargo.filter(
+              (c): c is Extract<CargoItem, { kind: 'ROYAL' }> => c.kind === 'ROYAL'
+            )
+          : [];
+      const capturedRoyalIds = new Set(capturedRoyals.map((c) => c.royal.id));
+
       const nextSettlements = prev.settlements.map((s) => {
         if (s.id === homeSettlement.id) {
           if (outcome.status === 'DEFEATED') {
@@ -531,6 +558,13 @@ export default function App() {
             logs.push(
               `Day ${prev.day}: ${dragonSnapshot.name} returned from ${sessionSnapshot.title} (${outcome.status}) with +${outcome.xpEarned} XP and ${outcome.swallowedCargo.length} stomach items.`
             );
+            if (capturedRoyals.length > 0) {
+              logs.push(
+                `Day ${prev.day}: Captured ${capturedRoyals
+                  .map((r) => r.royal.name)
+                  .join(', ')}! Visit the Lair to Regurgitate into the Dungeon or Feed to a Dragon for major XP.`
+              );
+            }
             return {
               ...s,
               garrisonDragons: updatedDragons,
@@ -538,20 +572,43 @@ export default function App() {
           }
         }
 
-        // Flip conquered settlement ownership on full gauntlet VICTORY
+        // Remove any swallowed defending Castle Royals from the raided Castle's royalCourt
         if (
-          outcome.status === 'VICTORY' &&
           targetRefSnapshot?.kind === 'SETTLEMENT' &&
           s.id === targetRefSnapshot.settlementId
         ) {
-          logs.push(
-            `Day ${prev.day}: Conquered ${s.name}! All stored treasury, pens, and facilities transferred.`
-          );
-          return {
-            ...s,
-            ownerFactionId: 'PLAYER' as const,
-            garrisonDragons: [],
-          };
+          const remainingCourt =
+            capturedRoyalIds.size > 0
+              ? s.royalCourt.filter((r) => !capturedRoyalIds.has(r.id))
+              : s.royalCourt;
+          const updatedGarrison =
+            capturedRoyalIds.size > 0
+              ? s.garrisonDragons.map((d) =>
+                  d.bondedRoyalId && capturedRoyalIds.has(d.bondedRoyalId)
+                    ? { ...d, bondedRoyalId: null }
+                    : d
+                )
+              : s.garrisonDragons;
+
+          if (outcome.status === 'VICTORY') {
+            logs.push(
+              `Day ${prev.day}: Conquered ${s.name}! All stored treasury, pens, and facilities transferred.`
+            );
+            return {
+              ...s,
+              ownerFactionId: 'PLAYER' as const,
+              garrisonDragons: [],
+              royalCourt: remainingCourt,
+            };
+          }
+
+          if (capturedRoyalIds.size > 0) {
+            return {
+              ...s,
+              garrisonDragons: updatedGarrison,
+              royalCourt: remainingCourt,
+            };
+          }
         }
 
         return s;
@@ -959,9 +1016,9 @@ export default function App() {
   };
 
   const handleDigestItem = (dragonId: string, cargoItem: CargoItem) => {
-    setWorld((prev) => ({
-      ...prev,
-      settlements: prev.settlements.map((s) => {
+    setWorld((prev) => {
+      const digestLogs: string[] = [];
+      const nextSettlements = prev.settlements.map((s) => {
         if (s.id !== activeSettlement.id) return s;
         return {
           ...s,
@@ -974,7 +1031,7 @@ export default function App() {
             let catIngot = d.catalystIngotDigested;
 
             if (cargoItem.kind === 'ROYAL') {
-              xpGain = cargoItem.royal.rank === 'BIO-04' ? 500 : 300;
+              xpGain = calculateRoyalFeastXp(cargoItem.royal);
               heal = Math.round(d.maxHp * 0.5);
             } else if (cargoItem.kind === 'ROAST_LAMB') {
               xpGain = 35;
@@ -987,7 +1044,7 @@ export default function App() {
               xpGain = 60;
             }
 
-            return grantDragonXp(
+            const leveled = grantDragonXp(
               {
                 ...d,
                 hp: Math.min(d.maxHp, d.hp + heal),
@@ -997,10 +1054,22 @@ export default function App() {
               },
               xpGain
             );
+            if (cargoItem.kind === 'ROYAL') {
+              digestLogs.push(
+                `Day ${prev.day}: ${d.name} digested captive royal ${cargoItem.royal.name} for +${xpGain} XP (Lv ${d.level} → Lv ${leveled.level})!`
+              );
+            }
+            return leveled;
           }),
         };
-      }),
-    }));
+      });
+      return {
+        ...prev,
+        settlements: nextSettlements,
+        combatLog:
+          digestLogs.length > 0 ? [...digestLogs, ...prev.combatLog] : prev.combatLog,
+      };
+    });
   };
 
   const handleFeedFromStores = (
@@ -1311,6 +1380,46 @@ export default function App() {
     }));
   };
 
+  const handleFeedHostageToDragon = (hostageId: string, dragonId: string) => {
+    setWorld((prev) => {
+      const feedLogs: string[] = [];
+      const nextSettlements = prev.settlements.map((s) => {
+        if (s.id !== activeSettlement.id) return s;
+        const hostage = s.hostages.find((h) => h.id === hostageId);
+        const targetDragon = s.garrisonDragons.find((d) => d.id === dragonId);
+        if (!hostage || !targetDragon) return s;
+
+        const xpGain = calculateRoyalFeastXp(hostage);
+        const heal = Math.round(targetDragon.maxHp * 0.5);
+
+        return {
+          ...s,
+          hostages: s.hostages.filter((h) => h.id !== hostageId),
+          garrisonDragons: s.garrisonDragons.map((d) => {
+            if (d.id !== dragonId) return d;
+            const leveled = grantDragonXp(
+              {
+                ...d,
+                hp: Math.min(d.maxHp, d.hp + heal),
+              },
+              xpGain
+            );
+            feedLogs.push(
+              `Day ${prev.day}: ${d.name} devoured captive royal ${hostage.name} for +${xpGain} XP (Lv ${d.level} → Lv ${leveled.level})!`
+            );
+            return leveled;
+          }),
+        };
+      });
+      return {
+        ...prev,
+        settlements: nextSettlements,
+        combatLog:
+          feedLogs.length > 0 ? [...feedLogs, ...prev.combatLog] : prev.combatLog,
+      };
+    });
+  };
+
   const handleForgeLeftHandRelic = (
     form: LeftHandFormId,
     element: GemElement,
@@ -1519,7 +1628,7 @@ export default function App() {
   };
 
   return (
-    <main className="relative w-screen h-screen overflow-hidden bg-slate-950">
+    <main className="relative w-screen h-screen overflow-hidden bg-[#0a0814]">
       {activeLayer === 'TITLE' && (
         <TitleScreen
           onStartGame={handleStartCampaign}
@@ -1599,6 +1708,7 @@ export default function App() {
           onWedRoyals={handleWedRoyals}
           onStripHostageRegalia={handleStripHostageRegalia}
           onRansomHostage={handleRansomHostage}
+          onFeedHostageToDragon={handleFeedHostageToDragon}
           onForgeLeftHandRelic={handleForgeLeftHandRelic}
           onForgeRightHandWeapon={handleForgeRightHandWeapon}
         />
@@ -1629,26 +1739,26 @@ export default function App() {
         />
       )}
 
-      {/* Single Focused Pause Modal */}
+      {/* Single Focused Arcade Pause Modal */}
       {isPaused && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center"
-          style={{ backgroundColor: 'rgba(9, 11, 16, 0.84)' }}
+          style={{ backgroundColor: 'rgba(10, 8, 20, 0.86)' }}
         >
-          <div className="w-full max-w-md p-6 bg-slate-900 border border-amber-500/50 rounded-lg shadow-2xl space-y-5 text-center">
-            <h2 className="text-3xl font-bold text-amber-200 font-display">
-              Sortie Paused
+          <div className="w-full max-w-md p-6 arcade-panel space-y-5 text-center">
+            <h2 className="font-arcade text-xl text-amber-300">
+              PAUSED
             </h2>
             <div className="grid grid-cols-2 gap-3 text-xs">
-              <div className="p-3 bg-slate-950 rounded">
-                <span className="text-slate-400 block">Campaign Day</span>
-                <strong className="text-lg font-mono text-amber-300 tabular-nums">
+              <div className="p-3 arcade-subpanel">
+                <span className="font-arcade text-[8px] text-[#afa48f] block">CAMPAIGN DAY</span>
+                <strong className="text-base font-mono text-amber-300 tabular-nums mt-1 block">
                   Day {world.day} (Wk {world.week})
                 </strong>
               </div>
-              <div className="p-3 bg-slate-950 rounded">
-                <span className="text-slate-400 block">Active Mount</span>
-                <strong className="text-lg font-mono text-emerald-400 tabular-nums">
+              <div className="p-3 arcade-subpanel">
+                <span className="font-arcade text-[8px] text-[#afa48f] block">ACTIVE MOUNT</span>
+                <strong className="text-base font-mono text-emerald-400 tabular-nums mt-1 block truncate">
                   {selectedDragon?.name ?? 'None'}
                 </strong>
               </div>
@@ -1657,7 +1767,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setIsPaused(false)}
-                className="px-5 py-2.5 text-xs font-bold text-slate-950 uppercase bg-amber-400 rounded hover:bg-amber-300 cursor-pointer"
+                className="arcade-btn arcade-btn-gold px-4 py-2.5 text-[10px]"
               >
                 Resume
               </button>
@@ -1667,7 +1777,7 @@ export default function App() {
                   setIsPaused(false);
                   setActiveLayer('WORLD_MAP');
                 }}
-                className="px-4 py-2.5 text-xs font-semibold text-slate-200 bg-slate-800 rounded hover:bg-slate-700 cursor-pointer"
+                className="arcade-btn arcade-btn-cobalt px-3.5 py-2.5 text-[9px]"
               >
                 World Map
               </button>
@@ -1677,51 +1787,51 @@ export default function App() {
                   setIsPaused(false);
                   setActiveLayer('TITLE');
                 }}
-                className="px-4 py-2.5 text-xs font-semibold text-slate-300 bg-slate-800 rounded hover:bg-slate-700 cursor-pointer"
+                className="arcade-btn arcade-btn-stone px-3.5 py-2.5 text-[9px]"
               >
-                Title Screen
+                Title
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Single Focused Sortie Outcome / Victory / Defeat Status Modal */}
+      {/* Single Focused Arcade Sortie Outcome / Victory / Defeat Status Modal */}
       {lastOutcomeSummary && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center"
-          style={{ backgroundColor: 'rgba(9, 11, 16, 0.84)' }}
+          style={{ backgroundColor: 'rgba(10, 8, 20, 0.86)' }}
         >
-          <div className="w-full max-w-md p-6 bg-slate-900 border border-amber-500/50 rounded-lg shadow-2xl space-y-5">
+          <div className="w-full max-w-md p-6 arcade-panel space-y-5">
             <div>
-              <span className="text-xs font-bold tracking-widest text-amber-400 uppercase block">
-                Sortie Outcome Report · {lastOutcomeSummary.title}
+              <span className="font-arcade text-[9px] text-amber-300 uppercase block">
+                STAGE RESULT · {lastOutcomeSummary.title}
               </span>
-              <h2 className="text-3xl font-bold text-slate-100 font-display mt-1">
+              <h2 className="font-arcade text-lg text-[#f8f1dc] mt-2">
                 {lastOutcomeSummary.status === 'VICTORY'
-                  ? 'Sortie Victory'
+                  ? 'VICTORY!'
                   : lastOutcomeSummary.status === 'RETREATED'
-                  ? 'Tactical Break-Off'
-                  : 'Mount Permadeath'}
+                  ? 'BREAK-OFF'
+                  : 'MOUNT FALLEN'}
               </h2>
             </div>
 
             <div className="grid grid-cols-2 gap-3 text-xs">
-              <div className="p-3 bg-slate-950 rounded">
-                <span className="text-slate-400 block">XP Earned</span>
-                <strong className="text-xl font-mono text-emerald-400 tabular-nums">
+              <div className="p-3 arcade-subpanel">
+                <span className="font-arcade text-[8px] text-[#afa48f] block">XP EARNED</span>
+                <strong className="text-xl font-mono text-emerald-400 tabular-nums mt-1 block">
                   +{lastOutcomeSummary.xpEarned} XP
                 </strong>
               </div>
-              <div className="p-3 bg-slate-950 rounded">
-                <span className="text-slate-400 block">Swallowed Cargo</span>
-                <strong className="text-xl font-mono text-amber-300 tabular-nums">
+              <div className="p-3 arcade-subpanel">
+                <span className="font-arcade text-[8px] text-[#afa48f] block">CARGO SPOILS</span>
+                <strong className="text-xl font-mono text-amber-300 tabular-nums mt-1 block">
                   {lastOutcomeSummary.cargoCount} Items
                 </strong>
               </div>
             </div>
 
-            <p className="text-sm text-slate-300 leading-relaxed">
+            <p className="text-sm text-[#d4c8ae] leading-relaxed">
               {lastOutcomeSummary.details}
             </p>
 
@@ -1732,17 +1842,17 @@ export default function App() {
                   setLastOutcomeSummary(null);
                   setActiveLayer('LAIR_DASHBOARD');
                 }}
-                className="px-4 py-2.5 text-xs font-semibold text-amber-200 bg-slate-800 border border-amber-500/40 rounded hover:bg-slate-700 cursor-pointer"
+                className="arcade-btn arcade-btn-stone px-3.5 py-2.5 text-[9px] text-amber-200"
               >
-                Open Stomach &amp; Lair Tray
+                Lair Tray
               </button>
               <button
                 type="button"
                 data-start="true"
                 onClick={() => setLastOutcomeSummary(null)}
-                className="px-5 py-2.5 text-xs font-bold text-slate-950 uppercase bg-amber-400 rounded hover:bg-amber-300 cursor-pointer"
+                className="arcade-btn arcade-btn-gold px-4 py-2.5 text-[10px]"
               >
-                Continue Campaign
+                Continue
               </button>
             </div>
           </div>

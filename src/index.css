@@ -2,15 +2,25 @@
 
 @layer base {
   :root {
-    --font-display: 'Cinzel', Georgia, serif;
+    --font-display: 'Press Start 2P', monospace;
     --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
+
+    --arcade-bg: #0a0814;
+    --arcade-panel: #161128;
+    --arcade-panel-hi: #211a3a;
+    --arcade-well: #0d0a1a;
+    --arcade-gold: #e8b339;
+    --arcade-gold-hi: #fde07a;
+    --arcade-gold-lo: #8a5a14;
+    --arcade-ivory: #f8f1dc;
+    --arcade-muted: #afa48f;
   }
 
   body {
     font-family: var(--font-sans);
-    background-color: #090b10;
-    color: #e2e8f0;
+    background-color: var(--arcade-bg);
+    color: var(--arcade-ivory);
     overflow: hidden;
     user-select: none;
   }
@@ -28,4 +38,196 @@
 .pixelated {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
+}
+
+/* 16-Bit Fantasy Arcade Cabinet Typography & Chrome */
+.font-arcade {
+  font-family: var(--font-display);
+  text-shadow: 2px 2px 0 #07050e;
+  letter-spacing: 0.04em;
+}
+
+.arcade-text-shadow {
+  text-shadow: 2px 2px 0 #07050e;
+}
+
+.arcade-bar {
+  background-color: #120d22;
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.025) 0px,
+    rgba(255, 255, 255, 0.025) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  border-color: #d9a036;
+  box-shadow: inset 0 1px 0 rgba(253, 224, 122, 0.28), inset 0 -2px 0 rgba(0, 0, 0, 0.65);
+}
+
+.arcade-panel {
+  background-color: #161128;
+  border: 2px solid #d9a036;
+  border-radius: 0px;
+  box-shadow:
+    inset 0 0 0 2px #090612,
+    inset 0 3px 0 rgba(253, 224, 122, 0.14),
+    0 4px 0 #07050d;
+}
+
+.arcade-panel-crimson {
+  background-color: #1c0f1b;
+  border: 2px solid #dc2626;
+  border-radius: 0px;
+  box-shadow:
+    inset 0 0 0 2px #0b050a,
+    inset 0 3px 0 rgba(252, 165, 165, 0.16),
+    0 4px 0 #07050d;
+}
+
+.arcade-panel-cobalt {
+  background-color: #11162c;
+  border: 2px solid #3b82f6;
+  border-radius: 0px;
+  box-shadow:
+    inset 0 0 0 2px #070914,
+    inset 0 3px 0 rgba(147, 197, 253, 0.16),
+    0 4px 0 #07050d;
+}
+
+.arcade-subpanel {
+  background-color: #0d0a1a;
+  border: 2px solid #453a63;
+  border-radius: 0px;
+  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.72);
+}
+
+.arcade-screen-bezel {
+  background-color: #06050c;
+  border: 3px solid #d9a036;
+  border-radius: 0px;
+  box-shadow:
+    inset 0 0 0 2px #090612,
+    0 3px 0 #07050d;
+}
+
+.arcade-meter {
+  background-color: #090612;
+  border: 2px solid #4c406b;
+  border-radius: 0px;
+  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.85);
+}
+
+/* Tactile 16-bit Arcade Push-Buttons */
+.arcade-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  border-radius: 0px;
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: transform 80ms steps(2), filter 120ms ease, background-color 120ms ease;
+  text-shadow: 1px 1px 0 rgba(7, 5, 14, 0.85);
+}
+
+.arcade-btn:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.35), 0 0 0 #07050d;
+}
+
+.arcade-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: grayscale(0.45);
+}
+
+.arcade-btn-gold {
+  background-color: #e6a825;
+  color: #140d04;
+  text-shadow: 0 1px 0 rgba(255, 245, 200, 0.55);
+  border: 2px solid #fff0a6;
+  box-shadow: inset 0 -2px 0 #9e660c, 0 3px 0 #573605;
+}
+.arcade-btn-gold:hover:not(:disabled) {
+  background-color: #f6bd3c;
+}
+
+.arcade-btn-crimson {
+  background-color: #c82333;
+  color: #fff6ea;
+  border: 2px solid #fca5a5;
+  box-shadow: inset 0 -2px 0 #7a111d, 0 3px 0 #450910;
+}
+.arcade-btn-crimson:hover:not(:disabled) {
+  background-color: #e03142;
+}
+
+.arcade-btn-cobalt {
+  background-color: #2151b8;
+  color: #f4f8ff;
+  border: 2px solid #93c5fd;
+  box-shadow: inset 0 -2px 0 #132e6e, 0 3px 0 #0b1c45;
+}
+.arcade-btn-cobalt:hover:not(:disabled) {
+  background-color: #2b62d9;
+}
+
+.arcade-btn-emerald {
+  background-color: #198744;
+  color: #f2fff6;
+  border: 2px solid #86efac;
+  box-shadow: inset 0 -2px 0 #0e5229, 0 3px 0 #073017;
+}
+.arcade-btn-emerald:hover:not(:disabled) {
+  background-color: #1fa353;
+}
+
+.arcade-btn-violet {
+  background-color: #6b2ca8;
+  color: #faf5ff;
+  border: 2px solid #d8b4fe;
+  box-shadow: inset 0 -2px 0 #401769, 0 3px 0 #260d40;
+}
+.arcade-btn-violet:hover:not(:disabled) {
+  background-color: #7e37c4;
+}
+
+.arcade-btn-stone {
+  background-color: #26203d;
+  color: #f8f1dc;
+  border: 2px solid #756896;
+  box-shadow: inset 0 -2px 0 #151026, 0 3px 0 #090612;
+}
+.arcade-btn-stone:hover:not(:disabled) {
+  background-color: #342c52;
+  border-color: #d9a036;
+}
+
+/* Classic stepped 2-frame arcade blink (for PRESS START prompts only) */
+@keyframes arcadeBlink {
+  0%, 58% { opacity: 1; }
+  59%, 100% { opacity: 0.32; }
+}
+.arcade-blink {
+  animation: arcadeBlink 1.15s steps(1, end) infinite;
+}
+
+/* Crisp retro cabinet scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #0b0816;
+  border-left: 1px solid #2b2342;
+}
+::-webkit-scrollbar-thumb {
+  background: #5c4b7d;
+  border: 1px solid #d9a036;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #d9a036;
 }

@@ -3117,9 +3117,11 @@ export class WorkbookSandMatrix {
       this.cloudPhaseSolid = true;
     }
 
-    // ENV-03 Storm Peaks: Tuned crosswind pulse & atmospheric rain/lightning spires
+    // Biome-specific atmospheric crosswind currents (strongest in Storm Peaks, gentle breezes elsewhere)
     if (this.environmentId === 'ENV-03') {
-      this.windVx = Math.sin(this.tickCount * 0.024) * 14;
+      // ENV-03 Storm Peaks: Fierce shifting crosswind gusts & atmospheric rain/lightning spires
+      this.windVx =
+        Math.sin(this.tickCount * 0.024) * 14 + Math.sin(this.tickCount * 0.061) * 4;
       if (this.tickCount % 190 === 0) {
         const spireX = Math.floor(this.prng.range(45, this.width - 45));
         for (let y = 8; y < this.height - 13; y++) {
@@ -3131,14 +3133,21 @@ export class WorkbookSandMatrix {
         this.setCell(rainX, 3, CellMat.SeaWater, CELL_OWNER_NEUTRAL, 50);
       }
     } else if (this.environmentId === 'ENV-02') {
-      // ENV-02 Alpine Glacier: Gentle drifting falling-sand snow flecks
-      this.windVx = Math.sin(this.tickCount * 0.015) * 6;
+      // ENV-02 Alpine Glacier: Brisk mountain crosswind & drifting snow flecks
+      this.windVx = Math.sin(this.tickCount * 0.015) * 8;
       if (this.tickCount % 14 === 0) {
         const snowX = Math.floor(this.prng.range(6, this.width - 6));
         this.setCell(snowX, 3, CellMat.Frost, CELL_OWNER_NEUTRAL, 65);
       }
+    } else if (this.environmentId === 'ENV-04' || this.environmentId === 'ENV-P01') {
+      // Coastal Sea & Celestial Spire: High-altitude / oceanic gales
+      this.windVx = Math.sin(this.tickCount * 0.018) * 7.5;
+    } else if (this.environmentId === 'ENV-01' || this.environmentId === 'ENV-P02') {
+      // Volcanic Caldera & Brimstone Abyss: Turbulent ash drafts
+      this.windVx = Math.sin(this.tickCount * 0.021) * 5.5;
     } else {
-      this.windVx = 0;
+      // Pastoral Heartland & Dragon Graveyard: Rolling shifting breeze
+      this.windVx = Math.sin(this.tickCount * 0.014) * 4.5;
     }
 
     // ENV-01 Volcanic Caldera & ENV-P02 Brimstone Abyss: Tuned molten lava pops & rising ember vents

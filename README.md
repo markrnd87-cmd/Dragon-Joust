@@ -26,26 +26,27 @@ Dragon Joust combines classic arcade aerial jousting with a strategic multi-plan
 
 ## Core Features
 
-- **PixelFX-Animated Illustrated Title Screen (`titleScreenPixelFx.ts`):**
-  - Full-bleed title artwork brought to life with landmark-aligned procedural PixelFX fire plumes, magical star bursts, floating embers, and atmospheric glow layers, offering direct launch into **Campaign**, **Infinite Dragons**, and the **Matrix Inspector**.
+- **16-Bit Fantasy Arcade Cabinet UI & PixelFX-Animated Title Screen (`titleScreenPixelFx.ts`):**
+  - Classic fantasy arcade cabinet presentation with beveled gold/crimson/cobalt panels, tactile arcade buttons, crisp pixel typography, and full-bleed illustrated title artwork brought to life with landmark-aligned procedural PixelFX fire plumes, magical star bursts, floating embers, and atmospheric glow layers—launching directly into **Campaign**, **Infinite Dragons**, and the **Matrix Inspector**.
 - **Real-Time Aerial Jousting Arena (`1200×680` canvas):**
   - Dual flight kinematics: **Flap-and-Glide** physics for Common winged dragons (`X-C01`–`X-C04`) and **360° Serpentine Loop** path-following (Snake.io-style articulated spine) for Noble dragons (`X-N01`–`X-N04`).
-  - **Match Pacing Timers:** 3-second pre-joust countdown to position before combat starts and a 5-second post-victory loot collection timer after defeating all waves so you can scoop up remaining crowns, bones, sheep, and metals.
+  - **Match Pacing Timers:** 3-second pre-joust countdown to position before combat starts and a 5-second post-victory loot collection timer after defeating all waves so you can scoop up remaining crowns, royals, bones, sheep, and metals.
   - **Hitbox-Locked PixelFX Breath Weapons & Left-Hand Relics** aligned to every dragon head/body rig—including upward and downward 360° Noble shots—depositing reactive cellular sand into the arena.
   - **Active Right-Hand Weapon Mechanics:**
-    - **4-State Chain Hook (`WP-02`):** Fires, latches onto enemy dragons, monsters, terrain, or loose loot, applies mass-weighted reeling + Hard Yank bursts, and reels pickups directly into the mount.
+    - **Ballistic Auto-Targeting Warbow (`WP-02`):** Automatically tracks the nearest active enemy and fires balanced miniature physical sand arrows stamped directly into `WorkbookSandMatrix` that arc naturally under **gravity**, **global wind drift**, and **local thermal updrafts** (with optional manual `[C]` / click shots).
     - **360° Returning Warhammer (`WP-03`):** Spins 360° around the knight, then launches as a short-range auto-targeting returning projectile that homes onto nearby enemies before arcing cleanly back to the knight's hand.
-  - **Instant Single-Button Item Pickup:** Tap `[S]` / `[ArrowDown]` / `[E]` to swallow Floating Crowns, Dragon Eggs, Gems, Live Sheep, Roast Lamb, Metals, Intact Dragon Bones, or stunned Monster Eggs directly into your dragon's biological stomach cargo.
+  - **Instant Single-Button Item Pickup:** Tap `[S]` / `[ArrowDown]` / `[E]` to swallow Floating Crowns, Dragon Eggs, Defending Royals, Gems, Live Sheep, Roast Lamb, Metals, Intact Dragon Bones, or stunned Monster Eggs directly into your dragon's biological stomach cargo.
 - **Physical Falling-Sand Chemistry (`WorkbookSandMatrix`):**
   - Unified `Uint32Array` `300×170` cellular grid (`[8-bit MaterialID | 8-bit Owner | 8-bit Life | 1-bit Clock]`) synced 1:1 with the PixelFX framebuffer, with support for horizontal sand-column scrolling during side-scroll egg escapes.
   - **Density Stratification & Alchemical Reactions:** Liquids, powders, and gases naturally stratify by density as the arena fills (e.g., buoyant Oil & Cloud Mist floating atop Sea Water, dense Acid & Lava sinking beneath lighter fluids) and undergo cross-material phase transformations and detonations.
   - **Dragon Sand Sprites & Tuned Death Novas:** All 14 dragon colors are composed of color-specific Dragon Sand that resists its own breath weapon, takes heightened elemental damage from weaknesses without transmuting while alive, and triggers controlled post-mortem elemental reactions and Intact Bone drops on death.
-  - **Interactive Resource Sand Sprites:**
+  - **Interactive Resource & Royal Sand Sprites (`resourceSprites.ts`):**
+    - **Castle Royal Families & Magic Royal Shield:** Every castle across the Mortal and Planar realms starts with a full **4-member Royal Family** (King, Queen, Prince, and Princess). During castle sieges, **1 defending royal spawns in Wave 1**, walking and hopping across ledges like sheep until damaged—at which point they enter a glowing **Golden Magic Royal Shield bubble topped with a floating crown** that protects them from kicks, blasts, and further hazards until swallowed and carried back to your lair. Captured royals can be **fed to dragons** (from stomach cargo or the Hostage Dungeon) for a **major XP reward** (`+450 XP` Heirs, `+650 XP` Sovereigns) + healing, or ransomed, stripped of regalia, or force-wed.
     - **Magic Gems (`GEM-01`–`GEM-08`):** Explode into elemental **Energy Novas** when swallowed and jettisoned mid-joust.
     - **Live Wool Sheep:** Wander, reverse at ledge edges, and hop across platforms—contact with Fire or Lightning sand cooks them into eat-only **Roast Lamb**.
     - **Coins & Ingots (`MET-01`–`MET-06`):** Invulnerable metal sand sprites that resist Fire, Lava, Acid, and Lightning while reacting physically to dragon kicks and explosions.
-- **PixelFX World Hex Map & Animated Dragon Flights (`WorldHexCanvas.tsx`, `hexTilePixelFx.ts`, `worldMapFlight.ts`):**
-  - Every biome hex tile renders with procedural PixelFX terrain sprites, elevation accents, and live atmospheric variation across the **Mortal Realm**, **Heaven**, and **Hell**.
+- **PixelFX World Hex Map, Animated POI & Fortress Dioramas (`WorldHexCanvas.tsx`, `hexTilePixelFx.ts`, `poiSpritePixelFx.ts`, `lairSpritePixelFx.ts`, `worldMapFlight.ts`):**
+  - Every biome hex tile, all 9 **Point of Interest archetypes (`POI-01`–`POI-09`)**, and all 10 **Castle & Lair archetypes (`LAIR-01`–`LAIR-P02`)** render as animated procedural PixelFX falling-sand dioramas with flickering torches, faction banners, Two-Key Sovereign Crown crests, and atmospheric motion across the **Mortal Realm**, **Heaven**, and **Hell**.
   - Dragon sprites visibly launch, fly across the hex map along curved aerial trajectories, and return home during joust sorties and 2× ferry transfers.
 
 ---
@@ -116,7 +117,7 @@ Dragons are defined by four independent genetic axes (active + dormant alleles) 
 
 | Slot | Options | Highlights |
 |---|---|---|
-| **Right-Hand Weapon (`WP`)** | `WP-01` Jousting Lance · `WP-02` Chain Hook · `WP-03` Warhammer · `WP-04` Twin Sabres | Lance reach, active grapple/reel (`WP-02`), 360° spin + auto-targeting returning Warhammer throw (`WP-03`), and rapid clash parry speed (`WP-04`). |
+| **Right-Hand Weapon (`WP`)** | `WP-01` Jousting Lance · `WP-02` Warbow · `WP-03` Warhammer · `WP-04` Twin Sabres | Lance reach, ballistic wind/gravity-affected auto-targeting sand arrows (`WP-02`), 360° spin + auto-targeting returning Warhammer throw (`WP-03`), and rapid clash parry speed (`WP-04`). |
 | **Left-Hand Relic (`LH`)** | `LH-01` Shield · `LH-02` Orbiting Orb · `LH-03` Vertical Staff · `LH-04` Wrapping Javelin | Powered by Rider Focus; socketed with any of the 8 Magic Gems (`GEM-01`–`GEM-08`) for elemental effects. |
 | **Armour (`A`) & Helmet (`H`)** | `A-01`–`A-04` (Plate, Scale, Brigandine, Runic Mantle) · `H-01`–`H-03` + Sovereign Crowns (`H-REG-02`, `H-REG-03`) | Modifies Poise, Focus gain on hit, vision radius, and Sovereign Crown command buffs. |
 | **Metallurgy (`MAT`)** | `MAT-01` Bronze · `MAT-02` Silver · `MAT-03` Gold · `MAT-04` Dragon Bone | Governs cellular thermal/electrical conductivity (Gold triggers `SUPER_STUN` on Lightning; Dragon Bone insulates against Lightning and resists Acid). |
@@ -147,7 +148,7 @@ The **World Hex Map (`WorldHexMap.tsx` + `WorldHexCanvas.tsx`)** renders procedu
 2. **Tab 2 — Dragon Breeding, 4-Axis Genetics & Crypt**
    - Deterministic Mendelian & Catalyst probability calculator (`computeBreedingGeneticsOdds`) displaying active vs. dormant alleles, pre-breeding catalyst feeding (Magic Gems & Bronze Ingots), dual-ingot **Metal Dragon (`Y-M03`)**, Rare×Rare **Star Void (`Y-M02`)**, **Tiger Stripe (`Y-M04`)**, and Noble Realm resonance odds, live incubating voxel eggs, plus Crypt Intact Bone reanimation & scratch Skeleton assembly.
 3. **Tab 3 — Royal Captives, Faction Dynasty, Left & Right-Hand Forge & Lair Inventory**
-   - Dungeon hostage portraits behind iron sand bars (Ransom, Strip Regalia, Forced Wedding), Sovereign Dragon Knight & Royal Court portraits with **1:1 Dragon-Bonding**, unified **Right-Hand Weapon/Armour/Helmet Forge** + **Left-Hand Elemental Relic Forge** with recipient selector and live PixelFX previews, and a full **Lair Treasury Inventory** with live sand sprites for Coins, Ingots, Sheep, Bulk Bone, all 8 Magic Gems, Ingredients, and Sovereign Crowns.
+   - Dungeon hostage portraits behind iron sand bars (**Feed to Dragon for +450–650 XP**, Ransom, Strip Regalia, Forced Wedding), Sovereign Dragon Knight & Royal Court portraits with **1:1 Dragon-Bonding**, unified **Right-Hand Weapon/Armour/Helmet Forge** + **Left-Hand Elemental Relic Forge** with recipient selector and live PixelFX previews, and a full **Lair Treasury Inventory** with live sand sprites for Coins, Ingots, Sheep, Bulk Bone, all 8 Magic Gems, Ingredients, and Sovereign Crowns.
 
 ---
 
@@ -160,7 +161,7 @@ The **World Hex Map (`WorldHexMap.tsx` + `WorldHexCanvas.tsx`)** renders procedu
 | **Instant Item Pickup / Snatch Egg / Grab Floating Crown** | `S`, `↓`, or `E` | `Pickup [S]` button |
 | **Trigger Breath Weapon** (Manual override) | `F` | `Breath [F]` button |
 | **Activate Left-Hand Elemental Relic** | `Shift` or `J` | `Left-Hand Relic [Shift / J]` button |
-| **Fire Chain Hook (`WP-02`) / Throw Warhammer (`WP-03`)** | `C` or `K` | Weapon Active `[C]` button |
+| **Fire Warbow Arrow (`WP-02`) / Throw Warhammer (`WP-03`)** | `Auto` or `C` / `K` | Weapon Active `[Auto / C]` button |
 | **Jettison Stomach Cargo (Triggers Gem Energy Nova)** | `Q` | `Jettison [Q]` button |
 | **Pause / Resume** | `Esc` or `P` | Top HUD Pause button |
 
@@ -193,17 +194,19 @@ The **World Hex Map (`WorldHexMap.tsx` + `WorldHexCanvas.tsx`)** renders procedu
 │   │   ├── worldInit.ts              # Initial multi-plane world state, factions, settlements, POIs & turn advancement
 │   │   ├── dragonRig.ts              # PixelFX 3D IK skeleton rigging, exact mouth poses & Snake.io serpentine history
 │   │   ├── renderSprites.ts          # Physical sand pixel dragon, rider & monster rasterization
-│   │   ├── resourceSprites.ts        # Sand sprites for Gems, Wool Sheep, Roast Lamb, Metals, Bones, Eggs & pickup targeting
-│   │   ├── chainHook.ts              # 4-state WP-02 Chain Hook physics, reeling, Hard Yank & sand link stamping
+│   │   ├── resourceSprites.ts        # Sand sprites for Royals + Magic Shield bubble, Gems, Wool Sheep, Roast Lamb, Metals, Bones & Eggs
+│   │   ├── bow.ts                    # Balanced WP-02 Warbow auto-targeting & gravity/wind-affected sand arrow ballistics
 │   │   ├── warhammer.ts              # WP-03 Warhammer 360° spin, short-range auto-targeting throw & return physics
 │   │   ├── eggStealing.ts            # POI-09 Egg-Stealing biome lair setups, rarity escape configs, gates & Mother pursuit
 │   │   ├── infiniteDragons.ts        # Infinite Dragons random 4-axis rider/dragon generator & 4-wave biome stage loop
 │   │   ├── hexTilePixelFx.ts         # Procedural PixelFX biome terrain tile sprites & variations for WorldHexCanvas
+│   │   ├── poiSpritePixelFx.ts       # Animated 48×48 PixelFX falling-sand World Map POI dioramas (POI-01..POI-09)
+│   │   ├── lairSpritePixelFx.ts      # Animated 56×56 PixelFX Castle & Lair fortress dioramas (LAIR-01..LAIR-P02)
 │   │   ├── worldMapFlight.ts         # Animated world-map dragon flight & ferry trajectory interpolation
 │   │   ├── titleScreenPixelFx.ts     # Landmark-aligned PixelFX animator for the illustrated Title Screen
 │   │   ├── customJoustPixelFx.ts     # Hitbox-locked breath, relic, aura, weapon & 8 full-screen biome weather PixelFX modules
 │   │   ├── pixelfxMaps.ts            # Unified registry mapping workbook entities to stock & custom PixelFX modules
-│   │   └── rules.test.ts             # 25 automated test suites covering all invariants, chemistry, escape & UI systems
+│   │   └── rules.test.ts             # 28 automated test suites covering all invariants, chemistry, royals, dioramas & UI systems
 │   └── types/
 │       └── pixelfx.d.ts              # TypeScript declarations for pixelfx
 ```
@@ -231,7 +234,7 @@ npm install
 | `npm run build` | Builds the production bundle into `dist/`. |
 | `npm run preview` | Serves the production build locally for preview. |
 | `npm run lint` | Runs strict TypeScript type-checking (`tsc --noEmit`). |
-| `npx tsx --test src/game/rules.test.ts` | Runs all 25 automated domain, physics, chemistry, PixelFX, and gameplay test suites. |
+| `npx tsx --test src/game/rules.test.ts` | Runs all 28 automated domain, physics, chemistry, PixelFX, and gameplay test suites. |
 
 > **Tip:** Append `?autostart=1` to the dev URL (`http://localhost:3000/?autostart=1`) to jump straight past the Title Screen onto the World Hex Map.
 
@@ -239,7 +242,7 @@ npm install
 
 ## Automated Test Suite
 
-The test suite (`src/game/rules.test.ts`) verifies **25 end-to-end suites** covering core invariants and simulation guarantees:
+The test suite (`src/game/rules.test.ts`) verifies **28 end-to-end suites** covering core invariants and simulation guarantees:
 
 1. Level-to-size scaling formulas (Scale, Stomach Capacity, Hex Range)
 2. `P1`: Bone & Afterlife Conservation (living drops once; Skeleton/Angel/Demon drop 0)
@@ -258,7 +261,7 @@ The test suite (`src/game/rules.test.ts`) verifies **25 end-to-end suites** cove
 15. Dragon Sand Sprites: Color-Specific Immunity, Weakness, No Living Melt & Post-Mortem Reaction
 16. Dragon Mouth Alignment (all 8 bodies incl. Rampant) & Noble 360° Up/Down Breath Weapons
 17. Resource & Gem Sand Sprites: Gem Energy Nova, Wandering/Roasting Sheep & Invulnerable Kickable Metals
-18. Instant Pickup, Full-Screen Biome Weather PixelFX, Sculpted Ledges/Lava & Active `WP-02` Chain Hook
+18. Instant Pickup, Full-Screen Biome Weather PixelFX, Sculpted Ledges/Lava & Ballistic `WP-02` Warbow
 19. 3-Tab Lair Breeding Genetics Calculator: Mendelian Inheritance, Gem/Ingot Catalysts & Noble Realm Resonance
 20. PixelFX World Map Hex Terrain Tiles & Animated Dragon Flight / Ferry Trajectories
 21. PixelFX Title Screen Artwork Animator: Landmark Alignment & Animated Frame Output
@@ -266,6 +269,9 @@ The test suite (`src/game/rules.test.ts`) verifies **25 end-to-end suites** cove
 23. `WP-03` Warhammer: 360° Spin, Auto-Targeting Short-Range Projectile Throw & Return to Knight Hand
 24. Falling-Sand Chemistry: Density Stratification (Oil/Water/Acid Layering), Phase Transforms & Alchemical Detonations
 25. Egg-Stealing POI (`POI-09`): 8 Biome Lair Setups, Rarity Escape Lengths, Mother Dragon Pursuit & Flappy Side-Scroll Gauntlet
+26. World Map PixelFX POI Dioramas (`POI-01`–`POI-09`): Registered, animated 48×48 sand sprites & egg-rarity variants
+27. World Map PixelFX Castle & Lair Dioramas (`LAIR-01`–`LAIR-P02`): Registered, animated 56×56 sand fortresses, faction banners & crowns
+28. Castle 4-Member Royal Families, Animated Royal Resource Sprites, Golden Magic Royal Shield Bubble & Feast XP
 
 ---
 

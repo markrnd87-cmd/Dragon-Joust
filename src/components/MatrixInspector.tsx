@@ -17,7 +17,6 @@ import {
   getPixelFxModule,
   PIXELFX_CATEGORIES,
   PIXELFX_EFFECTS,
-  WEAPON_PIXELFX,
 } from '../game/pixelfxMaps';
 import {
   advanceSerpentineHistory,
@@ -252,15 +251,15 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
   const hexRange = calculateReturnHexRange(dragon, loadout);
 
   return (
-    <div className="fixed inset-0 z-30 flex flex-col w-screen h-screen bg-slate-950 text-slate-100 overflow-hidden select-none">
-      {/* Header */}
-      <div className="flex items-center justify-between px-6 py-4 bg-slate-900 border-b border-slate-800">
+    <div className="fixed inset-0 z-30 flex flex-col w-screen h-screen bg-[#0a0814] text-[#f8f1dc] overflow-hidden select-none">
+      {/* Arcade Marquee Header */}
+      <div className="flex items-center justify-between px-6 py-3.5 arcade-bar border-b-2">
         <div>
-          <span className="text-xs font-semibold tracking-widest text-sky-400 uppercase block">
-            4-Axis Dragon Genetics · 4-Axis Rider Matrix · PixelFX (244 Effects) · Verdant Physics
+          <span className="font-arcade text-[9px] text-amber-300 uppercase block">
+            4-AXIS DRAGON GENETICS · RIDER ARMORY · VFX GALLERY
           </span>
-          <h1 className="text-2xl font-bold text-slate-100 font-display">
-            Modular Matrix Inspector &amp; PixelFX Sandbox
+          <h1 className="font-arcade text-base text-[#f8f1dc] mt-1">
+            MATRIX INSPECTOR &amp; SANDBOX
           </h1>
         </div>
 
@@ -268,94 +267,96 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
           <button
             type="button"
             onClick={onLaunchSandboxSkirmish}
-            className="px-5 py-2.5 text-xs font-bold text-slate-950 uppercase bg-emerald-400 rounded hover:bg-emerald-300 cursor-pointer whitespace-nowrap"
+            className="arcade-btn arcade-btn-emerald px-4 py-2.5 text-[10px]"
           >
-            Test Loadout in Arena Now
+            Test in Arena
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2.5 text-xs font-bold text-slate-950 uppercase bg-amber-400 rounded hover:bg-amber-300 cursor-pointer whitespace-nowrap"
+            className="arcade-btn arcade-btn-gold px-4 py-2.5 text-[10px]"
           >
-            Return to World Map
+            World Map
           </button>
         </div>
       </div>
 
-      {/* 3-Column Inspector */}
-      <div className="grid flex-1 grid-cols-12 gap-5 p-6 overflow-y-auto">
-        {/* Column 1: Live Animated Sprite + PixelFX Breath Preview & 244-Effect Gallery Sandbox */}
+      {/* 3-Column Arcade Cabinet Inspector */}
+      <div className="grid flex-1 grid-cols-12 gap-5 p-5 overflow-y-auto">
+        {/* Column 1: Live Animated Sprite + Breath Preview & VFX Gallery */}
         <div className="col-span-4 space-y-4">
-          <div className="p-4 bg-slate-900 border border-slate-800 rounded-md space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold tracking-wider text-amber-400 uppercase">
-                Live 4-Axis Mount + PixelFX Breath Stream
+          <div className="p-4 arcade-panel space-y-3">
+            <div className="flex items-center justify-between border-b border-[#3a2f59] pb-1.5">
+              <span className="font-arcade text-[9px] text-amber-300 uppercase">
+                MOUNT &amp; BREATH PREVIEW
               </span>
-              <span className="text-[11px] font-mono text-orange-300">
-                {dragonPfx.breathFxId}
+              <span className="text-[11px] font-mono text-amber-200">
+                LV.{dragon.level}
               </span>
             </div>
-            <canvas
-              ref={previewCanvasRef}
-              className="w-full h-44 rounded border border-slate-800 pixelated"
-            />
+            <div className="arcade-screen-bezel overflow-hidden">
+              <canvas
+                ref={previewCanvasRef}
+                className="w-full h-44 pixelated block"
+              />
+            </div>
             <div className="grid grid-cols-2 gap-2 text-xs">
-              <div className="p-2 bg-slate-950 rounded">
-                <span className="text-slate-400 block">Level / Scale(L)</span>
+              <div className="p-2 arcade-subpanel">
+                <span className="text-[#afa48f] text-[10px] uppercase block">Level / Scale</span>
                 <strong className="text-sm font-mono text-amber-300">
                   Lv.{dragon.level} ({scale}x)
                 </strong>
               </div>
-              <div className="p-2 bg-slate-950 rounded">
-                <span className="text-slate-400 block">Max HP / Mass</span>
+              <div className="p-2 arcade-subpanel">
+                <span className="text-[#afa48f] text-[10px] uppercase block">Max HP / Mass</span>
                 <strong className="text-sm font-mono text-emerald-400">
                   {dragon.maxHp} HP · {mass} Mass
                 </strong>
               </div>
-              <div className="p-2 bg-slate-950 rounded">
-                <span className="text-slate-400 block">Stomach Capacity</span>
+              <div className="p-2 arcade-subpanel">
+                <span className="text-[#afa48f] text-[10px] uppercase block">Stomach Cap</span>
                 <strong className="text-sm font-mono text-amber-200">
                   {stomachCap} wt (Gear {gearWt}wt)
                 </strong>
               </div>
-              <div className="p-2 bg-slate-950 rounded">
-                <span className="text-slate-400 block">Return Flight Range</span>
-                <strong className="text-sm font-mono text-sky-400">
-                  {hexRange} Hexes (Ferry {hexRange * 2}h)
+              <div className="p-2 arcade-subpanel">
+                <span className="text-[#afa48f] text-[10px] uppercase block">Flight Range</span>
+                <strong className="text-sm font-mono text-sky-300">
+                  {hexRange}h (Ferry {hexRange * 2}h)
                 </strong>
               </div>
             </div>
           </div>
 
-          {/* Interactive PixelFX 244-Effect Procedural Sandbox */}
-          <div className="p-4 bg-slate-900 border border-amber-500/40 rounded-md space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xs font-bold tracking-wider text-amber-400 uppercase">
-                PixelFX Procedural VFX Sandbox (244 Effects)
+          {/* Interactive PixelFX Effect Gallery Sandbox */}
+          <div className="p-4 arcade-panel space-y-3">
+            <div className="flex items-center justify-between border-b border-[#3a2f59] pb-1.5">
+              <h2 className="font-arcade text-[9px] text-amber-300 uppercase">
+                VFX GALLERY SANDBOX
               </h2>
               <button
                 type="button"
                 onClick={() => setReplayTrigger((n) => n + 1)}
-                className="px-2.5 py-1 text-[11px] font-bold text-slate-950 bg-amber-400 rounded hover:bg-amber-300 cursor-pointer"
+                className="arcade-btn arcade-btn-gold px-2.5 py-1 text-[8px]"
               >
-                Replay Effect
+                Replay
               </button>
             </div>
 
-            <div className="h-32 w-full rounded border border-slate-800 bg-slate-950 overflow-hidden">
+            <div className="h-32 w-full arcade-screen-bezel overflow-hidden">
               <PixelFxStage
                 effectId={activeSandboxFxId}
                 palette={useDragonPalette ? dragonPfx.palette : undefined}
                 flip={flipPreview}
-                pixelWidth={220}
-                pixelHeight={116}
+                pixelWidth={activeSandboxFxId.startsWith('joust-poi/') ? 76 : 220}
+                pixelHeight={activeSandboxFxId.startsWith('joust-poi/') ? 48 : 116}
                 triggerKey={replayTrigger}
               />
             </div>
 
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
-                <label className="text-slate-400 block mb-1" htmlFor="pfx-cat">
+                <label className="text-[#afa48f] block mb-1" htmlFor="pfx-cat">
                   Category ({PIXELFX_CATEGORIES.length})
                 </label>
                 <select
@@ -370,7 +371,7 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
                     );
                     if (first) setCustomFxId(first);
                   }}
-                  className="w-full p-1.5 bg-slate-950 border border-slate-700 rounded"
+                  className="w-full p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
                 >
                   {PIXELFX_CATEGORIES.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -380,7 +381,7 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
                 </select>
               </div>
               <div>
-                <label className="text-slate-400 block mb-1" htmlFor="pfx-effect">
+                <label className="text-[#afa48f] block mb-1" htmlFor="pfx-effect">
                   Effect ({categoryEffects.length})
                 </label>
                 <select
@@ -390,7 +391,7 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
                     setSyncWithDragonElement(false);
                     setCustomFxId(e.target.value);
                   }}
-                  className="w-full p-1.5 bg-slate-950 border border-slate-700 rounded"
+                  className="w-full p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
                 >
                   {categoryEffects.map((fxId) => (
                     <option key={fxId} value={fxId}>
@@ -401,33 +402,33 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
               <button
                 type="button"
                 onClick={() => setSyncWithDragonElement((v) => !v)}
-                className={`px-2 py-1 rounded border cursor-pointer ${
+                className={`px-2 py-1 border-2 cursor-pointer font-bold ${
                   syncWithDragonElement
-                    ? 'bg-amber-400/20 border-amber-400 text-amber-200 font-semibold'
-                    : 'bg-slate-950 border-slate-700 text-slate-400'
+                    ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                    : 'bg-[#0d0a1a] border-[#453a63] text-[#afa48f]'
                 }`}
               >
-                Sync to Dragon Breath
+                Sync Breath
               </button>
               <button
                 type="button"
                 onClick={() => setUseDragonPalette((v) => !v)}
-                className={`px-2 py-1 rounded border cursor-pointer ${
+                className={`px-2 py-1 border-2 cursor-pointer font-bold ${
                   useDragonPalette
-                    ? 'bg-sky-400/20 border-sky-400 text-sky-200 font-semibold'
-                    : 'bg-slate-950 border-slate-700 text-slate-400'
+                    ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                    : 'bg-[#0d0a1a] border-[#453a63] text-[#afa48f]'
                 }`}
               >
-                {useDragonPalette ? 'Dragon Color Ramp: ON' : 'Native Palette'}
+                {useDragonPalette ? 'Dragon Palette: ON' : 'Native Palette'}
               </button>
               <button
                 type="button"
                 onClick={() => setFlipPreview((v) => !v)}
-                className="px-2 py-1 rounded border border-slate-700 bg-slate-950 text-slate-300 cursor-pointer"
+                className="px-2 py-1 border-2 border-[#453a63] bg-[#0d0a1a] text-[#d4c8ae] cursor-pointer font-bold"
               >
                 Flip: {flipPreview ? 'Left' : 'Right'}
               </button>
@@ -435,15 +436,15 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
           </div>
         </div>
 
-        {/* Column 2: 4-Axis Dragon Matrix (X Body, Y Color/Material/Planar, Z Head, W Propulsion + Dormant Genes) */}
-        <div className="col-span-4 p-4 bg-slate-900 border border-slate-800 rounded-md space-y-3">
-          <h2 className="text-sm font-bold tracking-wider text-amber-400 uppercase">
-            4-Axis Dragon Genetics (Active &amp; Dormant)
+        {/* Column 2: 4-Axis Dragon Matrix */}
+        <div className="col-span-4 p-4 arcade-panel space-y-3">
+          <h2 className="font-arcade text-[10px] text-amber-300 uppercase border-b border-[#3a2f59] pb-1.5">
+            4-AXIS DRAGON GENETICS
           </h2>
 
           <div className="space-y-3 text-xs">
             <div>
-              <label className="text-slate-400 block mb-1" htmlFor="drg-level">
+              <label className="text-[#afa48f] block mb-1" htmlFor="drg-level">
                 Growth Level (1 Hatchling 0.65x → 10 Elder 1.65x)
               </label>
               <input
@@ -457,13 +458,13 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
                   const mHp = calculateDragonMaxHp(dragon.body, lv);
                   onUpdateDragonGenes({ level: lv, maxHp: mHp, hp: mHp });
                 }}
-                className="w-full"
+                className="w-full accent-amber-400"
               />
             </div>
 
             <div>
-              <label className="text-slate-400 block mb-1" htmlFor="axis-x-body">
-                Axis X — Body Chassis (4 Common Flap + 4 Noble Wingless Loop)
+              <label className="text-[#afa48f] block mb-1" htmlFor="axis-x-body">
+                Axis X — Body Chassis (Common Flap vs. Noble Loop)
               </label>
               <select
                 id="axis-x-body"
@@ -473,7 +474,7 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
                   const mHp = calculateDragonMaxHp(b, dragon.level);
                   onUpdateDragonGenes({ body: b, maxHp: mHp, hp: mHp });
                 }}
-                className="w-full p-2 bg-slate-950 border border-slate-700 rounded"
+                className="w-full p-2 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
               >
                 {Object.values(BODY_CATALOG).map((b) => (
                   <option key={b.id} value={b.id}>
@@ -484,32 +485,32 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
             </div>
 
             <div>
-              <label className="text-slate-400 block mb-1" htmlFor="axis-y-color">
-                Axis Y — Color, Material &amp; Planar Afterlife (14 Slots + PixelFX Ramp)
+              <label className="text-[#afa48f] block mb-1" htmlFor="axis-y-color">
+                Axis Y — Color, Material &amp; Planar Lineage
               </label>
               <select
                 id="axis-y-color"
                 value={dragon.color}
                 onChange={(e) => onUpdateDragonGenes({ color: e.target.value as ColorSlotId })}
-                className="w-full p-2 bg-slate-950 border border-slate-700 rounded"
+                className="w-full p-2 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
               >
                 {Object.values(COLOR_CATALOG).map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.id}: {c.name} ({c.tier} — {DRAGON_COLOR_PIXELFX[c.id].breathFxId})
+                    {c.id}: {c.name} ({c.tier})
                   </option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="text-slate-400 block mb-1" htmlFor="axis-z-head">
-                Axis Z — Head Module &amp; Autonomous Breath Shape
+              <label className="text-[#afa48f] block mb-1" htmlFor="axis-z-head">
+                Axis Z — Head Module &amp; Breath Shape
               </label>
               <select
                 id="axis-z-head"
                 value={dragon.head}
                 onChange={(e) => onUpdateDragonGenes({ head: e.target.value as HeadSlotId })}
-                className="w-full p-2 bg-slate-950 border border-slate-700 rounded"
+                className="w-full p-2 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
               >
                 {Object.values(HEAD_CATALOG).map((h) => (
                   <option key={h.id} value={h.id}>
@@ -520,14 +521,14 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
             </div>
 
             <div>
-              <label className="text-slate-400 block mb-1" htmlFor="axis-w-prop">
-                Axis W — Active Propulsion (Wing vs. Noble Aura Trail)
+              <label className="text-[#afa48f] block mb-1" htmlFor="axis-w-prop">
+                Axis W — Propulsion (Wings vs. Noble Aura)
               </label>
               <select
                 id="axis-w-prop"
                 value={dragon.propulsion}
                 onChange={(e) => onUpdateDragonGenes({ propulsion: e.target.value as PropulsionSlotId })}
-                className="w-full p-2 bg-slate-950 border border-slate-700 rounded"
+                className="w-full p-2 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
               >
                 {Object.values(PROPULSION_CATALOG).map((p) => (
                   <option key={p.id} value={p.id}>
@@ -537,42 +538,39 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
               </select>
             </div>
 
-            <div className="p-2.5 bg-slate-950 border border-slate-800 rounded space-y-1.5">
-              <div className="text-amber-300 font-semibold">
-                Bound PixelFX Profile &amp; Dormant Genes
+            <div className="p-2.5 arcade-subpanel space-y-1.5">
+              <div className="font-arcade text-[8px] text-amber-300 uppercase">
+                DORMANT ALLELES &amp; BREATH PROFILE
               </div>
-              <div className="text-slate-400">
-                Breath FX: <strong className="text-orange-300 font-mono">{dragonPfx.breathFxId}</strong> · Impact FX:{' '}
-                <strong className="text-rose-300 font-mono">{dragonPfx.impactFxId}</strong>
+              <div className="text-[#d4c8ae]">
+                Element: <strong className="text-amber-300">{COLOR_CATALOG[dragon.color].name}</strong> · Breath:{' '}
+                <strong className="text-emerald-300">{HEAD_CATALOG[dragon.head].breathShape}</strong>
               </div>
-              <div className="text-slate-400">
-                Status Aura FX: <strong className="text-sky-300 font-mono">{dragonPfx.auraFxId}</strong>
-              </div>
-              <div className="text-slate-400">
-                Dormant Color: <strong className="text-slate-200">{COLOR_CATALOG[dragon.dormantColor].name}</strong> · Dormant Prop:{' '}
-                <strong className="text-slate-200">{PROPULSION_CATALOG[dragon.dormantPropulsion].name}</strong>
+              <div className="text-[#afa48f]">
+                Dormant Color: <strong className="text-[#f8f1dc]">{COLOR_CATALOG[dragon.dormantColor].name}</strong> · Dormant Prop:{' '}
+                <strong className="text-[#f8f1dc]">{PROPULSION_CATALOG[dragon.dormantPropulsion].name}</strong>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Column 3: 4-Axis Rider Matrix + Verdant Physics Drawer */}
+        {/* Column 3: 4-Axis Rider Matrix + Flight Physics Tuning */}
         <div className="col-span-4 space-y-4">
-          <div className="p-4 bg-slate-900 border border-slate-800 rounded-md space-y-3">
-            <h2 className="text-sm font-bold tracking-wider text-sky-400 uppercase">
-              4-Axis Rider Matrix &amp; Weapon PixelFX
+          <div className="p-4 arcade-panel space-y-3">
+            <h2 className="font-arcade text-[10px] text-amber-300 uppercase border-b border-[#3a2f59] pb-1.5">
+              4-AXIS RIDER ARMORY
             </h2>
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="text-slate-400 block mb-1" htmlFor="rider-helm">
-                  Axis H — Helmet &amp; Royal Regalia (Crowns Drop on 0 Poise)
+                <label className="text-[#afa48f] block mb-1" htmlFor="rider-helm">
+                  Axis H — Helmet &amp; Royal Regalia
                 </label>
                 <select
                   id="rider-helm"
                   value={loadout.helmet}
                   onChange={(e) => onUpdateRiderLoadout({ helmet: e.target.value as HelmetSlotId })}
-                  className="w-full p-2 bg-slate-950 border border-slate-700 rounded"
+                  className="w-full p-2 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
                 >
                   {Object.values(HELMET_CATALOG).map((h) => (
                     <option key={h.id} value={h.id}>
@@ -583,14 +581,14 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
               </div>
 
               <div>
-                <label className="text-slate-400 block mb-1" htmlFor="rider-armour">
+                <label className="text-[#afa48f] block mb-1" htmlFor="rider-armour">
                   Axis A — Armour
                 </label>
                 <select
                   id="rider-armour"
                   value={loadout.armour}
                   onChange={(e) => onUpdateRiderLoadout({ armour: e.target.value as ArmourSlotId })}
-                  className="w-full p-2 bg-slate-950 border border-slate-700 rounded"
+                  className="w-full p-2 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
                 >
                   {Object.values(ARMOUR_CATALOG).map((a) => (
                     <option key={a.id} value={a.id}>
@@ -601,18 +599,18 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
               </div>
 
               <div>
-                <label className="text-slate-400 block mb-1" htmlFor="rider-weapon">
-                  Axis WP — Right-Hand Weapon (PixelFX: {WEAPON_PIXELFX[loadout.weapon]})
+                <label className="text-[#afa48f] block mb-1" htmlFor="rider-weapon">
+                  Axis WP — Right-Hand Weapon
                 </label>
                 <select
                   id="rider-weapon"
                   value={loadout.weapon}
                   onChange={(e) => onUpdateRiderLoadout({ weapon: e.target.value as WeaponSlotId })}
-                  className="w-full p-2 bg-slate-950 border border-slate-700 rounded"
+                  className="w-full p-2 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
                 >
                   {Object.values(WEAPON_CATALOG).map((w) => (
                     <option key={w.id} value={w.id}>
-                      {w.id}: {w.name} (Reach +{w.reachBonus} · {WEAPON_PIXELFX[w.id]})
+                      {w.id}: {w.name} (Reach +{w.reachBonus} · Dmg {w.baseDamage})
                     </option>
                   ))}
                 </select>
@@ -620,14 +618,14 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-slate-400 block mb-1" htmlFor="rider-lh-form">
+                  <label className="text-[#afa48f] block mb-1" htmlFor="rider-lh-form">
                     Axis LH — Left-Hand Relic
                   </label>
                   <select
                     id="rider-lh-form"
                     value={loadout.leftHandForm}
                     onChange={(e) => onUpdateRiderLoadout({ leftHandForm: e.target.value as LeftHandFormId })}
-                    className="w-full p-2 bg-slate-950 border border-slate-700 rounded"
+                    className="w-full p-2 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
                   >
                     {Object.values(LEFT_HAND_CATALOG).map((lh) => (
                       <option key={lh.id} value={lh.id}>
@@ -637,14 +635,14 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="text-slate-400 block mb-1" htmlFor="rider-lh-elem">
+                  <label className="text-[#afa48f] block mb-1" htmlFor="rider-lh-elem">
                     Magic Gem Element
                   </label>
                   <select
                     id="rider-lh-elem"
                     value={loadout.leftHandElement}
                     onChange={(e) => onUpdateRiderLoadout({ leftHandElement: e.target.value as GemElement })}
-                    className="w-full p-2 bg-slate-950 border border-slate-700 rounded"
+                    className="w-full p-2 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
                   >
                     {(['Fire', 'Frost', 'Lightning', 'Venom', 'Holy', 'Dark', 'Arcane', 'Ghost'] as const).map(
                       (el) => (
@@ -658,8 +656,8 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
               </div>
 
               <div>
-                <label className="text-slate-400 block mb-1" htmlFor="rider-mat">
-                  Crafting Material Tier (Bronze / Silver / Gold / Ultra-Light Dragon Bone)
+                <label className="text-[#afa48f] block mb-1" htmlFor="rider-mat">
+                  Crafting Material Tier
                 </label>
                 <select
                   id="rider-mat"
@@ -673,7 +671,7 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
                       leftHandMaterial: mat,
                     });
                   }}
-                  className="w-full p-2 bg-slate-950 border border-slate-700 rounded"
+                  className="w-full p-2 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
                 >
                   {Object.values(MATERIAL_CATALOG).map((m) => (
                     <option key={m.id} value={m.id}>
@@ -685,14 +683,16 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
             </div>
           </div>
 
-          {/* Verdant Engine Physics Tuning Sandbox */}
-          <div className="p-4 bg-slate-900 border border-slate-800 rounded-md space-y-3">
-            <h2 className="text-xs font-bold tracking-wider text-amber-400 uppercase">
-              Verdant Engine Physics Tuning Drawer
+          {/* Flight Physics Tuning Drawer */}
+          <div className="p-4 arcade-panel space-y-3">
+            <h2 className="font-arcade text-[9px] text-amber-300 uppercase border-b border-[#3a2f59] pb-1.5">
+              ARCADE FLIGHT TUNING
             </h2>
-            <div className="space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <label htmlFor="tune-grav">Gravity ({physicsTuning.gravity})</label>
+            <div className="space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <label className="font-mono text-[#d4c8ae]" htmlFor="tune-grav">
+                  Gravity ({physicsTuning.gravity})
+                </label>
                 <input
                   id="tune-grav"
                   type="range"
@@ -700,10 +700,13 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
                   max={750}
                   value={physicsTuning.gravity}
                   onChange={(e) => onUpdatePhysicsTuning({ gravity: Number(e.target.value) })}
+                  className="accent-amber-400"
                 />
               </div>
-              <div className="flex items-center justify-between">
-                <label htmlFor="tune-flap">Flap Impulse ({physicsTuning.flapImpulse})</label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="font-mono text-[#d4c8ae]" htmlFor="tune-flap">
+                  Flap Impulse ({physicsTuning.flapImpulse})
+                </label>
                 <input
                   id="tune-flap"
                   type="range"
@@ -711,10 +714,13 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
                   max={420}
                   value={physicsTuning.flapImpulse}
                   onChange={(e) => onUpdatePhysicsTuning({ flapImpulse: Number(e.target.value) })}
+                  className="accent-amber-400"
                 />
               </div>
-              <div className="flex items-center justify-between">
-                <label htmlFor="tune-loop">Noble Loop Speed ({physicsTuning.nobleLoopSpeed})</label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="font-mono text-[#d4c8ae]" htmlFor="tune-loop">
+                  Noble Loop ({physicsTuning.nobleLoopSpeed})
+                </label>
                 <input
                   id="tune-loop"
                   type="range"
@@ -722,6 +728,7 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
                   max={360}
                   value={physicsTuning.nobleLoopSpeed}
                   onChange={(e) => onUpdatePhysicsTuning({ nobleLoopSpeed: Number(e.target.value) })}
+                  className="accent-amber-400"
                 />
               </div>
             </div>

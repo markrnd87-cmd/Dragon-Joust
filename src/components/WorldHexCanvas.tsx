@@ -35,6 +35,17 @@ import {
   HEX_TILE_VARIANTS,
   HexTerrainKey,
 } from '../game/hexTilePixelFx';
+import {
+  ALL_POI_ARCHETYPES,
+  getPoiSpritePixelFxId,
+  POI_SPRITE_TEX_H,
+  POI_SPRITE_TEX_W,
+} from '../game/poiSpritePixelFx';
+import {
+  getLairSpritePixelFxId,
+  LAIR_SPRITE_TEX_H,
+  LAIR_SPRITE_TEX_W,
+} from '../game/lairSpritePixelFx';
 import { DRAGON_COLOR_PIXELFX, getPixelFxModule } from '../game/pixelfxMaps';
 import {
   advanceSerpentineHistory,
@@ -97,6 +108,30 @@ interface TileFxEntry {
   imgData: ImageData;
 }
 
+interface PoiFxEntry {
+  cacheKey: string;
+  fx: PixelFxInstance;
+  frame: ReturnType<typeof createFrame>;
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  imgData: ImageData;
+}
+
+function getPoiAtlasCacheKey(poi: MapPoi): string {
+  if (poi.archetypeId === 'POI-09') {
+    return `POI-09:${poi.nestEgg?.rarity ?? 'Common'}`;
+  }
+  return poi.archetypeId;
+}
+
+function getLairAtlasCacheKey(
+  settlement: LairOrCastle,
+  bannerHex: string,
+  hasCrown: boolean
+): string {
+  return `${settlement.archetypeId}:${bannerHex}:${hasCrown ? 1 : 0}`;
+}
+
 export interface WorldHexCanvasProps {
   plane: PlaneId;
   hexCells: HexTileCell[];
@@ -145,7 +180,8 @@ function tracePointyHexPath(
 }
 
 /**
- * Draws handcrafted pixel-art Castles, Natural Lairs & Mid-Sea Mini-Lairs directly on the map.
+ * Draws a live 56x56 animated PixelFX / falling-sand Castle, Natural Lair, or Planar Citadel
+ * sprite directly on the map with active airbase highlight ring, garrison wave pips, and arcade plaque.
  */
 function drawPixelSettlement(
   ctx: CanvasRenderingContext2D,
@@ -153,14 +189,13 @@ function drawPixelSettlement(
   y: number,
   settlement: LairOrCastle,
   isSelected: boolean,
-  hasCrownSecured: boolean,
-  animTime: number
+  animTime: number,
+  lairCanvas?: HTMLCanvasElement
 ) {
   const fac = FACTION_TEMPLATES[settlement.ownerFactionId];
   const spec = LAIR_ARCHETYPE_CATALOG[settlement.archetypeId];
   const px = Math.round(x);
   const py = Math.round(y);
-  const wave = Math.round(Math.sin(animTime * 5 + px * 0.1) * 1.6);
 
   ctx.save();
 
@@ -170,111 +205,34 @@ function drawPixelSettlement(
     ctx.lineWidth = 2;
     ctx.setLineDash([5, 3]);
     ctx.beginPath();
-    ctx.arc(px, py, 24 + Math.sin(animTime * 4) * 1.2, 0, Math.PI * 2);
+    ctx.arc(px, py, 26 + Math.sin(animTime * 4) * 1.2, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
   }
 
   // Soft ground shadow beneath structure
-  ctx.fillStyle = 'rgba(4, 6, 12, 0.55)';
+  ctx.fillStyle = 'rgba(4, 6, 12, 0.56)';
   ctx.beginPath();
-  ctx.ellipse(px, py + 11, 18, 6, 0, 0, Math.PI * 2);
+  ctx.ellipse(px, py + 13, spec.isCastle ? 22 : 19, 6.5, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  if (spec.isCastle) {
-    // 16-bit Stone Keep & Twin Battlement Towers
-    // Outer shadow outline
-    ctx.fillStyle = '#090b10';
-    ctx.fillRect(px - 17, py - 15, 34, 26);
-    // Main limestone curtain wall
-    ctx.fillStyle = '#64748b';
-    ctx.fillRect(px - 15, py - 11, 30, 20);
-    // Sunlit left highlights & right shadow face
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillRect(px - 15, py - 11, 12, 18);
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(px + 5, py - 11, 10, 20);
-    // Left & right crenellated turrets
-    ctx.fillStyle = '#cbd5e1';
-    ctx.fillRect(px - 16, py - 16, 8, 6);
-    ctx.fillRect(px + 8, py - 16, 8, 6);
-    ctx.fillStyle = '#475569';
-    ctx.fillRect(px - 12, py - 16, 4, 6);
-    ctx.fillRect(px + 12, py - 16, 4, 6);
-    // Center spire
-    ctx.fillStyle = '#e2e8f0';
-    ctx.fillRect(px - 5, py - 18, 10, 8);
-    // Merlons
-    ctx.fillStyle = '#090b10';
-    ctx.fillRect(px - 14, py - 16, 2, 2);
-    ctx.fillRect(px - 1, py - 18, 2, 2);
-    ctx.fillRect(px + 11, py - 16, 2, 2);
-    // Arched portcullis gate
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(px - 4, py + 1, 8, 8);
-    ctx.fillStyle = '#78350f';
-    ctx.fillRect(px - 3, py + 2, 6, 7);
-    // Faction banner pennant flying from keep
-    ctx.fillStyle = '#e2e8f0';
-    ctx.fillRect(px, py - 24, 1, 7);
-    ctx.fillStyle = fac.bannerHex;
-    ctx.fillRect(px + 1, py - 24, 8, 4);
-    ctx.fillRect(px + 7, py - 24 + Math.sign(wave), 4, 3);
-    // Two-Key Crown emblem on central facade
-    ctx.fillStyle = hasCrownSecured ? '#facc15' : '#475569';
-    ctx.fillRect(px - 4, py - 7, 8, 3);
-    ctx.fillRect(px - 4, py - 9, 2, 2);
-    ctx.fillRect(px - 1, py - 10, 2, 3);
-    ctx.fillRect(px + 2, py - 9, 2, 2);
-  } else {
-    // Natural Dragon Lair Cavern / Mid-Sea Mini-Lair Roost
-    const isMini = settlement.archetypeId === 'LAIR-M01';
-    const w = isMini ? 12 : 15;
-    // Rocky cavern mound silhouette
-    ctx.fillStyle = '#090b10';
-    ctx.beginPath();
-    ctx.moveTo(px - w - 1, py + 10);
-    ctx.lineTo(px - w + 4, py - 6);
-    ctx.lineTo(px, py - 14);
-    ctx.lineTo(px + w - 4, py - 6);
-    ctx.lineTo(px + w + 1, py + 10);
-    ctx.closePath();
-    ctx.fill();
-
-    // Sunlit stone slope & shaded slope
-    ctx.fillStyle = '#64748b';
-    ctx.beginPath();
-    ctx.moveTo(px - w + 1, py + 9);
-    ctx.lineTo(px - w + 5, py - 5);
-    ctx.lineTo(px, py - 12);
-    ctx.lineTo(px, py + 9);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = '#334155';
-    ctx.beginPath();
-    ctx.moveTo(px, py - 12);
-    ctx.lineTo(px + w - 5, py - 5);
-    ctx.lineTo(px + w - 1, py + 9);
-    ctx.lineTo(px, py + 9);
-    ctx.closePath();
-    ctx.fill();
-
-    // Glowing cavern mouth
-    ctx.fillStyle = '#090b10';
-    ctx.fillRect(px - 5, py - 1, 10, 10);
-    const ember = Math.sin(animTime * 6 + px) > 0 ? '#f97316' : '#facc15';
-    ctx.fillStyle = ember;
-    ctx.fillRect(px - 3, py + 4, 6, 3);
-    ctx.fillStyle = '#fef08a';
-    ctx.fillRect(px - 1, py + 5, 2, 2);
-
-    // Faction banner stake
-    ctx.fillStyle = '#e2e8f0';
-    ctx.fillRect(px + w - 5, py - 18, 1, 12);
-    ctx.fillStyle = fac.bannerHex;
-    ctx.fillRect(px + w - 4, py - 18, 7, 4);
-    ctx.fillRect(px + w + 1, py - 18 + Math.sign(wave), 3, 3);
+  // Crisp nearest-neighbor 56x56 animated PixelFX/Sand Castle or Lair Diorama Sprite!
+  if (lairCanvas) {
+    const prevSmooth = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = false;
+    const drawSize = spec.isCastle
+      ? 58
+      : settlement.archetypeId === 'LAIR-M01'
+      ? 48
+      : 54;
+    ctx.drawImage(
+      lairCanvas,
+      Math.round(px - drawSize / 2),
+      Math.round(py - drawSize / 2 - 4),
+      drawSize,
+      drawSize
+    );
+    ctx.imageSmoothingEnabled = prevSmooth;
   }
 
   // Garrison Dragon Wave Pips (Slots 1..maxDragons)
@@ -282,39 +240,43 @@ function drawPixelSettlement(
     const occupied = i < settlement.garrisonDragons.length;
     const ox = (i - (spec.maxDragons - 1) / 2) * 6;
     ctx.fillStyle = '#090b10';
-    ctx.fillRect(px + ox - 2, py + 11, 5, 5);
+    ctx.fillRect(px + ox - 2, py + 14, 5, 5);
     ctx.fillStyle = occupied ? '#4ade80' : '#334155';
-    ctx.fillRect(px + ox - 1, py + 12, 3, 3);
+    ctx.fillRect(px + ox - 1, py + 15, 3, 3);
   }
 
-  // Name Plaque
+  // Arcade Pixel Name Plaque
   const label =
     settlement.name.length > 22 ? `${settlement.name.slice(0, 20)}..` : settlement.name;
-  ctx.font = '700 9px "Plus Jakarta Sans", system-ui, sans-serif';
-  const tw = Math.max(64, ctx.measureText(label).width + 12);
-  ctx.fillStyle = 'rgba(9, 11, 16, 0.92)';
-  ctx.fillRect(px - tw / 2, py - 35, tw, 14);
-  ctx.strokeStyle = isSelected ? '#facc15' : fac.bannerHex;
-  ctx.lineWidth = 1;
-  ctx.strokeRect(px - tw / 2, py - 35, tw, 14);
-  ctx.fillStyle = '#f8fafc';
+  ctx.font = '700 8.5px "JetBrains Mono", monospace';
+  const tw = Math.max(66, ctx.measureText(label).width + 12);
+  const plaqueY = spec.isCastle ? py - 42 : py - 39;
+  ctx.fillStyle = '#0c0914';
+  ctx.fillRect(px - tw / 2 - 1, plaqueY - 1, tw + 2, 16);
+  ctx.fillStyle = '#181326';
+  ctx.fillRect(px - tw / 2, plaqueY, tw, 14);
+  ctx.strokeStyle = isSelected ? '#f5b82e' : fac.bannerHex;
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(px - tw / 2, plaqueY, tw, 14);
+  ctx.fillStyle = isSelected ? '#fef08a' : '#f8f1dc';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, px, py - 28);
+  ctx.fillText(label, px, plaqueY + 7);
 
   ctx.restore();
 }
 
 /**
- * Draws handcrafted pixel-art POI landmarks (Villages, Gem Mines, Roosts, Holy Shrines, Rifts)
- * plus Crown-Recovery floating beacons.
+ * Draws a live 48x48 animated PixelFX / falling-sand POI landmark sprite directly on the hex map
+ * with optional Planar Gate aura, floating Sovereign Crown recovery beacon, and arcade plaque.
  */
 function drawPixelPoi(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   poi: MapPoi,
-  animTime: number
+  animTime: number,
+  poiCanvas?: HTMLCanvasElement
 ) {
   const px = Math.round(x);
   const py = Math.round(y);
@@ -325,159 +287,81 @@ function drawPixelPoi(
   ctx.save();
 
   if (gateOpen) {
-    ctx.fillStyle = 'rgba(168, 85, 247, 0.26)';
+    ctx.fillStyle = 'rgba(217, 70, 239, 0.22)';
     ctx.beginPath();
-    ctx.arc(px, py, 20 + Math.sin(animTime * 5) * 2, 0, Math.PI * 2);
+    ctx.arc(px, py, 23 + Math.sin(animTime * 5) * 2, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#c084fc';
+    ctx.strokeStyle = '#e879f9';
     ctx.lineWidth = 2;
     ctx.stroke();
   }
 
   if (hasStolenCrown) {
-    ctx.strokeStyle = '#facc15';
+    ctx.strokeStyle = '#f5b82e';
     ctx.lineWidth = 2;
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
-    ctx.arc(px, py, 21, 0, Math.PI * 2);
+    ctx.arc(px, py, 24, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
   }
 
-  // Ground shadow
-  ctx.fillStyle = 'rgba(4, 6, 12, 0.5)';
+  // Soft ground shadow beneath diorama
+  ctx.fillStyle = 'rgba(5, 4, 10, 0.52)';
   ctx.beginPath();
-  ctx.ellipse(px, py + 9, 13, 4.5, 0, 0, Math.PI * 2);
+  ctx.ellipse(px, py + 13, 18, 6, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  if (poi.archetypeId === 'POI-01') {
-    // Pastoral Village: Two pixel thatched cottages + rising smoke pixel
-    ctx.fillStyle = '#090b10';
-    ctx.fillRect(px - 11, py - 3, 12, 11);
-    ctx.fillRect(px + 1, py - 1, 10, 9);
-    // Walls
-    ctx.fillStyle = '#e7e5e4';
-    ctx.fillRect(px - 9, py + 1, 8, 6);
-    ctx.fillRect(px + 2, py + 2, 7, 5);
-    // Thatch roofs
-    ctx.fillStyle = '#d97706';
-    ctx.fillRect(px - 10, py - 2, 10, 3);
-    ctx.fillRect(px - 8, py - 5, 6, 3);
-    ctx.fillStyle = '#b45309';
-    ctx.fillRect(px + 1, py, 9, 3);
-    ctx.fillRect(px + 3, py - 2, 5, 2);
-    // Warm hearth windows
-    ctx.fillStyle = '#fde047';
-    ctx.fillRect(px - 6, py + 3, 2, 2);
-    ctx.fillRect(px + 5, py + 4, 2, 2);
-    // Rising chimney smoke puff
-    const smokeY = py - 8 - Math.round((animTime * 8) % 7);
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.75)';
-    ctx.fillRect(px - 5, smokeY, 2, 2);
-  } else if (poi.archetypeId === 'POI-02') {
-    // Elemental Gem Vein / Mine: Timber tunnel + sparkling faceted crystal
-    ctx.fillStyle = '#090b10';
-    ctx.fillRect(px - 10, py - 6, 20, 15);
-    ctx.fillStyle = '#78350f';
-    ctx.fillRect(px - 9, py - 5, 18, 13);
-    ctx.fillStyle = '#1e1b4b';
-    ctx.fillRect(px - 6, py - 2, 12, 10);
-    // Glittering crystal cluster
-    const sparkle = Math.sin(animTime * 7 + px) > 0;
-    ctx.fillStyle = '#f97316';
-    ctx.fillRect(px - 4, py + 1, 4, 6);
-    ctx.fillStyle = '#38bdf8';
-    ctx.fillRect(px + 1, py - 1, 4, 8);
-    ctx.fillStyle = sparkle ? '#ffffff' : '#fde047';
-    ctx.fillRect(px - 3, py + 1, 2, 2);
-    ctx.fillRect(px + 2, py, 2, 2);
-  } else if (poi.archetypeId === 'POI-04') {
-    // Holy Shrine / Cathedral Spire
-    ctx.fillStyle = '#090b10';
-    ctx.fillRect(px - 9, py - 11, 18, 20);
-    ctx.fillStyle = '#fef3c7';
-    ctx.fillRect(px - 7, py - 6, 14, 14);
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(px - 2, py - 13, 4, 12);
-    ctx.fillRect(px - 6, py - 9, 12, 3);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(px - 1, py - 11, 2, 8);
-  } else if (poi.archetypeId === 'POI-05') {
-    // Unholy Rift / Abyssal Altar
-    ctx.fillStyle = '#090b10';
-    ctx.fillRect(px - 10, py - 9, 20, 18);
-    ctx.fillStyle = '#4c1d95';
-    ctx.fillRect(px - 8, py - 7, 16, 14);
-    ctx.fillStyle = '#a855f7';
-    ctx.fillRect(px - 5, py - 4, 10, 8);
-    ctx.fillStyle = '#f0abfc';
-    ctx.fillRect(px - 2, py - 2 + Math.round(Math.sin(animTime * 6)), 4, 4);
-  } else if (poi.archetypeId === 'POI-09') {
-    // Egg-Stealing Dragon Nest / Brood-Lair: Woven Nest Bowl + Glowing Spotted Dragon Egg
-    const rarity = poi.nestEgg?.rarity ?? 'Common';
-    const eggTrim =
-      rarity === 'Planar'
-        ? '#f43f5e'
-        : rarity === 'Mythic'
-        ? '#c084fc'
-        : rarity === 'Rare'
-        ? '#38bdf8'
-        : '#facc15';
-    // Dark outline
-    ctx.fillStyle = '#090b10';
-    ctx.fillRect(px - 11, py - 8, 22, 17);
-    // Woven nest cradle rim
-    ctx.fillStyle = '#78350f';
-    ctx.fillRect(px - 9, py + 1, 18, 6);
-    ctx.fillStyle = '#d97706';
-    ctx.fillRect(px - 8, py + 2, 16, 3);
-    // Spotted Dragon Egg in nest center
-    const pulse = Math.sin(animTime * 6 + px) > 0.2;
-    ctx.fillStyle = eggTrim;
-    ctx.fillRect(px - 5, py - 6, 10, 9);
-    ctx.fillRect(px - 3, py - 8, 6, 2);
-    ctx.fillStyle = pulse ? '#ffffff' : '#fef08a';
-    ctx.fillRect(px - 3, py - 5, 2, 2);
-    ctx.fillRect(px + 1, py - 3, 2, 2);
-    ctx.fillRect(px - 1, py - 1, 2, 2);
-  } else {
-    // Wild Dragon Roost / Graveyard / Sea Vault
-    ctx.fillStyle = '#090b10';
-    ctx.fillRect(px - 9, py - 7, 18, 15);
-    ctx.fillStyle = poi.archetypeId === 'POI-06' ? '#a8a29e' : '#334155';
-    ctx.fillRect(px - 7, py - 5, 14, 11);
-    ctx.fillStyle = poi.archetypeId === 'POI-06' ? '#5eead4' : '#38bdf8';
-    ctx.fillRect(px - 4, py - 2, 8, 5);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(px - 1, py - 1, 2, 2);
+  // Crisp nearest-neighbor 48x48 animated PixelFX/Sand POI Diorama Sprite!
+  if (poiCanvas) {
+    const prevSmooth = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = false;
+    const drawSize = 46;
+    ctx.drawImage(
+      poiCanvas,
+      Math.round(px - drawSize / 2),
+      Math.round(py - drawSize / 2 - 4),
+      drawSize,
+      drawSize
+    );
+    ctx.imageSmoothingEnabled = prevSmooth;
   }
 
   // Floating Sovereign Crown Beacon if a Wild Roost stole a Crown!
   if (hasStolenCrown) {
-    const cy = py - 14 + bob;
-    ctx.fillStyle = '#090b10';
-    ctx.fillRect(px - 7, cy - 5, 14, 8);
-    ctx.fillStyle = '#facc15';
+    const cy = py - 21 + bob;
+    ctx.fillStyle = '#0c0914';
+    ctx.fillRect(px - 8, cy - 6, 16, 9);
+    ctx.fillStyle = '#f5b82e';
     ctx.fillRect(px - 6, cy - 1, 12, 3);
     ctx.fillRect(px - 6, cy - 4, 2, 3);
     ctx.fillRect(px - 1, cy - 5, 2, 4);
     ctx.fillRect(px + 4, cy - 4, 2, 3);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(px - 1, cy - 5, 2, 1);
   }
 
-  // Label Plaque
+  // Arcade Beveled Label Plaque
   const shortName = poi.name.split(' (')[0];
   const label = shortName.length > 18 ? `${shortName.slice(0, 16)}..` : shortName;
-  ctx.font = '700 8.5px "Plus Jakarta Sans", system-ui, sans-serif';
-  const tw = Math.max(54, ctx.measureText(label).width + 10);
-  ctx.fillStyle = 'rgba(9, 11, 16, 0.9)';
-  ctx.fillRect(px - tw / 2, py - 28, tw, 13);
-  ctx.strokeStyle = hasStolenCrown ? '#facc15' : 'rgba(148, 163, 184, 0.55)';
-  ctx.lineWidth = 0.9;
-  ctx.strokeRect(px - tw / 2, py - 28, tw, 13);
-  ctx.fillStyle = hasStolenCrown ? '#fde047' : '#e2e8f0';
+  ctx.font = '700 8px "JetBrains Mono", monospace';
+  const tw = Math.max(58, ctx.measureText(label).width + 12);
+  const plaqueY = py - 35;
+  ctx.fillStyle = '#0c0914';
+  ctx.fillRect(px - tw / 2 - 1, plaqueY - 1, tw + 2, 15);
+  ctx.fillStyle = '#181326';
+  ctx.fillRect(px - tw / 2, plaqueY, tw, 13);
+  ctx.strokeStyle = hasStolenCrown
+    ? '#f5b82e'
+    : poi.archetypeId === 'POI-09'
+    ? '#f59e0b'
+    : '#8b7355';
+  ctx.lineWidth = 1.2;
+  ctx.strokeRect(px - tw / 2, plaqueY, tw, 13);
+  ctx.fillStyle = hasStolenCrown ? '#fef08a' : '#f8f1dc';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, px, py - 21.5);
+  ctx.fillText(label, px, plaqueY + 6.5);
 
   ctx.restore();
 }
@@ -632,6 +516,80 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
       }
     }
 
+    // Build live 48x48 animated PixelFX/Sand POI Diorama Sprite Atlas
+    const poiAtlas = new Map<string, PoiFxEntry>();
+    const registerPoiSprite = (
+      cacheKey: string,
+      archetypeId: MapPoi['archetypeId'],
+      rarity?: 'Common' | 'Rare' | 'Mythic' | 'Planar'
+    ) => {
+      const mod = getPixelFxModule(getPoiSpritePixelFxId(archetypeId));
+      const off = document.createElement('canvas');
+      off.width = POI_SPRITE_TEX_W;
+      off.height = POI_SPRITE_TEX_H;
+      const offCtx = off.getContext('2d');
+      if (!offCtx) return;
+      const fx = createFx(mod, {
+        x: POI_SPRITE_TEX_W / 2,
+        y: POI_SPRITE_TEX_H / 2,
+        rarity,
+      });
+      fx.update(0.35);
+      poiAtlas.set(cacheKey, {
+        cacheKey,
+        fx,
+        frame: createFrame(POI_SPRITE_TEX_W, POI_SPRITE_TEX_H),
+        canvas: off,
+        ctx: offCtx,
+        imgData: offCtx.createImageData(POI_SPRITE_TEX_W, POI_SPRITE_TEX_H),
+      });
+    };
+    for (const poiId of ALL_POI_ARCHETYPES) {
+      if (poiId === 'POI-09') {
+        for (const r of ['Common', 'Rare', 'Mythic', 'Planar'] as const) {
+          registerPoiSprite(`POI-09:${r}`, 'POI-09', r);
+        }
+      } else {
+        registerPoiSprite(poiId, poiId);
+      }
+    }
+
+    // Dynamic 56x56 animated PixelFX/Sand Castle & Lair Diorama Sprite Atlas
+    // Keyed by `${archetypeId}:${bannerHex}:${hasCrown ? 1 : 0}` so faction captures & crowns update live
+    const lairAtlas = new Map<string, PoiFxEntry>();
+    const ensureLairSprite = (
+      cacheKey: string,
+      archetypeId: LairOrCastle['archetypeId'],
+      bannerHex: string,
+      hasCrown: boolean
+    ): PoiFxEntry | undefined => {
+      const existing = lairAtlas.get(cacheKey);
+      if (existing) return existing;
+      const mod = getPixelFxModule(getLairSpritePixelFxId(archetypeId));
+      const off = document.createElement('canvas');
+      off.width = LAIR_SPRITE_TEX_W;
+      off.height = LAIR_SPRITE_TEX_H;
+      const offCtx = off.getContext('2d');
+      if (!offCtx) return undefined;
+      const fx = createFx(mod, {
+        x: LAIR_SPRITE_TEX_W / 2,
+        y: LAIR_SPRITE_TEX_H / 2,
+        bannerHex,
+        hasCrown,
+      });
+      fx.update(0.35);
+      const entry: PoiFxEntry = {
+        cacheKey,
+        fx,
+        frame: createFrame(LAIR_SPRITE_TEX_W, LAIR_SPRITE_TEX_H),
+        canvas: off,
+        ctx: offCtx,
+        imgData: offCtx.createImageData(LAIR_SPRITE_TEX_W, LAIR_SPRITE_TEX_H),
+      };
+      lairAtlas.set(cacheKey, entry);
+      return entry;
+    };
+
     // Idle patrol serpentine history for selected Noble dragon orbiting its home airbase
     const patrolSerp = createSerpentineHistory(MAP_CX, MAP_CY, 0);
 
@@ -646,11 +604,26 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
 
       const P = propsRef.current;
 
-      // Determine which terrain keys are currently visible so we only step active tiles
+      // Determine which terrain keys, POI sprites & Castle/Lair sprites are currently visible
       const activeKeys = new Set<HexTerrainKey>();
       for (let i = 0; i < P.hexCells.length; i++) {
         const cell = P.hexCells[i];
         activeKeys.add(cell.isSeaChannel ? 'SEA' : cell.environmentId);
+      }
+      const activePoiKeys = new Set<string>();
+      for (let i = 0; i < P.visiblePois.length; i++) {
+        activePoiKeys.add(getPoiAtlasCacheKey(P.visiblePois[i]));
+      }
+      const activeLairKeys = new Set<string>();
+      for (let i = 0; i < P.visibleSettlements.length; i++) {
+        const s = P.visibleSettlements[i];
+        const fac = FACTION_TEMPLATES[s.ownerFactionId];
+        const spec = LAIR_ARCHETYPE_CATALOG[s.archetypeId];
+        const hasCrown =
+          spec.isCastle && calculateCastleWeeklyTax(s, P.crowns) > 0;
+        const key = getLairAtlasCacheKey(s, fac.bannerHex, hasCrown);
+        activeLairKeys.add(key);
+        ensureLairSprite(key, s.archetypeId, fac.bannerHex, hasCrown);
       }
 
       // Step & composite active PixelFX hex tile sprites
@@ -660,6 +633,26 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
         clearFrame(entry.frame);
         entry.fx.draw(entry.frame);
         composite(entry.frame, entry.imgData.data, null, 1.15);
+        entry.ctx.putImageData(entry.imgData, 0, 0);
+      }
+
+      // Step & composite active PixelFX/Sand POI Diorama sprites
+      for (const entry of poiAtlas.values()) {
+        if (!activePoiKeys.has(entry.cacheKey)) continue;
+        entry.fx.update(dt);
+        clearFrame(entry.frame);
+        entry.fx.draw(entry.frame);
+        composite(entry.frame, entry.imgData.data, null, 1.2);
+        entry.ctx.putImageData(entry.imgData, 0, 0);
+      }
+
+      // Step & composite active PixelFX/Sand Castle & Lair Diorama sprites
+      for (const entry of lairAtlas.values()) {
+        if (!activeLairKeys.has(entry.cacheKey)) continue;
+        entry.fx.update(dt);
+        clearFrame(entry.frame);
+        entry.fx.draw(entry.frame);
+        composite(entry.frame, entry.imgData.data, null, 1.18);
         entry.ctx.putImageData(entry.imgData, 0, 0);
       }
 
@@ -839,22 +832,27 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
         ctx.restore();
       }
 
-      // Layer 4: Handcrafted Pixel-Art POIs
+      // Layer 4: Live 48x48 PixelFX / Falling-Sand POI Diorama Sprites
       for (let i = 0; i < P.visiblePois.length; i++) {
         const poi = P.visiblePois[i];
         const pos = axialToMapPixel(poi.hexQ, poi.hexR);
-        drawPixelPoi(ctx, pos.x, pos.y, poi, t);
+        const poiEntry = poiAtlas.get(getPoiAtlasCacheKey(poi));
+        drawPixelPoi(ctx, pos.x, pos.y, poi, t, poiEntry?.canvas);
       }
 
-      // Layer 5: Handcrafted Pixel-Art Castles, Natural Lairs & Mini-Lairs
+      // Layer 5: Live 56x56 PixelFX / Falling-Sand Castles, Natural Lairs & Planar Citadels
       for (let i = 0; i < P.visibleSettlements.length; i++) {
         const settlement = P.visibleSettlements[i];
         const pos = axialToMapPixel(settlement.hexQ, settlement.hexR);
         const isSel = settlement.id === P.activeSettlement.id;
+        const fac = FACTION_TEMPLATES[settlement.ownerFactionId];
         const spec = LAIR_ARCHETYPE_CATALOG[settlement.archetypeId];
         const hasCrown =
           spec.isCastle && calculateCastleWeeklyTax(settlement, P.crowns) > 0;
-        drawPixelSettlement(ctx, pos.x, pos.y, settlement, isSel, hasCrown, t);
+        const lairEntry = lairAtlas.get(
+          getLairAtlasCacheKey(settlement, fac.bannerHex, hasCrown)
+        );
+        drawPixelSettlement(ctx, pos.x, pos.y, settlement, isSel, t, lairEntry?.canvas);
       }
 
       // Layer 6: Ambient Stationed Dragon Patrol Hovering Over Selected Airbase (when not flying away)

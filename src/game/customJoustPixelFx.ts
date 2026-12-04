@@ -13,7 +13,7 @@
  *    - Axis Y 14 Dragon Elements: Y-C01..Y-P02 (including Y-M04 Tiger Stripe dual-color alternation)
  *    - Axis LH Left-Hand Relics: LH-01 Ward Shield, LH-02 Orbiting Orbs, LH-03 Vertical Staff, LH-04 Javelin
  *    - Axis W Noble Aura Wakes: W-A01 Cloud Mist, W-A02 Sea Water, W-A03 Wind Plume, W-A04 Rime-Ash
- *    - Axis WP Rider Weapons: WP-01 Sky-Lance, WP-02 Chain-Harpoon, WP-03 Warhammer, WP-04 Broadsword
+ *    - Axis WP Rider Weapons: WP-01 Sky-Lance, WP-02 Warbow, WP-03 Warhammer, WP-04 Broadsword
  * 3. Couples directly with `WorkbookSandMatrix` (`opts.sandMatrix`) during `update(dt, opts)` so
  *    every custom PixelFX animation deposits and reacts with real falling-sand pixels!
  */
@@ -1487,11 +1487,10 @@ export function createCustomWeaponClashPixelFxModule(
             p.beam(-6, 0, 28 * (0.4 + 0.6 * u), 0, 2.5 * fade, WHITE, fade);
             p.arc(10, 0, 10 * u + 4, 2.0 * fade, -0.85, 0.85, C[6], fade);
           } else if (weapon === 'WP-02') {
-            // Chain-Harpoon metallic whip snap + barbed hook
-            for (let x = 0; x <= 26; x += 2) {
-              const wy = Math.sin(x * 0.35 - u * 16) * 5 * fade;
-              p.circle(x, wy, 1.4, x % 4 === 0 ? WHITE : C[5]);
-            }
+            // Warbow bowstring twang arc + crisp sand-arrow streak
+            p.arc(2, 0, 11, 2.2 * fade, -1.05, 1.05, C[5], fade);
+            p.beam(4 + 14 * u, 0, 22 + 12 * u, 0, 1.8 * fade, WHITE, fade);
+            p.circle(22 + 12 * u, 0, 1.6 * fade, C[6]);
           } else if (weapon === 'WP-03') {
             // Warhammer / Flail radial concussion wave
             p.ring(8, 0, 18 * u + 3, C[6], fade);

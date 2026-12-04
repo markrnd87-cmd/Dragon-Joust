@@ -542,7 +542,7 @@ function stampPixelFxRiderIntoBuffer(params: {
 
   const weaponMap: Record<string, PixelFxPose['weapon']> = {
     'WP-01': 'spear', // Sky-Lance
-    'WP-02': 'scythe', // Chain-Harpoon / Hooked Glaive
+    'WP-02': 'bow', // Warbow
     'WP-03': 'hammer', // Warhammer
     'WP-04': 'sword', // Broadsword
   };

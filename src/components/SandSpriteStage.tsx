@@ -705,7 +705,7 @@ export const SandResourceSpriteStage: React.FC<SandResourceSpriteStageProps> = (
 
     const resolvedFxId =
       effectId ??
-      (item.kind === 'CROWN'
+      (item.kind === 'CROWN' || item.kind === 'ROYAL'
         ? 'pickups/power-star'
         : item.kind === 'DRAGON_EGG'
         ? DRAGON_COLOR_PIXELFX[item.egg.offspringTemplate.color]?.auraFxId ?? 'arcane/rune-circle'

@@ -14,8 +14,13 @@
  */
 
 import { hex } from 'pixelfx';
-import { COLOR_CATALOG, GEM_CATALOG, METAL_CATALOG } from './catalogs';
-import { CargoItem, MetalResourceId } from './types';
+import {
+  COLOR_CATALOG,
+  FACTION_TEMPLATES,
+  GEM_CATALOG,
+  METAL_CATALOG,
+} from './catalogs';
+import { CargoItem, MetalResourceId, RoyalPerson } from './types';
 import {
   CELL_OWNER_NEUTRAL,
   CellMat,
@@ -46,6 +51,8 @@ export interface PhysicalPickupBody {
   armedNova?: boolean;
   novaOwnerPlayer?: boolean;
   novaFuse?: number;
+  royalShielded?: boolean;
+  royalShieldPulse?: number;
 }
 
 // ============================================================================
@@ -268,7 +275,80 @@ const QUICKSILVER_BITMAP: readonly string[] = [
   '.........',
 ];
 
-const ROYAL_BITMAP: readonly string[] = [
+// 11x13 Walking & Shielded Royal Family Member (facing RIGHT; mirrored when facing === -1)
+const ROYAL_BITMAP_WALK_A: readonly string[] = [
+  '..O.O.O....',
+  '..OYSYO....',
+  '..OYYYO....',
+  '..OKKKO....',
+  '..OFFEO....',
+  '.OOGGGOO...',
+  'ODRRRRRRO..',
+  'ODRRGRRRO..',
+  '.ODRRRRRO..',
+  '.OODDDDOO..',
+  '..OL..OL...',
+  '.OL....OL..',
+  '...........',
+];
+
+const ROYAL_BITMAP_WALK_B: readonly string[] = [
+  '..O.O.O....',
+  '..OYSYO....',
+  '..OYYYO....',
+  '..OKKKO....',
+  '..OFFEO....',
+  '.OOGGGOO...',
+  'ODRRRRRRO..',
+  'ODRRGRRRO..',
+  '.ODRRRRRO..',
+  '.OODDDDOO..',
+  '...OLOL....',
+  '..OL..OL...',
+  '...........',
+];
+
+const ROYAL_BITMAP_SKIP: readonly string[] = [
+  '..O.O.O....',
+  '..OYSYO....',
+  '..OYYYO....',
+  '..OKKKO....',
+  '..OFFEO....',
+  'O.OGGGO.O..',
+  'ODRRRRRRO..',
+  '.ODRRGRRO..',
+  '.OODDDDOO..',
+  '.OL....OL..',
+  'OL......OL.',
+  '...........',
+  '...........',
+];
+
+const ROYAL_BITMAP_SHIELDED: readonly string[] = [
+  '...O.O.O...',
+  '...OYSYO...',
+  '...OYYYO...',
+  '...OKKKO...',
+  '...OFFFO...',
+  '..OOGGGOO..',
+  '.ODRRRRRDO.',
+  '.ODRRGRRDO.',
+  '..ODRRRDO..',
+  '..OODDDDO..',
+  '...OL.OL...',
+  '...OL.OL...',
+  '...........',
+];
+
+// 7x4 Floating Golden Crest Crown perched atop the Magic Royal Shield Bubble
+const SHIELD_CREST_CROWN_BITMAP: readonly string[] = [
+  'O..O..O',
+  'OY.S.YO',
+  'OYMYMYO',
+  'OOOOOOO',
+];
+
+const MONSTER_FALLBACK_BITMAP: readonly string[] = [
   '...OOO...',
   '..OYYYO..',
   '..OFRFO..',
@@ -345,6 +425,7 @@ export function stampResourcePickupSprite(params: {
   isAirborne?: boolean;
   armedNova?: boolean;
   spinPhase?: number;
+  royalShielded?: boolean;
 }): number {
   const {
     sandMatrix,
@@ -357,6 +438,7 @@ export function stampResourcePickupSprite(params: {
     isAirborne = false,
     armedNova = false,
     spinPhase = 0,
+    royalShielded = false,
   } = params;
 
   const gx = Math.floor(arenaX / 4);
@@ -552,8 +634,122 @@ export function stampResourcePickupSprite(params: {
       return stampBitmap(sandMatrix, gx, gy, DRAGON_EGG_BITMAP, palette, CellMat.CrownToken);
     }
 
+    case 'ROYAL': {
+      const originBanner =
+        FACTION_TEMPLATES[item.royal.originFactionId]?.bannerHex ?? '#be123c';
+      const isSovereign = item.royal.rank === 'BIO-04';
+      const crownGlint = Math.sin(animTime * 8 + arenaX * 0.04) > 0.25;
+      const hairHex =
+        item.royal.gender === 'F'
+          ? isSovereign
+            ? '#78350f'
+            : '#d97706'
+          : isSovereign
+          ? '#475569'
+          : '#451a03';
+      const bmp = royalShielded
+        ? ROYAL_BITMAP_SHIELDED
+        : isAirborne
+        ? ROYAL_BITMAP_SKIP
+        : Math.sin(hopPhase * 9) >= 0
+        ? ROYAL_BITMAP_WALK_A
+        : ROYAL_BITMAP_WALK_B;
+
+      const palette: Record<string, number> = {
+        O: hex('#1c1917') >>> 0,
+        Y: hex('#facc15') >>> 0,
+        S: crownGlint ? hex('#ffffff') >>> 0 : hex('#fef08a') >>> 0,
+        K: hex(hairHex) >>> 0,
+        F: hex('#fde68a') >>> 0,
+        E: hex('#0f172a') >>> 0,
+        G: isSovereign ? hex('#facc15') >>> 0 : hex('#fde047') >>> 0,
+        R: hex(originBanner) >>> 0,
+        D: scaleHexColor(originBanner, 0.52),
+        L: hex('#292524') >>> 0,
+      };
+
+      let count = stampBitmap(
+        sandMatrix,
+        gx,
+        gy,
+        bmp,
+        palette,
+        royalShielded ? CellMat.CrownToken : CellMat.SheepWool,
+        !royalShielded && facing === -1
+      );
+
+      // Magic Royal Shield: Shimmering Golden Protective Bubble + Crown Crest!
+      if (royalShielded) {
+        const bubbleRadius = 9;
+        const goldBright = hex('#fef08a') >>> 0;
+        const goldCore = hex('#facc15') >>> 0;
+        const goldDeep = hex('#d97706') >>> 0;
+        const whiteGlint = hex('#ffffff') >>> 0;
+        const shimmerPhase = animTime * 6.5;
+
+        for (let dy = -bubbleRadius; dy <= bubbleRadius; dy++) {
+          for (let dx = -bubbleRadius; dx <= bubbleRadius; dx++) {
+            const dist = Math.hypot(dx, dy);
+            if (dist >= bubbleRadius - 1.05 && dist <= bubbleRadius + 0.35) {
+              const angle = Math.atan2(dy, dx);
+              const wave = Math.sin(angle * 3 + shimmerPhase);
+              const col =
+                wave > 0.72
+                  ? whiteGlint
+                  : wave > 0.1
+                  ? goldBright
+                  : wave > -0.45
+                  ? goldCore
+                  : goldDeep;
+              sandMatrix.stampSpritePixel(
+                gx + dx,
+                gy + dy,
+                CellMat.CrownToken,
+                col,
+                CELL_OWNER_NEUTRAL
+              );
+              count++;
+            } else if (
+              dist >= bubbleRadius - 2.2 &&
+              dist < bubbleRadius - 1.05 &&
+              ((dx + dy + Math.floor(animTime * 8)) & 3) === 0
+            ) {
+              // Subtle inner specular arcs inside the golden bubble
+              sandMatrix.stampSpritePixel(
+                gx + dx,
+                gy + dy,
+                CellMat.CrownToken,
+                goldBright,
+                CELL_OWNER_NEUTRAL
+              );
+              count++;
+            }
+          }
+        }
+
+        // Floating Golden Royal Crown crest perched right above the Magic Shield bubble
+        const crownBobY = Math.round(Math.sin(animTime * 4.5) * 0.6);
+        const crestPalette: Record<string, number> = {
+          O: hex('#451a03') >>> 0,
+          Y: hex('#facc15') >>> 0,
+          S: crownGlint ? whiteGlint : goldBright,
+          M: hex('#ef4444') >>> 0,
+        };
+        count += stampBitmap(
+          sandMatrix,
+          gx,
+          gy - bubbleRadius - 2 + crownBobY,
+          SHIELD_CREST_CROWN_BITMAP,
+          crestPalette,
+          CellMat.CrownToken
+        );
+      }
+
+      return count;
+    }
+
     default: {
-      // ROYAL / MONSTER
+      // MONSTER fallback
       const palette: Record<string, number> = {
         O: hex('#1e1b4b') >>> 0,
         Y: hex('#facc15') >>> 0,
@@ -561,7 +757,14 @@ export function stampResourcePickupSprite(params: {
         R: hex('#be123c') >>> 0,
         B: hex('#38bdf8') >>> 0,
       };
-      return stampBitmap(sandMatrix, gx, gy, ROYAL_BITMAP, palette, CellMat.BoneToken);
+      return stampBitmap(
+        sandMatrix,
+        gx,
+        gy,
+        MONSTER_FALLBACK_BITMAP,
+        palette,
+        CellMat.BoneToken
+      );
     }
   }
 }
@@ -582,6 +785,32 @@ export function roastSheepItem(item: CargoItem): CargoItem {
     name: 'Roast Lamb',
     weight: 2,
   };
+}
+
+/**
+ * Calculates the significant Dragon XP reward for feeding/digesting a captured Royal.
+ * Sovereigns (Kings/Queens) grant 650 XP; Heirs (Princes/Princesses) grant 450 XP;
+ * young Royals grant 300 XP.
+ */
+export function calculateRoyalFeastXp(royal: RoyalPerson): number {
+  if (royal.rank === 'BIO-04') return 650;
+  if (royal.rank === 'BIO-03') return 450;
+  return 300;
+}
+
+/**
+ * Activates the Golden Magic Royal Shield on an unshielded Royal arena pickup when damaged.
+ * Protects the Royal inside a floating golden bubble with a crown until picked up/swallowed.
+ * Returns true on the first activation, false if already shielded or not a Royal.
+ */
+export function triggerRoyalMagicShield(pk: PhysicalPickupBody): boolean {
+  if (pk.item.kind !== 'ROYAL' || pk.royalShielded) return false;
+  pk.royalShielded = true;
+  pk.royalShieldPulse = 0;
+  pk.vx *= 0.2;
+  pk.vy = Math.min(pk.vy, -65);
+  pk.kickCooldown = 0.5;
+  return true;
 }
 
 function wrapDeltaX(dx: number, arenaW: number): number {
@@ -708,6 +937,50 @@ export function stepSheepBehavior(
 }
 
 /**
+ * Steps Royal Family Defender behavior in the Joust Arena:
+ * - While unshielded: walks and hops across ledges & the floor just like sheep.
+ * - Once damaged & protected by the Magic Royal Shield: hovers gently inside a glowing
+ *   golden bubble with a crown, immune to further harm/kicks/explosions until picked up!
+ */
+export function stepRoyalBehavior(
+  pk: PhysicalPickupBody,
+  dt: number,
+  ledges: readonly ArenaLedgeRect[],
+  arenaW: number,
+  arenaH: number,
+  randFn: () => number = Math.random
+): void {
+  if (!pk.royalShielded) {
+    stepSheepBehavior(pk, dt, ledges, arenaW, arenaH, randFn);
+    return;
+  }
+
+  // Protected inside the Magic Royal Shield golden bubble — float safely in place!
+  pk.kickCooldown = Math.max(0, pk.kickCooldown - dt);
+  pk.royalShieldPulse = (pk.royalShieldPulse ?? 0) + dt;
+  const drag = Math.pow(0.05, dt);
+  pk.vx *= drag;
+  pk.vy *= drag;
+  if (Math.abs(pk.vx) < 2) pk.vx = 0;
+  if (Math.abs(pk.vy) < 2) pk.vy = 0;
+
+  const hoverVy = Math.sin(pk.royalShieldPulse * 3.2) * 14;
+  pk.x = ((pk.x + pk.vx * dt) % arenaW + arenaW) % arenaW;
+  pk.y += (pk.vy + hoverVy) * dt;
+
+  // Keep the golden bubble cleanly floating within easy reach above the floor & below the ceiling
+  const minY = 66;
+  const maxY = arenaH - 64;
+  if (pk.y < minY) {
+    pk.y = minY;
+    pk.vy = Math.max(0, pk.vy);
+  } else if (pk.y > maxY) {
+    pk.y = maxY;
+    pk.vy = Math.min(0, pk.vy);
+  }
+}
+
+/**
  * Steps rigid-body physics for Gems, Roast Lamb, Invulnerable Metals, Bones, and Ingredients.
  * Invulnerable Metals have higher restitution (0.54) so they bounce, clatter, and ricochet
  * dramatically when kicked or exploded around the Joust arena!
@@ -813,7 +1086,7 @@ export function applyDragonKickToPickup(
   dragonScale: number,
   arenaW: number
 ): boolean {
-  if (pk.floatingCrown || pk.kickCooldown > 0) return false;
+  if (pk.floatingCrown || pk.royalShielded || pk.kickCooldown > 0) return false;
   const speedSq = dragonVx * dragonVx + dragonVy * dragonVy;
   if (speedSq < 900) return false; // Dragon must be moving (>30 px/s) to kick
 
@@ -849,7 +1122,7 @@ export function applyExplosionImpulseToPickup(
   blastStrength: number,
   arenaW: number
 ): boolean {
-  if (pk.floatingCrown) return false;
+  if (pk.floatingCrown || pk.royalShielded) return false;
   const dx = wrapDeltaX(pk.x - blastX, arenaW);
   const dy = pk.y - blastY;
   const dist = Math.sqrt(dx * dx + dy * dy);

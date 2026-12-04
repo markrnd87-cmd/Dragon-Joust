@@ -32,6 +32,8 @@ export interface PixelFxStageProps {
   className?: string;
   /** Optional background color integer (0xAABBGGRR) or null for transparent */
   bgHexNumber?: number | null;
+  /** Optional extra parameters forwarded into createFx (e.g. rarity for POI-09) */
+  effectOptions?: Record<string, unknown>;
 }
 
 export const PixelFxStage: React.FC<PixelFxStageProps> = ({
@@ -45,8 +47,10 @@ export const PixelFxStage: React.FC<PixelFxStageProps> = ({
   triggerKey = 0,
   className = 'w-full h-full pixelated',
   bgHexNumber = null,
+  effectOptions,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const optionsKey = effectOptions ? JSON.stringify(effectOptions) : '';
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -64,7 +68,10 @@ export const PixelFxStage: React.FC<PixelFxStageProps> = ({
       // Place effect nicely centered using its native origin/size ratio
       let x = Math.round(pixelWidth * 0.5);
       let y = Math.round(pixelHeight * 0.62);
-      if (origin && size && size[0] > 0 && size[1] > 0) {
+      if (effectId.startsWith('joust-poi/') || effectId.startsWith('joust-lair/')) {
+        x = Math.round(pixelWidth * 0.5);
+        y = Math.round(pixelHeight * 0.5);
+      } else if (origin && size && size[0] > 0 && size[1] > 0) {
         const oxRatio = origin[0] / size[0];
         const oyRatio = origin[1] / size[1];
         x = Math.round(
@@ -74,6 +81,7 @@ export const PixelFxStage: React.FC<PixelFxStageProps> = ({
       }
 
       const opts: Record<string, any> = {
+        ...(effectOptions || {}),
         x,
         y,
         flip,
@@ -137,6 +145,7 @@ export const PixelFxStage: React.FC<PixelFxStageProps> = ({
     bgHexNumber,
     effectId,
     flip,
+    optionsKey,
     palette,
     pixelHeight,
     pixelWidth,

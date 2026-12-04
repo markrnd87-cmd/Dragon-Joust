@@ -30,7 +30,6 @@ import {
 import {
   DRAGON_COLOR_PIXELFX,
   ENVIRONMENT_PIXELFX,
-  getDragonBreathPixelFxId,
   LAIR_PIXELFX,
   LEFT_HAND_PIXELFX,
   WEAPON_PIXELFX,
@@ -47,6 +46,7 @@ import {
   calculateStomachCargoWeight,
   validateBreedingAttempt,
 } from '../game/rules';
+import { calculateRoyalFeastXp } from '../game/resourceSprites';
 import {
   ArmourSlotId,
   CargoItem,
@@ -101,6 +101,7 @@ interface LairDashboardProps {
   onWedRoyals: (royalAId: string, royalBId: string, isForcedHostageWedding: boolean) => void;
   onStripHostageRegalia: (hostageId: string) => void;
   onRansomHostage: (hostageId: string) => void;
+  onFeedHostageToDragon: (hostageId: string, dragonId: string) => void;
   onForgeLeftHandRelic: (
     form: LeftHandFormId,
     element: GemElement,
@@ -138,6 +139,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
   onWedRoyals,
   onStripHostageRegalia,
   onRansomHostage,
+  onFeedHostageToDragon,
   onForgeLeftHandRelic,
   onForgeRightHandWeapon,
 }) => {
@@ -180,9 +182,17 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
   const [scratchLevel, setScratchLevel] = useState<number>(3);
   const [catalystGemFeed, setCatalystGemFeed] = useState<GemSlotId>('GEM-01');
 
-  // Tab 3 State: Dynasty Bonding, Right-Hand & Left-Hand Weapon Forge
+  // Tab 3 State: Dynasty Bonding, Hostage Feast & Weapon Forge
   const [bondRoyalId, setBondRoyalId] = useState<string>(settlement.royalCourt[0]?.id ?? '');
   const [bondDragonId, setBondDragonId] = useState<string>(settlement.garrisonDragons[0]?.id ?? '');
+  const [hostageFeedDragonId, setHostageFeedDragonId] = useState<string>(
+    settlement.garrisonDragons[0]?.id ?? ''
+  );
+  const resolvedHostageFeedDragonId = settlement.garrisonDragons.some(
+    (d) => d.id === hostageFeedDragonId
+  )
+    ? hostageFeedDragonId
+    : settlement.garrisonDragons[0]?.id ?? '';
   const [forgeRecipientId, setForgeRecipientId] = useState<string>('KNIGHT');
   const [forgeLeftForm, setForgeLeftForm] = useState<LeftHandFormId>(
     playerFaction?.knight.loadout.leftHandForm ?? 'LH-01'
@@ -289,40 +299,36 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-30 flex flex-col w-screen h-screen bg-slate-950 text-slate-100 overflow-hidden select-none">
-      {/* Top Sand + PixelFX Airbase Command Header */}
-      <header className="relative flex items-center justify-between px-6 py-3.5 bg-slate-900 border-b border-amber-500/30">
-        <div className="flex items-center gap-4">
-          {/* Live Lair Archetype + Biome Weather PixelFX Emblem Stage */}
-          <div className="relative w-28 h-16 rounded-md border border-amber-500/50 bg-slate-950 overflow-hidden shrink-0 shadow-inner">
+    <div className="fixed inset-0 z-30 flex flex-col w-screen h-screen bg-[#0a0814] text-[#f8f1dc] overflow-hidden select-none">
+      {/* Top 16-Bit Arcade Airbase Command Marquee */}
+      <header className="relative flex items-center justify-between px-6 py-3 arcade-bar border-b-2">
+        <div className="flex items-center gap-4 min-w-0">
+          {/* Live Lair / Castle Archetype + Biome Weather Diorama Bezel */}
+          <div className="relative w-26 h-16 arcade-screen-bezel overflow-hidden shrink-0">
             <PixelFxStage
               effectId={LAIR_PIXELFX[settlement.archetypeId]}
               secondaryEffectId={ENVIRONMENT_PIXELFX[settlement.environmentId].weatherFxId}
-              pixelWidth={140}
-              pixelHeight={80}
+              pixelWidth={88}
+              pixelHeight={58}
+              effectOptions={{
+                bannerHex: FACTION_TEMPLATES[settlement.ownerFactionId].bannerHex,
+                hasCrown: spec.isCastle && calculateCastleWeeklyTax(settlement, crowns) > 0,
+              }}
             />
-            <span className="absolute bottom-0.5 right-1 px-1 py-0.2 text-[9px] font-mono text-amber-300 bg-slate-950/85 rounded">
-              {LAIR_PIXELFX[settlement.archetypeId]}
-            </span>
           </div>
 
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-bold tracking-widest text-amber-400 uppercase">
-                {spec.name} · Hex ({settlement.hexQ}, {settlement.hexR}) · {settlement.cardinalRealm} Realm
-              </span>
-              <span className="px-2 py-0.5 text-[10px] font-mono text-emerald-300 bg-emerald-950/70 border border-emerald-500/40 rounded">
-                SAND+PIXELFX ENGINE
-              </span>
-            </div>
-            <h1 className="text-2xl font-bold text-slate-100 font-display">
-              {settlement.name} — Lair &amp; Dynasty Command
+          <div className="min-w-0">
+            <span className="font-arcade text-[9px] text-amber-300 uppercase block truncate">
+              {spec.name} · HEX ({settlement.hexQ}, {settlement.hexR}) · {settlement.cardinalRealm}
+            </span>
+            <h1 className="font-arcade text-sm text-[#f8f1dc] mt-1 truncate">
+              {settlement.name} — LAIR COMMAND
             </h1>
-            <div className="flex items-center gap-3 mt-1">
-              <span className="text-xs text-slate-400">
-                Switch Owned Airbase:
+            <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+              <span className="text-[11px] font-mono text-[#afa48f] uppercase">
+                AIRBASE:
               </span>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 {allSettlements
                   .filter((s) => s.ownerFactionId === 'PLAYER')
                   .map((s) => (
@@ -330,10 +336,10 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                       key={s.id}
                       type="button"
                       onClick={() => onSelectSettlement(s.id)}
-                      className={`px-2.5 py-0.5 text-xs font-semibold rounded transition-colors cursor-pointer ${
+                      className={`px-2 py-0.5 text-xs font-mono font-bold border transition-colors cursor-pointer ${
                         s.id === settlement.id
-                          ? 'bg-amber-400 text-slate-950 font-bold'
-                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                          ? 'bg-amber-400 text-[#140d04] border-amber-100'
+                          : 'bg-[#1c1633] text-[#d4c8ae] border-[#4f4370] hover:border-amber-400'
                       }`}
                     >
                       {s.name} ({s.garrisonDragons.length}/
@@ -345,9 +351,9 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-5">
+        <div className="flex items-center gap-5 shrink-0">
           <div className="text-right space-y-0.5">
-            <span className="text-xs text-slate-300 block">
+            <span className="text-xs text-[#d4c8ae] block">
               Hoard Threat:{' '}
               <strong className="text-amber-300 font-mono">
                 {hoard.score} ({hoard.tier})
@@ -355,58 +361,58 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
             </span>
             {spec.isCastle ? (
               <span className="text-xs text-emerald-400 block">
-                Two-Key Castle Tax: <strong className="font-mono">+{weeklyTax} Silver/wk</strong>
+                Castle Tax: <strong className="font-mono">+{weeklyTax} Silver/wk</strong>
               </span>
             ) : (
               <span className="text-xs text-sky-300 block">
                 Incubation Bonus: <strong className="font-mono">-{spec.incubationBonus} Turn(s)</strong>
               </span>
             )}
-            <span className="text-[11px] font-mono text-slate-400 block">
-              Silver: <strong className="text-slate-200">{settlement.treasury.silverCoins}</strong> ·
-              Gold: <strong className="text-amber-300">{settlement.treasury.goldCoins}</strong> ·
-              Sheep: <strong className="text-emerald-300">{settlement.sheepCount}/{spec.maxSheep}</strong>
+            <span className="text-[11px] font-mono text-[#afa48f] block">
+              Silver <strong className="text-[#f8f1dc]">{settlement.treasury.silverCoins}</strong> ·
+              Gold <strong className="text-amber-300">{settlement.treasury.goldCoins}</strong> ·
+              Sheep <strong className="text-emerald-300">{settlement.sheepCount}/{spec.maxSheep}</strong>
             </span>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2.5 text-xs font-bold text-slate-950 uppercase bg-amber-400 rounded hover:bg-amber-300 cursor-pointer whitespace-nowrap shadow"
+            className="arcade-btn arcade-btn-gold px-4 py-2.5 text-[10px]"
           >
-            Return to World Map
+            World Map
           </button>
         </div>
       </header>
 
-      {/* 3-Tab Sand + PixelFX Navigation Bar */}
+      {/* 3-Tab Arcade Navigation Bar */}
       <nav
         aria-label="Lair Manager Tabs"
-        className="grid grid-cols-3 gap-3 px-6 py-3 bg-slate-900/80 border-b border-slate-800"
+        className="grid grid-cols-3 gap-3 px-6 py-2.5 bg-[#120d22] border-b-2 border-[#453a63]"
       >
         <button
           type="button"
           data-testid="lair-tab-1"
           onClick={() => setActiveTab('TAB_GARRISON_MONSTERS_FERRY')}
-          className={`flex items-center justify-between p-2.5 rounded-md border text-left transition-all cursor-pointer ${
+          className={`flex items-center justify-between p-2.5 border-2 text-left transition-colors cursor-pointer ${
             activeTab === 'TAB_GARRISON_MONSTERS_FERRY'
-              ? 'bg-slate-800/95 border-amber-400 shadow-lg'
-              : 'bg-slate-950/90 border-slate-800 hover:border-slate-700'
+              ? 'bg-[#251d42] border-amber-400 shadow-[inset_0_0_0_2px_#090612]'
+              : 'bg-[#0d0a1a] border-[#3d3359] hover:border-[#7868a3]'
           }`}
         >
           <div className="min-w-0 pr-2">
-            <span className="text-[10px] font-mono tracking-wider text-amber-400 uppercase block">
-              TAB 1 · GARRISON, WINGMEN &amp; AIRLIFT
+            <span className="font-arcade text-[8px] text-amber-300 uppercase block">
+              TAB 1 · GARRISON &amp; AIRLIFT
             </span>
-            <span className="text-sm font-bold text-slate-100 block truncate">
-              1. Lair Slots, Captured Monsters &amp; Dragon Ferrying
+            <span className="text-sm font-bold text-[#f8f1dc] block truncate mt-0.5">
+              1. Lair Slots, Monsters &amp; Ferrying
             </span>
-            <span className="text-[11px] text-slate-400 block">
+            <span className="text-[11px] font-mono text-[#afa48f] block">
               {settlement.garrisonDragons.length}/{spec.maxDragons} Dragons ·{' '}
-              {settlement.monsterDefenders.length}/{spec.maxMonsters} Wingmen · 2x Ferry Rebase
+              {settlement.monsterDefenders.length}/{spec.maxMonsters} Wingmen
             </span>
           </div>
-          <div className="w-16 h-11 rounded border border-slate-700 bg-slate-950 overflow-hidden shrink-0">
+          <div className="w-16 h-11 arcade-screen-bezel overflow-hidden shrink-0">
             <PixelFxStage
               effectId="spawn/portal-open"
               pixelWidth={80}
@@ -419,25 +425,25 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
           type="button"
           data-testid="lair-tab-2"
           onClick={() => setActiveTab('TAB_BREEDING_GENETICS')}
-          className={`flex items-center justify-between p-2.5 rounded-md border text-left transition-all cursor-pointer ${
+          className={`flex items-center justify-between p-2.5 border-2 text-left transition-colors cursor-pointer ${
             activeTab === 'TAB_BREEDING_GENETICS'
-              ? 'bg-slate-800/95 border-amber-400 shadow-lg'
-              : 'bg-slate-950/90 border-slate-800 hover:border-slate-700'
+              ? 'bg-[#251d42] border-amber-400 shadow-[inset_0_0_0_2px_#090612]'
+              : 'bg-[#0d0a1a] border-[#3d3359] hover:border-[#7868a3]'
           }`}
         >
           <div className="min-w-0 pr-2">
-            <span className="text-[10px] font-mono tracking-wider text-emerald-400 uppercase block">
-              TAB 2 · GENETICS, HATCHERY &amp; OSSUARY
+            <span className="font-arcade text-[8px] text-emerald-300 uppercase block">
+              TAB 2 · HATCHERY &amp; OSSUARY
             </span>
-            <span className="text-sm font-bold text-slate-100 block truncate">
-              2. Dragon Breeding, Genetic Data &amp; Sprites
+            <span className="text-sm font-bold text-[#f8f1dc] block truncate mt-0.5">
+              2. Dragon Breeding &amp; Genetics
             </span>
-            <span className="text-[11px] text-slate-400 block">
-              {settlement.hatcheryEggs.length}/{spec.maxEggs} Eggs · 4-Axis Gene Matrix ·{' '}
+            <span className="text-[11px] font-mono text-[#afa48f] block">
+              {settlement.hatcheryEggs.length}/{spec.maxEggs} Eggs ·{' '}
               {settlement.cryptRemains.length} Crypt Remains
             </span>
           </div>
-          <div className="w-16 h-11 rounded border border-slate-700 bg-slate-950 overflow-hidden shrink-0">
+          <div className="w-16 h-11 arcade-screen-bezel overflow-hidden shrink-0">
             <PixelFxStage
               effectId="spawn/egg-hatch"
               palette={sire ? DRAGON_COLOR_PIXELFX[sire.color].palette : undefined}
@@ -451,24 +457,24 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
           type="button"
           data-testid="lair-tab-3"
           onClick={() => setActiveTab('TAB_DYNASTY_FORGE_INVENTORY')}
-          className={`flex items-center justify-between p-2.5 rounded-md border text-left transition-all cursor-pointer ${
+          className={`flex items-center justify-between p-2.5 border-2 text-left transition-colors cursor-pointer ${
             activeTab === 'TAB_DYNASTY_FORGE_INVENTORY'
-              ? 'bg-slate-800/95 border-amber-400 shadow-lg'
-              : 'bg-slate-950/90 border-slate-800 hover:border-slate-700'
+              ? 'bg-[#251d42] border-amber-400 shadow-[inset_0_0_0_2px_#090612]'
+              : 'bg-[#0d0a1a] border-[#3d3359] hover:border-[#7868a3]'
           }`}
         >
           <div className="min-w-0 pr-2">
-            <span className="text-[10px] font-mono tracking-wider text-sky-400 uppercase block">
+            <span className="font-arcade text-[8px] text-sky-300 uppercase block">
               TAB 3 · COURT, ARMORY &amp; HOARD
             </span>
-            <span className="text-sm font-bold text-slate-100 block truncate">
-              3. Captives, Dynasty, Weapon Crafting &amp; Inventory
+            <span className="text-sm font-bold text-[#f8f1dc] block truncate mt-0.5">
+              3. Captives, Dynasty &amp; Forge
             </span>
-            <span className="text-[11px] text-slate-400 block">
-              {settlement.hostages.length} Captives · {settlement.royalCourt.length} Royals · L/R Forge &amp; Vault
+            <span className="text-[11px] font-mono text-[#afa48f] block">
+              {settlement.hostages.length} Captives · {settlement.royalCourt.length} Royals
             </span>
           </div>
-          <div className="w-16 h-11 rounded border border-slate-700 bg-slate-950 overflow-hidden shrink-0">
+          <div className="w-16 h-11 arcade-screen-bezel overflow-hidden shrink-0">
             <PixelFxStage
               effectId={WEAPON_PIXELFX[forgeRightWeapon]}
               pixelWidth={80}
@@ -482,21 +488,21 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
           TAB 1: LAIR SLOTS, CAPTURED MONSTERS WITH SPRITES & DRAGON FERRYING
          ===================================================================== */}
       {activeTab === 'TAB_GARRISON_MONSTERS_FERRY' && (
-        <div className="grid flex-1 grid-cols-12 gap-5 p-6 overflow-y-auto">
-          {/* Left 7 Columns: 4-Slot Ordered Garrison Wave Slots + Live Sand+PixelFX Dragon Sprites + Ferry Controls */}
+        <div className="grid flex-1 grid-cols-12 gap-5 p-5 overflow-y-auto">
+          {/* Left 7 Columns: 4-Slot Ordered Garrison Wave Slots + Dragon Sprites + Ferry Controls */}
           <div className="col-span-7 space-y-4">
-            <div className="p-4 bg-slate-900 border border-slate-800 rounded-md space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="p-4 arcade-panel space-y-3">
+              <div className="flex items-center justify-between border-b border-[#3a2f59] pb-2">
                 <div>
-                  <h2 className="text-sm font-bold tracking-wider text-amber-400 uppercase">
-                    Ordered Lair Garrison Slots (Waves 1–{spec.maxDragons} · Invariant P4)
+                  <h2 className="font-arcade text-[10px] text-amber-300 uppercase">
+                    GARRISON WAVE SLOTS (1–{spec.maxDragons})
                   </h2>
-                  <p className="text-xs text-slate-400">
-                    Each mount renders its live Falling-Sand &amp; PixelFX breath sprite. Reorder defense waves, digest/regurgitate stomach spoils, or execute a 2x One-Way Ferry Rebase.
+                  <p className="text-xs text-[#afa48f] mt-1">
+                    Reorder defense waves, feed or regurgitate stomach spoils, or airlift dragons via 2x Ferry Rebase.
                   </p>
                 </div>
-                <span className="px-2.5 py-1 text-xs font-mono font-bold text-amber-300 bg-slate-950 border border-amber-500/30 rounded">
-                  {settlement.garrisonDragons.length}/{spec.maxDragons} Occupied
+                <span className="px-2.5 py-1 text-xs font-mono font-bold text-amber-300 arcade-subpanel">
+                  {settlement.garrisonDragons.length}/{spec.maxDragons} OCCUPIED
                 </span>
               </div>
 
@@ -507,17 +513,17 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                     return (
                       <div
                         key={`empty-slot-${slotIdx}`}
-                        className="p-4 bg-slate-950/60 border border-dashed border-slate-800 rounded-md flex items-center justify-between"
+                        className="p-4 arcade-subpanel border-dashed flex items-center justify-between"
                       >
                         <div>
-                          <span className="text-xs font-bold text-slate-500 uppercase block">
-                            Wave Slot {slotIdx + 1} — Open Berth
+                          <span className="font-arcade text-[9px] text-[#7a6f96] uppercase block">
+                            WAVE SLOT {slotIdx + 1} — OPEN BERTH
                           </span>
-                          <span className="text-xs text-slate-400">
-                            Ready to receive hatched offspring, reanimated skeletons, or 2x Ferry rebased dragons from other owned Lairs.
+                          <span className="text-xs text-[#afa48f] mt-1 block">
+                            Ready for hatched offspring, reanimated skeletons, or 2x Ferry rebased mounts.
                           </span>
                         </div>
-                        <div className="w-24 h-12 rounded border border-slate-800/80 bg-slate-950 overflow-hidden shrink-0">
+                        <div className="w-24 h-12 arcade-screen-bezel overflow-hidden shrink-0">
                           <PixelFxStage
                             effectId="spawn/summon-circle"
                             pixelWidth={110}
@@ -545,7 +551,6 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                     hasCrownOfSouth
                   );
                   const ferryRange = returnRange * 2;
-                  const breathFxId = getDragonBreathPixelFxId(dragon.head, dragon.color);
 
                   const selectedTargetId =
                     ferryTargetByDragon[dragon.id] ??
@@ -577,11 +582,11 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                   return (
                     <div
                       key={dragon.id}
-                      className="p-3.5 bg-slate-950 border border-slate-800 rounded-md space-y-3"
+                      className="p-3.5 arcade-subpanel space-y-3"
                     >
                       <div className="flex items-start gap-4">
                         {/* Live Sand + PixelFX Dragon & Rider Stage */}
-                        <div className="relative w-44 h-26 rounded border border-amber-500/40 bg-slate-900 overflow-hidden shrink-0">
+                        <div className="relative w-44 h-26 arcade-screen-bezel overflow-hidden shrink-0">
                           <SandDragonSpriteStage
                             dragon={dragon}
                             loadout={riderLoadout}
@@ -589,11 +594,8 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                             height={104}
                             showBreathFx={true}
                           />
-                          <span className="absolute top-1 left-1 px-1.5 py-0.5 text-[10px] font-bold text-slate-950 bg-amber-400 rounded">
-                            WAVE {slotIdx + 1}
-                          </span>
-                          <span className="absolute bottom-1 left-1 px-1.5 py-0.5 text-[9px] font-mono text-orange-300 bg-slate-950/85 rounded">
-                            {breathFxId}
+                          <span className="absolute top-1 left-1 px-1.5 py-0.5 font-arcade text-[8px] text-[#140d04] bg-amber-400">
+                            W{slotIdx + 1}
                           </span>
                         </div>
 
@@ -694,14 +696,14 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                         </div>
                       </div>
 
-                      {/* Integrated 2x One-Way Dragon Ferrying Control Bar (Section 6.2 & Invariant P8) */}
-                      <div className="p-2.5 bg-slate-900/90 border border-sky-500/30 rounded flex flex-wrap items-center justify-between gap-2 text-xs">
+                      {/* Integrated 2x One-Way Dragon Ferrying Control Bar */}
+                      <div className="p-2.5 bg-[#131026] border-2 border-[#3a4a82] flex flex-wrap items-center justify-between gap-2 text-xs">
                         <div className="flex items-center gap-2">
-                          <span className="font-bold text-sky-300 uppercase tracking-wider text-[11px]">
-                            2x Ferry Airlift ({ferryRange} Hex Max):
+                          <span className="font-arcade text-[8px] text-sky-300 uppercase">
+                            2X FERRY ({ferryRange}H):
                           </span>
                           {ownedDestinationSettlements.length === 0 ? (
-                            <span className="text-slate-400">
+                            <span className="text-[#afa48f]">
                               Capture a second Lair or Mid-Sea Mini-Lair to ferry dragons across realms.
                             </span>
                           ) : (
@@ -714,7 +716,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                                   [dragon.id]: e.target.value,
                                 }))
                               }
-                              className="p-1.5 bg-slate-950 border border-slate-700 rounded text-xs text-slate-200"
+                              className="p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-xs text-[#f8f1dc]"
                             >
                               {ownedDestinationSettlements.map((dest) => {
                                 const d = calculateHexDistance(
@@ -739,21 +741,21 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                         {ownedDestinationSettlements.length > 0 && targetSet && (
                           <div className="flex items-center gap-2">
                             <span
-                              className={`text-[11px] font-mono ${
+                              className={`text-[11px] font-mono font-bold ${
                                 targetDist <= ferryRange
                                   ? 'text-emerald-400'
-                                  : 'text-rose-400'
+                                  : 'text-red-400'
                               }`}
                             >
-                              Dist {targetDist}h / {ferryRange}h
+                              {targetDist}h / {ferryRange}h
                             </span>
                             <button
                               type="button"
                               disabled={!canFerry}
                               onClick={() => onFerryRebaseDragon(targetSet, dragon.id)}
-                              className="px-3 py-1 text-xs font-bold text-slate-950 bg-sky-400 rounded hover:bg-sky-300 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                              className="arcade-btn arcade-btn-cobalt px-2.5 py-1 text-[8px]"
                             >
-                              Ferry Dragon to {targetSet.name}
+                              Ferry to {targetSet.name}
                             </button>
                           </div>
                         )}
@@ -821,7 +823,11 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                                       onClick={() => onDigestItem(dragon.id, item)}
                                       className="px-2 py-1 text-[11px] font-semibold text-amber-300 bg-slate-800 rounded hover:bg-slate-700 cursor-pointer"
                                     >
-                                      {item.kind === 'ROAST_LAMB' ? 'Eat Meal' : 'Digest'}
+                                      {item.kind === 'ROAST_LAMB'
+                                        ? 'Eat Meal'
+                                        : item.kind === 'ROYAL'
+                                        ? `Feed (+${calculateRoyalFeastXp(item.royal)} XP)`
+                                        : 'Digest'}
                                     </button>
                                   )}
                                 </div>
@@ -837,29 +843,29 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
             </div>
           </div>
 
-          {/* Right 5 Columns: Captured Monster Wingmen with Live Sand+PixelFX Sprites + Quick Ferry Network Matrix */}
+          {/* Right 5 Columns: Captured Monster Wingmen + Quick Ferry Network Matrix */}
           <div className="col-span-5 space-y-4">
-            <div className="p-4 bg-slate-900 border border-slate-800 rounded-md space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="p-4 arcade-panel space-y-3">
+              <div className="flex items-center justify-between border-b border-[#3a2f59] pb-2">
                 <div>
-                  <h2 className="text-sm font-bold tracking-wider text-amber-400 uppercase">
-                    Captured Monster Wingmen Defense Slots (P13)
+                  <h2 className="font-arcade text-[10px] text-amber-300 uppercase">
+                    MONSTER WINGMEN SLOTS
                   </h2>
-                  <p className="text-xs text-slate-400">
-                    Volumetric 3D PixelFX Monster Rigs with faction banner pennants &amp; elemental sand auras. Assign each defender to Gauntlet Waves W1–W4.
+                  <p className="text-xs text-[#afa48f] mt-1">
+                    Assign captured defenders to Gauntlet Waves W1–W4.
                   </p>
                 </div>
-                <span className="px-2.5 py-1 text-xs font-mono font-bold text-amber-300 bg-slate-950 border border-amber-500/30 rounded">
-                  {settlement.monsterDefenders.length}/{spec.maxMonsters} Wingmen
+                <span className="px-2.5 py-1 text-xs font-mono font-bold text-amber-300 arcade-subpanel">
+                  {settlement.monsterDefenders.length}/{spec.maxMonsters}
                 </span>
               </div>
 
               {settlement.monsterDefenders.length === 0 ? (
-                <div className="p-4 bg-slate-950 border border-slate-800 rounded-md flex items-center justify-between gap-4">
-                  <p className="text-xs text-slate-400">
-                    Knock wild Monsters to 0 HP in the Joust Arena and press [S] or [E] (or hook them with WP-02 Chain Hook) while stunned to capture them, then Regurgitate them into your Lair.
+                <div className="p-4 arcade-subpanel flex items-center justify-between gap-4">
+                  <p className="text-xs text-[#afa48f]">
+                    Knock wild Monsters to 0 HP in the Joust Arena and press [S] or [E] while stunned to capture them, then Regurgitate them into your Lair.
                   </p>
-                  <div className="w-24 h-14 rounded border border-slate-800 bg-slate-900 overflow-hidden shrink-0">
+                  <div className="w-24 h-14 arcade-screen-bezel overflow-hidden shrink-0">
                     <PixelFxStage
                       effectId="status/stunned"
                       pixelWidth={110}
@@ -871,52 +877,46 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                 <div className="space-y-2.5">
                   {settlement.monsterDefenders.map((mon) => {
                     const monSpec = MONSTER_CATALOG[mon.typeId];
-                    const pfx = DRAGON_COLOR_PIXELFX[mon.primaryColor];
                     return (
                       <div
                         key={mon.id}
-                        className="p-3 bg-slate-950 border border-slate-800 rounded-md flex items-center justify-between gap-3"
+                        className="p-3 arcade-subpanel flex items-center justify-between gap-3"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          {/* Live Sand + PixelFX 3D Monster Sprite Stage */}
-                          <div className="relative w-28 h-18 rounded border border-amber-500/30 bg-slate-900 overflow-hidden shrink-0">
+                          <div className="relative w-28 h-18 arcade-screen-bezel overflow-hidden shrink-0">
                             <SandMonsterSpriteStage
                               monster={mon}
                               width={112}
                               height={72}
                             />
-                            <span className="absolute bottom-0.5 right-1 px-1 text-[8px] font-mono text-sky-300 bg-slate-950/85 rounded">
-                              {pfx.auraFxId}
-                            </span>
                           </div>
 
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
-                              <span className="text-sm font-bold text-slate-100 truncate">
+                              <span className="text-sm font-bold text-[#f8f1dc] truncate">
                                 {mon.name}
                               </span>
                               {mon.isBoss && (
-                                <span className="px-1.5 py-0.5 text-[9px] font-bold text-slate-950 bg-amber-400 rounded">
+                                <span className="px-1.5 py-0.5 font-arcade text-[8px] text-[#140d04] bg-amber-400">
                                   BOSS
                                 </span>
                               )}
                             </div>
-                            <span className="text-xs text-slate-400 block">
-                              {COLOR_CATALOG[mon.primaryColor].name} · Policy:{' '}
-                              <strong className="text-slate-200">
+                            <span className="text-xs text-[#afa48f] block">
+                              {COLOR_CATALOG[mon.primaryColor].name} ·{' '}
+                              <strong className="text-[#f8f1dc]">
                                 {monSpec?.behaviorPolicy ?? 'Brawler'}
                               </strong>
                             </span>
                             <span className="text-[11px] font-mono text-emerald-400 block">
-                              HP {mon.hp}/{mon.maxHp} · Weight {mon.weight}wt · Banner:{' '}
-                              {FACTION_TEMPLATES[mon.bannerFactionId]?.name ?? mon.bannerFactionId}
+                              HP {mon.hp}/{mon.maxHp} · {mon.weight}wt
                             </span>
                           </div>
                         </div>
 
                         <div className="flex flex-col items-end gap-1 shrink-0">
-                          <span className="text-[10px] font-mono text-slate-400 uppercase">
-                            Wave Slot
+                          <span className="font-arcade text-[8px] text-[#afa48f] uppercase">
+                            WAVE
                           </span>
                           <div className="flex items-center gap-1">
                             {([1, 2, 3, 4] as const).map((slot) => (
@@ -924,10 +924,10 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                                 key={slot}
                                 type="button"
                                 onClick={() => onAssignMonsterWaveSlot(mon.id, slot)}
-                                className={`px-2 py-1 text-xs font-mono rounded cursor-pointer ${
+                                className={`px-2 py-1 text-xs font-mono font-bold border cursor-pointer ${
                                   mon.assignedWaveSlot === slot
-                                    ? 'bg-amber-400 text-slate-950 font-bold'
-                                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                                    ? 'bg-amber-400 text-[#140d04] border-amber-100'
+                                    : 'bg-[#1c1633] text-[#d4c8ae] border-[#4f4370] hover:border-amber-400'
                                 }`}
                               >
                                 W{slot}
@@ -943,17 +943,17 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
             </div>
 
             {/* Realm Airbase Ferry Network Overview Card */}
-            <div className="p-4 bg-slate-900 border border-sky-500/30 rounded-md space-y-3">
-              <div className="flex items-center justify-between gap-3">
+            <div className="p-4 arcade-panel space-y-3">
+              <div className="flex items-center justify-between gap-3 border-b border-[#3a2f59] pb-2">
                 <div>
-                  <h2 className="text-sm font-bold tracking-wider text-sky-400 uppercase">
-                    Realm Airlift &amp; 2x Ferry Network (P8)
+                  <h2 className="font-arcade text-[10px] text-sky-300 uppercase">
+                    2X FERRY AIRLIFT NETWORK
                   </h2>
-                  <p className="text-xs text-slate-400">
-                    One-way rebasing between owned Lairs, Mid-Sea Island Mini-Lairs, and Castles doubles flight range (`2x Return Range`).
+                  <p className="text-xs text-[#afa48f] mt-1">
+                    One-way rebasing between owned Lairs, Mid-Sea Island Mini-Lairs, and Castles doubles flight range.
                   </p>
                 </div>
-                <div className="w-20 h-12 rounded border border-slate-800 bg-slate-950 overflow-hidden shrink-0">
+                <div className="w-20 h-12 arcade-screen-bezel overflow-hidden shrink-0">
                   <PixelFxStage
                     effectId="water/whirlpool"
                     pixelWidth={100}
@@ -1020,44 +1020,44 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
           TAB 2: DRAGON BREEDING WITH GENETIC DATA, LIVE SPRITES & OSSUARY
          ===================================================================== */}
       {activeTab === 'TAB_BREEDING_GENETICS' && (
-        <div className="grid flex-1 grid-cols-12 gap-5 p-6 overflow-y-auto">
-          {/* Left 8 Columns: Sire vs Dam Live Sprite Pair, 4-Axis Genetic Comparison Table & Mendelian/Mutation Odds */}
+        <div className="grid flex-1 grid-cols-12 gap-5 p-5 overflow-y-auto">
+          {/* Left 8 Columns: Sire vs Dam Live Sprite Pair, 4-Axis Genetic Comparison Table & Odds */}
           <div className="col-span-8 space-y-4">
-            <div className="p-4 bg-slate-900 border border-slate-800 rounded-md space-y-4">
-              <div className="flex items-center justify-between">
+            <div className="p-4 arcade-panel space-y-4">
+              <div className="flex items-center justify-between border-b border-[#3a2f59] pb-2">
                 <div>
-                  <h2 className="text-sm font-bold tracking-wider text-amber-400 uppercase">
-                    4-Axis Dragon Breeding Den &amp; Genetic Inheritance Analyzer (P5 / P6)
+                  <h2 className="font-arcade text-[10px] text-amber-300 uppercase">
+                    4-AXIS BREEDING DEN &amp; GENETICS
                   </h2>
-                  <p className="text-xs text-slate-400">
-                    Compare Sire and Dam active &amp; dormant alleles, feed pre-breeding Gem/Ingot catalysts, and inspect live Sand+PixelFX parent &amp; predicted offspring sprites.
+                  <p className="text-xs text-[#afa48f] mt-1">
+                    Compare Sire and Dam alleles, feed Gem/Ingot catalysts, and splice offspring genetics.
                   </p>
                 </div>
-                <span className="px-2.5 py-1 text-xs font-mono text-emerald-300 bg-slate-950 border border-emerald-500/30 rounded">
-                  Hatchery Eggs: {settlement.hatcheryEggs.length}/{spec.maxEggs}
+                <span className="px-2.5 py-1 text-xs font-mono font-bold text-emerald-300 arcade-subpanel">
+                  EGGS {settlement.hatcheryEggs.length}/{spec.maxEggs}
                 </span>
               </div>
 
               {!spec.allowsBreeding && (
-                <div className="p-3 text-xs text-amber-200 bg-slate-950 border border-amber-500/40 rounded">
-                  Strict Facility Split (Invariant P5): Royal, Noble, and Planar Castles (and Mid-Sea Mini-Lairs) contain NO Dragon Breeding Den or Hatchery. Use Tab 1 to 2x Ferry your Sire &amp; Dam to a Natural Mainland Lair or Cardinal Noble Breeding Lair to splice genetics!
+                <div className="p-3 text-xs text-amber-200 arcade-subpanel border-amber-500">
+                  Castles and Mid-Sea Mini-Lairs have no Breeding Den or Hatchery. Use Tab 1 to 2x Ferry your Sire &amp; Dam to a Natural Mainland Lair or Cardinal Breeding Lair.
                 </div>
               )}
 
-              {/* Sire x Predicted Offspring x Dam Live Sand+PixelFX Showcase */}
+              {/* Sire x Predicted Offspring x Dam Live Showcase */}
               <div className="grid grid-cols-3 gap-3">
                 {/* Sire Card */}
-                <div className="p-3 bg-slate-950 border border-slate-800 rounded-md space-y-2">
+                <div className="p-3 arcade-subpanel space-y-2">
                   <div className="flex items-center justify-between">
                     <label
                       htmlFor="sire-select"
-                      className="text-xs font-bold text-amber-300 uppercase"
+                      className="font-arcade text-[9px] text-amber-300 uppercase"
                     >
-                      Sire (Parent A)
+                      SIRE (A)
                     </label>
                     {sire && (
-                      <span className="text-[10px] font-mono text-slate-400">
-                        Lv.{sire.level} · Scale {calculateDragonScale(sire.level)}x
+                      <span className="text-[10px] font-mono text-[#afa48f]">
+                        Lv.{sire.level} · {calculateDragonScale(sire.level)}x
                       </span>
                     )}
                   </div>
@@ -1065,7 +1065,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                     id="sire-select"
                     value={sire?.id ?? ''}
                     onChange={(e) => setSireId(e.target.value)}
-                    className="w-full p-1.5 text-xs bg-slate-900 border border-slate-700 rounded"
+                    className="w-full p-1.5 text-xs bg-[#161128] border-2 border-[#453a63] text-[#f8f1dc]"
                   >
                     {settlement.garrisonDragons.map((d) => (
                       <option key={d.id} value={d.id}>
@@ -1076,7 +1076,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
 
                   {sire ? (
                     <>
-                      <div className="w-full h-28 rounded border border-amber-500/30 bg-slate-900 overflow-hidden">
+                      <div className="w-full h-28 arcade-screen-bezel overflow-hidden">
                         <SandDragonSpriteStage
                           dragon={sire}
                           width={200}
@@ -1086,78 +1086,75 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                       </div>
                       <div className="space-y-1 text-[11px]">
                         <div className="flex justify-between">
-                          <span className="text-slate-400">Fertility Status:</span>
+                          <span className="text-[#afa48f]">Fertility:</span>
                           <span
                             className={
                               COLOR_CATALOG[sire.color].isSterile
-                                ? 'text-rose-400 font-bold'
+                                ? 'text-red-400 font-bold'
                                 : sire.breedingCooldownDays > 0
                                 ? 'text-amber-300'
                                 : 'text-emerald-400 font-bold'
                             }
                           >
                             {COLOR_CATALOG[sire.color].isSterile
-                              ? 'Sterile (P6)'
+                              ? 'Sterile'
                               : sire.breedingCooldownDays > 0
                               ? `Cooldown (${sire.breedingCooldownDays}d)`
-                              : 'Fertile & Ready'}
+                              : 'Ready'}
                           </span>
                         </div>
                         <div className="flex justify-between">
-                          <span className="text-slate-400">Catalysts Digested:</span>
+                          <span className="text-[#afa48f]">Catalysts:</span>
                           <span className="font-mono text-sky-300">
                             {sire.catalystGemDigested
                               ? GEM_CATALOG[sire.catalystGemDigested].name
-                              : 'No Gem'}{' '}
+                              : 'None'}{' '}
                             · {sire.catalystIngotDigested ? 'Ingot ✓' : 'No Ingot'}
                           </span>
                         </div>
                       </div>
                     </>
                   ) : (
-                    <div className="h-28 flex items-center justify-center text-xs text-slate-500">
+                    <div className="h-28 flex items-center justify-center text-xs text-[#7a6f96]">
                       No Sire Stationed
                     </div>
                   )}
                 </div>
 
-                {/* Center: Predicted Offspring Live Sand+PixelFX Splice Preview */}
-                <div className="p-3 bg-slate-950 border border-amber-500/40 rounded-md space-y-2 flex flex-col justify-between">
+                {/* Center: Predicted Offspring Splice Preview */}
+                <div className="p-3 arcade-subpanel border-amber-400/70 space-y-2 flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-emerald-400 uppercase">
-                        Predicted Offspring Phenotype
+                      <span className="font-arcade text-[9px] text-emerald-300 uppercase">
+                        OFFSPRING
                       </span>
                       <span className="text-[10px] font-mono text-amber-300">
-                        {geneticsReport ? `${geneticsReport.incubationTurns}d Incubation` : ''}
+                        {geneticsReport ? `${geneticsReport.incubationTurns}d Hatch` : ''}
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-300 truncate mt-0.5">
+                    <p className="text-[11px] text-[#f8f1dc] truncate mt-1">
                       {predictedOffspringPreview?.name ?? 'Select Sire & Dam'}
                     </p>
                   </div>
 
                   {predictedOffspringPreview ? (
-                    <div className="relative w-full h-28 rounded border border-emerald-500/40 bg-slate-900 overflow-hidden">
+                    <div className="relative w-full h-28 arcade-screen-bezel overflow-hidden">
                       <SandDragonSpriteStage
                         dragon={predictedOffspringPreview}
                         width={200}
                         height={112}
                         facing={1}
                       />
-                      <span className="absolute bottom-1 right-1 px-1.5 py-0.5 text-[9px] font-mono text-emerald-300 bg-slate-950/85 rounded">
-                        Lv.1 Hatchling (0.65x)
-                      </span>
                     </div>
                   ) : (
-                    <div className="h-28 flex items-center justify-center text-xs text-slate-500">
+                    <div className="h-28 flex items-center justify-center text-xs text-[#7a6f96]">
                       Awaiting Parent Pair
                     </div>
                   )}
 
                   <div className="space-y-1.5">
                     {!breedValidation.valid && (
-                      <div className="text-[11px] text-rose-400 leading-tight">
+                      <div className="text-[11px] text-red-400 leading-tight">
                         {breedValidation.reason}
                       </div>
                     )}
@@ -1165,24 +1162,24 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                       type="button"
                       disabled={!breedValidation.valid}
                       onClick={() => onBreedDragons(sire?.id ?? '', dam?.id ?? '')}
-                      className="w-full py-2 text-xs font-bold text-slate-950 uppercase bg-amber-400 rounded hover:bg-amber-300 disabled:opacity-40 cursor-pointer"
+                      className="w-full arcade-btn arcade-btn-gold py-2 text-[9px]"
                     >
-                      Splice Genetics &amp; Lay Egg (30 Silver)
+                      Splice &amp; Lay Egg (30S)
                     </button>
                   </div>
                 </div>
 
                 {/* Dam Card */}
-                <div className="p-3 bg-slate-950 border border-slate-800 rounded-md space-y-2">
+                <div className="p-3 arcade-subpanel space-y-2">
                   <div className="flex items-center justify-between">
                     <label
                       htmlFor="dam-select"
-                      className="text-xs font-bold text-sky-300 uppercase"
+                      className="font-arcade text-[8px] text-sky-300 uppercase"
                     >
                       Dam (Parent B)
                     </label>
                     {dam && (
-                      <span className="text-[10px] font-mono text-slate-400">
+                      <span className="text-[10px] font-mono text-[#afa48f]">
                         Lv.{dam.level} · Scale {calculateDragonScale(dam.level)}x
                       </span>
                     )}
@@ -1191,7 +1188,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                     id="dam-select"
                     value={dam?.id ?? ''}
                     onChange={(e) => setDamId(e.target.value)}
-                    className="w-full p-1.5 text-xs bg-slate-900 border border-slate-700 rounded"
+                    className="w-full p-1.5 text-xs bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
                   >
                     {settlement.garrisonDragons.map((d) => (
                       <option key={d.id} value={d.id}>
@@ -1202,7 +1199,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
 
                   {dam ? (
                     <>
-                      <div className="w-full h-28 rounded border border-sky-500/30 bg-slate-900 overflow-hidden">
+                      <div className="w-full h-28 arcade-screen-bezel overflow-hidden">
                         <SandDragonSpriteStage
                           dragon={dam}
                           width={200}
@@ -1212,7 +1209,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                       </div>
                       <div className="space-y-1 text-[11px]">
                         <div className="flex justify-between">
-                          <span className="text-slate-400">Fertility Status:</span>
+                          <span className="text-[#afa48f]">Fertility Status:</span>
                           <span
                             className={
                               COLOR_CATALOG[dam.color].isSterile
@@ -1223,14 +1220,14 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                             }
                           >
                             {COLOR_CATALOG[dam.color].isSterile
-                              ? 'Sterile (P6)'
+                              ? 'Sterile'
                               : dam.breedingCooldownDays > 0
                               ? `Cooldown (${dam.breedingCooldownDays}d)`
                               : 'Fertile & Ready'}
                           </span>
                         </div>
                         <div className="flex justify-between">
-                          <span className="text-slate-400">Catalysts Digested:</span>
+                          <span className="text-[#afa48f]">Catalysts Digested:</span>
                           <span className="font-mono text-sky-300">
                             {dam.catalystGemDigested
                               ? GEM_CATALOG[dam.catalystGemDigested].name
@@ -1241,22 +1238,22 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                       </div>
                     </>
                   ) : (
-                    <div className="h-28 flex items-center justify-center text-xs text-slate-500">
+                    <div className="h-28 flex items-center justify-center text-xs text-[#afa48f]">
                       No Dam Stationed
                     </div>
                   )}
                 </div>
               </div>
 
-              {/* Pre-Breeding Catalyst Feeder Bar (Feed Magic Gem or Bronze Ingot from Lair Stores to bias Offspring Color!) */}
+              {/* Pre-Breeding Catalyst Feeder Bar */}
               {sire && dam && (
-                <div className="p-3 bg-slate-950 border border-slate-800 rounded-md flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="p-3 arcade-subpanel flex flex-wrap items-center justify-between gap-3 text-xs">
                   <div>
-                    <span className="font-bold text-amber-300 uppercase block">
-                      Pre-Breeding Mutation Catalyst Feeder (Section 9.2)
+                    <span className="font-arcade text-[8px] text-amber-300 uppercase block">
+                      MUTATION CATALYST FEEDER
                     </span>
-                    <span className="text-slate-400">
-                      Digesting a Magic Gem biases offspring color by 40%. Both parents digesting Bronze Ingots unlocks Metal Dragon (Y-M03, 30–50%).
+                    <span className="text-[#afa48f] block mt-0.5">
+                      Digesting a Magic Gem biases offspring color by 40%. Both parents digesting Bronze Ingots unlocks Metal Dragon (30–50%).
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -1264,7 +1261,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                       aria-label="Select Catalyst Gem to Feed"
                       value={catalystGemFeed}
                       onChange={(e) => setCatalystGemFeed(e.target.value as GemSlotId)}
-                      className="p-1.5 bg-slate-900 border border-slate-700 rounded text-xs"
+                      className="p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-xs text-[#f8f1dc]"
                     >
                       {Object.values(GEM_CATALOG).map((g) => (
                         <option key={g.id} value={g.id}>
@@ -1277,25 +1274,25 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                       type="button"
                       disabled={settlement.treasury.gems[catalystGemFeed] < 1}
                       onClick={() => onFeedFromStores(sire.id, catalystGemFeed)}
-                      className="px-2.5 py-1.5 font-semibold text-amber-200 bg-slate-800 border border-amber-500/40 rounded hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                      className="arcade-btn arcade-btn-gold px-2.5 py-1.5 text-[8px]"
                     >
-                      Feed Gem to Sire
+                      Feed Gem Sire
                     </button>
                     <button
                       type="button"
                       disabled={settlement.treasury.bronzeIngots < 1}
                       onClick={() => onFeedFromStores(sire.id, 'INGOT')}
-                      className="px-2.5 py-1.5 font-semibold text-slate-200 bg-slate-800 border border-slate-700 rounded hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                      className="arcade-btn arcade-btn-stone px-2.5 py-1.5 text-[8px]"
                     >
-                      Feed Ingot to Sire ({settlement.treasury.bronzeIngots})
+                      Ingot Sire ({settlement.treasury.bronzeIngots})
                     </button>
                     <button
                       type="button"
                       disabled={settlement.treasury.bronzeIngots < 1}
                       onClick={() => onFeedFromStores(dam.id, 'INGOT')}
-                      className="px-2.5 py-1.5 font-semibold text-slate-200 bg-slate-800 border border-slate-700 rounded hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                      className="arcade-btn arcade-btn-stone px-2.5 py-1.5 text-[8px]"
                     >
-                      Feed Ingot to Dam ({settlement.treasury.bronzeIngots})
+                      Ingot Dam ({settlement.treasury.bronzeIngots})
                     </button>
                   </div>
                 </div>
@@ -1303,14 +1300,14 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
 
               {/* Full 4-Axis Genetic Comparison & Mendelian Probability Matrix */}
               {sire && dam && geneticsReport && (
-                <div className="p-3.5 bg-slate-950 border border-slate-800 rounded-md space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-bold tracking-wider text-emerald-400 uppercase">
-                      4-Axis Genetic Locus Breakdown (Active &amp; Dormant Alleles + Splice Probabilities)
+                <div className="p-3.5 arcade-subpanel space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#3a2f59] pb-2">
+                    <h3 className="font-arcade text-[9px] text-emerald-300 uppercase">
+                      4-AXIS GENETIC LOCUS MATRIX
                     </h3>
-                    <span className="text-[11px] font-mono text-slate-400">
-                      Dormant Awakening Chance: {geneticsReport.mutationCatalysts.dormantAwakenPct}% ·
-                      Tiger Hybrid: {geneticsReport.mutationCatalysts.tigerStripePct}% ·
+                    <span className="text-[11px] font-mono text-[#afa48f]">
+                      Dormant: {geneticsReport.mutationCatalysts.dormantAwakenPct}% ·
+                      Tiger: {geneticsReport.mutationCatalysts.tigerStripePct}% ·
                       Star Void: {geneticsReport.mutationCatalysts.starVoidPct}% ·
                       Metal: {geneticsReport.mutationCatalysts.metalDragonPct}%
                     </span>
@@ -1318,22 +1315,22 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
 
                   <div className="grid grid-cols-4 gap-3 text-xs">
                     {/* Axis X: Body Chassis */}
-                    <div className="p-2.5 bg-slate-900 border border-slate-800 rounded space-y-1.5">
-                      <span className="text-[11px] font-bold text-amber-300 uppercase block">
-                        Axis X · Body Chassis
+                    <div className="p-2.5 bg-[#0d0a1a] border-2 border-[#3a2f59] space-y-1.5">
+                      <span className="font-arcade text-[7px] text-amber-300 uppercase block">
+                        Axis X · Body
                       </span>
-                      <div className="text-[11px] text-slate-300">
+                      <div className="text-[11px] text-[#d4c8ae]">
                         <div>
-                          Sire: <strong>{BODY_CATALOG[sire.body].name}</strong> ({sire.body})
+                          Sire: <strong className="text-[#f8f1dc]">{BODY_CATALOG[sire.body].name}</strong>
                         </div>
                         <div>
-                          Dam: <strong>{BODY_CATALOG[dam.body].name}</strong> ({dam.body})
+                          Dam: <strong className="text-[#f8f1dc]">{BODY_CATALOG[dam.body].name}</strong>
                         </div>
                       </div>
-                      <div className="pt-1 border-t border-slate-800 space-y-1">
+                      <div className="pt-1 border-t border-[#2b2345] space-y-1">
                         {geneticsReport.bodyOdds.map((o) => (
                           <div key={o.id} className="flex items-center justify-between font-mono text-[11px]">
-                            <span className="text-slate-200 truncate">{o.label}</span>
+                            <span className="text-[#f8f1dc] truncate">{o.label}</span>
                             <span className="text-emerald-400 font-bold">{o.pct}%</span>
                           </div>
                         ))}
@@ -1341,24 +1338,24 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                     </div>
 
                     {/* Axis Y: Color / Element / Mutation */}
-                    <div className="p-2.5 bg-slate-900 border border-slate-800 rounded space-y-1.5">
-                      <span className="text-[11px] font-bold text-amber-300 uppercase block">
-                        Axis Y · Color &amp; Dormant Gene
+                    <div className="p-2.5 bg-[#0d0a1a] border-2 border-[#3a2f59] space-y-1.5">
+                      <span className="font-arcade text-[7px] text-amber-300 uppercase block">
+                        Axis Y · Color
                       </span>
-                      <div className="text-[11px] text-slate-300">
+                      <div className="text-[11px] text-[#d4c8ae]">
                         <div>
-                          Sire: <strong>{COLOR_CATALOG[sire.color].name}</strong> (Dormant:{' '}
+                          Sire: <strong className="text-[#f8f1dc]">{COLOR_CATALOG[sire.color].name}</strong> (Dormant:{' '}
                           {COLOR_CATALOG[sire.dormantColor].name})
                         </div>
                         <div>
-                          Dam: <strong>{COLOR_CATALOG[dam.color].name}</strong> (Dormant:{' '}
+                          Dam: <strong className="text-[#f8f1dc]">{COLOR_CATALOG[dam.color].name}</strong> (Dormant:{' '}
                           {COLOR_CATALOG[dam.dormantColor].name})
                         </div>
                       </div>
-                      <div className="pt-1 border-t border-slate-800 space-y-1">
+                      <div className="pt-1 border-t border-[#2b2345] space-y-1">
                         {geneticsReport.colorOdds.map((o) => (
                           <div key={o.id} className="flex items-center justify-between font-mono text-[11px]">
-                            <span className="text-slate-200 truncate">{o.label}</span>
+                            <span className="text-[#f8f1dc] truncate">{o.label}</span>
                             <span className="text-emerald-400 font-bold">{o.pct}%</span>
                           </div>
                         ))}
@@ -1366,24 +1363,24 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                     </div>
 
                     {/* Axis Z: Head & Breath Weapon Shape */}
-                    <div className="p-2.5 bg-slate-900 border border-slate-800 rounded space-y-1.5">
-                      <span className="text-[11px] font-bold text-amber-300 uppercase block">
-                        Axis Z · Head &amp; Breath Shape
+                    <div className="p-2.5 bg-[#0d0a1a] border-2 border-[#3a2f59] space-y-1.5">
+                      <span className="font-arcade text-[7px] text-amber-300 uppercase block">
+                        Axis Z · Head
                       </span>
-                      <div className="text-[11px] text-slate-300">
+                      <div className="text-[11px] text-[#d4c8ae]">
                         <div>
-                          Sire: <strong>{HEAD_CATALOG[sire.head].name}</strong> (
+                          Sire: <strong className="text-[#f8f1dc]">{HEAD_CATALOG[sire.head].name}</strong> (
                           {HEAD_CATALOG[sire.head].breathShape})
                         </div>
                         <div>
-                          Dam: <strong>{HEAD_CATALOG[dam.head].name}</strong> (
+                          Dam: <strong className="text-[#f8f1dc]">{HEAD_CATALOG[dam.head].name}</strong> (
                           {HEAD_CATALOG[dam.head].breathShape})
                         </div>
                       </div>
-                      <div className="pt-1 border-t border-slate-800 space-y-1">
+                      <div className="pt-1 border-t border-[#2b2345] space-y-1">
                         {geneticsReport.headOdds.map((o) => (
                           <div key={o.id} className="flex items-center justify-between font-mono text-[11px]">
-                            <span className="text-slate-200">
+                            <span className="text-[#f8f1dc]">
                               {o.id} ({HEAD_CATALOG[o.id as DragonEntity['head']].breathShape})
                             </span>
                             <span className="text-emerald-400 font-bold">{o.pct}%</span>
@@ -1393,24 +1390,24 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                     </div>
 
                     {/* Axis W: Propulsion & Dormant Wake */}
-                    <div className="p-2.5 bg-slate-900 border border-slate-800 rounded space-y-1.5">
-                      <span className="text-[11px] font-bold text-amber-300 uppercase block">
-                        Axis W · Propulsion &amp; Dormant
+                    <div className="p-2.5 bg-[#0d0a1a] border-2 border-[#3a2f59] space-y-1.5">
+                      <span className="font-arcade text-[7px] text-amber-300 uppercase block">
+                        Axis W · Wings
                       </span>
-                      <div className="text-[11px] text-slate-300">
+                      <div className="text-[11px] text-[#d4c8ae]">
                         <div>
-                          Sire: <strong>{PROPULSION_CATALOG[sire.propulsion].name}</strong> (Dormant:{' '}
+                          Sire: <strong className="text-[#f8f1dc]">{PROPULSION_CATALOG[sire.propulsion].name}</strong> (Dormant:{' '}
                           {PROPULSION_CATALOG[sire.dormantPropulsion].name})
                         </div>
                         <div>
-                          Dam: <strong>{PROPULSION_CATALOG[dam.propulsion].name}</strong> (Dormant:{' '}
+                          Dam: <strong className="text-[#f8f1dc]">{PROPULSION_CATALOG[dam.propulsion].name}</strong> (Dormant:{' '}
                           {PROPULSION_CATALOG[dam.dormantPropulsion].name})
                         </div>
                       </div>
-                      <div className="pt-1 border-t border-slate-800 space-y-1">
+                      <div className="pt-1 border-t border-[#2b2345] space-y-1">
                         {geneticsReport.propulsionOdds.map((o) => (
                           <div key={o.id} className="flex items-center justify-between font-mono text-[11px]">
-                            <span className="text-slate-200 truncate">
+                            <span className="text-[#f8f1dc] truncate">
                               {o.id} ({PROPULSION_CATALOG[o.id as DragonEntity['propulsion']].name})
                             </span>
                             <span className="text-emerald-400 font-bold">{o.pct}%</span>
@@ -1427,23 +1424,23 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
           {/* Right 4 Columns: Incubating Eggs with Live Sand+PixelFX Egg Sprites + Crypt Remains & Necromancy */}
           <div className="col-span-4 space-y-4">
             {/* Hatchery Incubating Eggs */}
-            <div className="p-4 bg-slate-900 border border-slate-800 rounded-md space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="p-4 arcade-panel space-y-3">
+              <div className="flex items-center justify-between border-b border-[#3a2f59] pb-2">
                 <div>
-                  <h2 className="text-sm font-bold tracking-wider text-amber-400 uppercase">
-                    Hatchery Nest &amp; Egg Sprites
+                  <h2 className="font-arcade text-[10px] text-amber-300 uppercase">
+                    HATCHERY NESTS
                   </h2>
-                  <span className="text-xs text-slate-400">
-                    Each egg renders its elemental shell &amp; PixelFX `spawn/egg-hatch` aura.
+                  <span className="text-xs text-[#afa48f] block mt-0.5">
+                    Incubating dragon eggs ready to join your roster.
                   </span>
                 </div>
-                <span className="text-xs font-mono text-amber-300">
-                  {settlement.hatcheryEggs.length}/{spec.maxEggs} Nests
+                <span className="text-xs font-mono font-bold text-amber-300">
+                  {settlement.hatcheryEggs.length}/{spec.maxEggs}
                 </span>
               </div>
 
               {settlement.hatcheryEggs.length === 0 ? (
-                <div className="p-3 bg-slate-950 border border-slate-800 rounded text-xs text-slate-400">
+                <div className="p-3 arcade-subpanel text-xs text-[#afa48f]">
                   No eggs currently incubating. Splice a fertile Sire &amp; Dam pair to lay an egg.
                 </div>
               ) : (
@@ -1451,9 +1448,9 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                   {settlement.hatcheryEggs.map((egg) => (
                     <div
                       key={egg.id}
-                      className="p-3 bg-slate-950 border border-amber-500/30 rounded-md flex items-center gap-3"
+                      className="p-3 arcade-subpanel border-amber-500/50 flex items-center gap-3"
                     >
-                      <div className="w-24 h-18 rounded border border-slate-800 bg-slate-900 overflow-hidden shrink-0">
+                      <div className="w-24 h-18 arcade-screen-bezel overflow-hidden shrink-0">
                         <SandEggSpriteStage
                           color={egg.offspringTemplate.color}
                           secondaryColor={egg.offspringTemplate.secondaryColor}
@@ -1467,20 +1464,16 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                           <span className="font-bold text-amber-200 truncate">
                             {egg.offspringTemplate.name} Egg
                           </span>
-                          <span className="px-1.5 py-0.5 font-mono text-[11px] font-bold text-emerald-300 bg-emerald-950/80 border border-emerald-500/30 rounded">
-                            {egg.turnsRemaining}d left
+                          <span className="px-1.5 py-0.5 font-mono text-[11px] font-bold text-emerald-300 bg-[#0b2416] border border-emerald-500/50">
+                            {egg.turnsRemaining}d
                           </span>
                         </div>
-                        <span className="text-slate-400 block">
+                        <span className="text-[#afa48f] block">
                           Parents: {egg.sireName} × {egg.damName}
                         </span>
-                        <span className="text-[11px] font-mono text-slate-300 block">
-                          Genes: {egg.offspringTemplate.body} · {egg.offspringTemplate.color} ·{' '}
+                        <span className="text-[11px] font-mono text-[#d4c8ae] block">
+                          {egg.offspringTemplate.body} · {egg.offspringTemplate.color} ·{' '}
                           {egg.offspringTemplate.head} · {egg.offspringTemplate.propulsion}
-                        </span>
-                        <span className="text-[10px] font-mono text-sky-300 block">
-                          Dormant: {COLOR_CATALOG[egg.offspringTemplate.dormantColor].name} /{' '}
-                          {PROPULSION_CATALOG[egg.offspringTemplate.dormantPropulsion].name}
                         </span>
                       </div>
                     </div>
@@ -1489,19 +1482,19 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
               )}
             </div>
 
-            {/* Lair Crypt & Four-Way Bone Fate Necromancy (Section 4.5 & Invariant P1) */}
-            <div className="p-4 bg-slate-900 border border-slate-800 rounded-md space-y-3">
-              <div className="flex items-center justify-between gap-3">
+            {/* Lair Crypt & Four-Way Bone Fate Necromancy */}
+            <div className="p-4 arcade-panel space-y-3">
+              <div className="flex items-center justify-between gap-3 border-b border-[#3a2f59] pb-2">
                 <div>
-                  <h2 className="text-sm font-bold tracking-wider text-purple-300 uppercase">
-                    Crypt Ossuary &amp; Skeleton Reanimation (P1)
+                  <h2 className="font-arcade text-[10px] text-purple-300 uppercase">
+                    CRYPT OSSUARY
                   </h2>
-                  <span className="text-xs font-mono text-slate-400">
-                    Bulk Bone: {settlement.treasury.bulkDragonBone} · Darkness Gems:{' '}
+                  <span className="text-xs font-mono text-[#afa48f] block mt-0.5">
+                    Bulk Bone: {settlement.treasury.bulkDragonBone} · Dark Gems:{' '}
                     {settlement.treasury.gems['GEM-06']}
                   </span>
                 </div>
-                <div className="w-20 h-13 rounded border border-slate-800 bg-slate-950 overflow-hidden shrink-0">
+                <div className="w-20 h-13 arcade-screen-bezel overflow-hidden shrink-0">
                   <PixelFxStage
                     effectId="shadow/necro-skulls"
                     pixelWidth={96}
@@ -1512,18 +1505,18 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
 
               <div className="space-y-2">
                 {settlement.cryptRemains.length === 0 ? (
-                  <p className="text-xs text-slate-400">
-                    No Intact Remains stored. Slay living rival dragons and swallow their bones to reanimate preserving exact genetics, break down for Bulk Bone, or consecrate/desecrate at Planar POIs.
+                  <p className="text-xs text-[#afa48f]">
+                    No Intact Remains stored. Slay living rival dragons and swallow their bones to reanimate, break down for Bulk Bone, or consecrate/desecrate at Planar POIs.
                   </p>
                 ) : (
                   settlement.cryptRemains.map((rem: IntactRemains) => (
                     <div
                       key={rem.id}
-                      className="p-2.5 bg-slate-950 border border-slate-800 rounded space-y-2 text-xs"
+                      className="p-2.5 arcade-subpanel space-y-2 text-xs"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <div className="w-12 h-10 rounded border border-slate-800 bg-slate-900 overflow-hidden shrink-0">
+                          <div className="w-12 h-10 arcade-screen-bezel overflow-hidden shrink-0">
                             <SandResourceSpriteStage
                               item={{
                                 id: rem.id,
@@ -1537,11 +1530,11 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                             />
                           </div>
                           <div className="min-w-0">
-                            <span className="font-bold text-slate-100 block truncate">
+                            <span className="font-bold text-[#f8f1dc] block truncate">
                               {rem.dragonName} (Lv.{rem.level} {BODY_CATALOG[rem.body].name})
                             </span>
-                            <span className="text-[11px] font-mono text-slate-400">
-                              Genes: {rem.body} · {rem.head} · {rem.propulsion} · {rem.weight}wt
+                            <span className="text-[11px] font-mono text-[#afa48f]">
+                              {rem.body} · {rem.head} · {rem.propulsion} · {rem.weight}wt
                             </span>
                           </div>
                         </div>
@@ -1554,16 +1547,16 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                             settlement.garrisonDragons.length >= spec.maxDragons
                           }
                           onClick={() => onReanimateIntactRemains(rem.id)}
-                          className="px-2.5 py-1 font-semibold text-purple-200 bg-slate-800 border border-purple-500/40 rounded hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                          className="arcade-btn arcade-btn-violet px-2.5 py-1 text-[8px]"
                         >
-                          Reanimate Skeleton (1 Dark Gem)
+                          Reanimate (1 Gem)
                         </button>
                         <button
                           type="button"
                           onClick={() => onBreakDownIntactRemains(rem.id)}
-                          className="px-2.5 py-1 font-semibold text-amber-200 bg-slate-800 border border-amber-500/30 rounded hover:bg-slate-700 cursor-pointer"
+                          className="arcade-btn arcade-btn-stone px-2.5 py-1 text-[8px] text-amber-200"
                         >
-                          Break Down (+{rem.level * 2} Bone)
+                          +{rem.level * 2} Bone
                         </button>
                       </div>
                     </div>
@@ -1572,9 +1565,9 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
               </div>
 
               {/* Scratch-Built Skeleton Assembly */}
-              <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs">
-                  <span>Scratch Skeleton Lv:</span>
+              <div className="pt-2 border-t border-[#3a2f59] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-mono">
+                  <span>Scratch Lv:</span>
                   <input
                     type="number"
                     min={1}
@@ -1583,7 +1576,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                     onChange={(e) =>
                       setScratchLevel(Math.max(1, Math.min(10, Number(e.target.value))))
                     }
-                    className="w-14 p-1 bg-slate-950 border border-slate-700 rounded text-center font-mono"
+                    className="w-14 p-1 bg-[#0d0a1a] border-2 border-[#453a63] text-center font-mono text-[#f8f1dc]"
                   />
                 </div>
                 <button
@@ -1594,9 +1587,9 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                     settlement.garrisonDragons.length >= spec.maxDragons
                   }
                   onClick={() => onAssembleScratchSkeleton(scratchLevel)}
-                  className="px-3 py-1.5 text-xs font-semibold text-purple-200 bg-slate-800 border border-purple-500/40 rounded hover:bg-slate-700 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                  className="arcade-btn arcade-btn-violet px-2.5 py-1.5 text-[8px]"
                 >
-                  Assemble ({scratchLevel * 4} Bone + 1 Dark Gem)
+                  Assemble ({scratchLevel * 4}B + 1G)
                 </button>
               </div>
             </div>
@@ -1608,25 +1601,25 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
           TAB 3: ROYAL CAPTIVES, FACTION DYNASTY, LEFT & RIGHT WEAPON CRAFTING & INVENTORY
          ===================================================================== */}
       {activeTab === 'TAB_DYNASTY_FORGE_INVENTORY' && (
-        <div className="grid flex-1 grid-cols-12 gap-5 p-6 overflow-y-auto">
+        <div className="grid flex-1 grid-cols-12 gap-5 p-5 overflow-y-auto">
           {/* Column 1 (4 Cols): Faction Dynasty Leader, Royal Court & 1:1 Bonding + Hostage Dungeon Captives */}
           <div className="col-span-4 space-y-4">
             {/* Faction Dynasty & Royal Court */}
-            <div className="p-4 bg-slate-900 border border-slate-800 rounded-md space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="p-4 arcade-panel space-y-3">
+              <div className="flex items-center justify-between border-b border-[#3a2f59] pb-2">
                 <div>
-                  <h2 className="text-sm font-bold tracking-wider text-amber-400 uppercase">
-                    Faction Dynasty &amp; 1:1 Dragon-Bonding (P9)
+                  <h2 className="font-arcade text-[10px] text-amber-300 uppercase">
+                    ROYAL COURT &amp; BONDING
                   </h2>
-                  <span className="text-xs text-slate-400">
-                    Royal Court {settlement.royalCourt.length}/{spec.maxRoyals} · Atomic Bond &amp; Recapture Rules
+                  <span className="text-xs text-[#afa48f] block mt-0.5">
+                    Court {settlement.royalCourt.length}/{spec.maxRoyals} · 1:1 Dragon-Bonding
                   </span>
                 </div>
               </div>
 
               {/* Faction Leader Dragon Knight Card with Live Sand+PixelFX Portrait */}
-              <div className="p-3 bg-slate-950 border border-amber-500/40 rounded-md flex items-center gap-3">
-                <div className="w-20 h-16 rounded border border-amber-500/40 bg-slate-900 overflow-hidden shrink-0">
+              <div className="p-3 arcade-subpanel border-amber-500/60 flex items-center gap-3">
+                <div className="w-20 h-16 arcade-screen-bezel overflow-hidden shrink-0">
                   <SandRoyalPortraitStage
                     loadout={playerFaction.knight.loadout}
                     bannerHex={playerFaction.bannerHex}
@@ -1635,19 +1628,19 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                   />
                 </div>
                 <div className="min-w-0 flex-1 text-xs space-y-0.5">
-                  <span className="text-[10px] font-mono text-amber-400 uppercase block">
-                    Sovereign Dragon Knight Leader
+                  <span className="font-arcade text-[7px] text-amber-300 uppercase block">
+                    Sovereign Dragon Knight
                   </span>
-                  <span className="text-sm font-bold text-slate-100 block truncate">
+                  <span className="text-sm font-bold text-[#f8f1dc] block truncate">
                     {playerFaction.knight.name}
                   </span>
-                  <span className="text-[11px] text-slate-400 block">
+                  <span className="text-[11px] text-[#afa48f] block">
                     Right: {MATERIAL_CATALOG[playerFaction.knight.loadout.weaponMaterial].name}{' '}
                     {WEAPON_CATALOG[playerFaction.knight.loadout.weapon].name} · Left:{' '}
                     {playerFaction.knight.loadout.leftHandElement}{' '}
                     {LEFT_HAND_CATALOG[playerFaction.knight.loadout.leftHandForm].name}
                   </span>
-                  <span className="text-[11px] text-slate-400 block">
+                  <span className="text-[11px] text-[#afa48f] block">
                     Armour: {MATERIAL_CATALOG[playerFaction.knight.loadout.armourMaterial].name}{' '}
                     {ARMOUR_CATALOG[playerFaction.knight.loadout.armour].name} ·{' '}
                     {HELMET_CATALOG[playerFaction.knight.loadout.helmet].name}
@@ -1664,9 +1657,9 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                   return (
                     <div
                       key={royal.id}
-                      className="p-2.5 bg-slate-950 border border-slate-800 rounded-md flex items-center gap-3 text-xs"
+                      className="p-2.5 arcade-subpanel flex items-center gap-3 text-xs"
                     >
-                      <div className="w-18 h-14 rounded border border-slate-800 bg-slate-900 overflow-hidden shrink-0">
+                      <div className="w-18 h-14 arcade-screen-bezel overflow-hidden shrink-0">
                         <SandRoyalPortraitStage
                           royal={royal}
                           loadout={royal.loadout}
@@ -1677,7 +1670,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                       </div>
                       <div className="flex-1 min-w-0 space-y-0.5">
                         <div className="flex items-center justify-between">
-                          <span className="font-bold text-slate-100 truncate">
+                          <span className="font-bold text-[#f8f1dc] truncate">
                             {royal.name}
                           </span>
                           <span className="text-[10px] font-mono text-amber-300">
@@ -1690,10 +1683,10 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                         </div>
                         <div className="text-[11px] text-sky-300">
                           {bondedMount
-                            ? `1:1 Bonded Mount: ${bondedMount.name} (Lv.${bondedMount.level})`
+                            ? `Bonded Mount: ${bondedMount.name} (Lv.${bondedMount.level})`
                             : 'Unbonded — Eligible for Arcane Gem Bonding'}
                         </div>
-                        <div className="text-[10px] text-slate-400">
+                        <div className="text-[10px] text-[#afa48f]">
                           Gear: {MATERIAL_CATALOG[royal.loadout.weaponMaterial].name}{' '}
                           {WEAPON_CATALOG[royal.loadout.weapon].name} &amp;{' '}
                           {royal.loadout.leftHandElement}{' '}
@@ -1706,9 +1699,9 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
               </div>
 
               {/* 1:1 Dragon-Bonding Ritual Controls */}
-              <div className="pt-2 border-t border-slate-800 space-y-2">
-                <div className="text-xs font-semibold text-slate-300">
-                  1:1 Magic Gem Dragon-Bonding Ritual (1 Arcane Gem — Stock:{' '}
+              <div className="pt-2 border-t border-[#3a2f59] space-y-2">
+                <div className="text-xs font-semibold text-[#f8f1dc]">
+                  Dragon-Bonding Ritual (1 Arcane Gem — Stock:{' '}
                   {settlement.treasury.gems['GEM-07']})
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -1716,7 +1709,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                     aria-label="Select Royal to Bond"
                     value={bondRoyalId}
                     onChange={(e) => setBondRoyalId(e.target.value)}
-                    className="p-1.5 text-xs bg-slate-950 border border-slate-700 rounded"
+                    className="p-1.5 text-xs bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
                   >
                     {settlement.royalCourt
                       .filter((r) => r.rank !== 'BIO-02' && !r.bondedDragonId)
@@ -1730,7 +1723,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                     aria-label="Select Dragon to Bond"
                     value={bondDragonId}
                     onChange={(e) => setBondDragonId(e.target.value)}
-                    className="p-1.5 text-xs bg-slate-950 border border-slate-700 rounded"
+                    className="p-1.5 text-xs bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
                   >
                     {settlement.garrisonDragons
                       .filter((d) => !d.bondedRoyalId)
@@ -1749,101 +1742,134 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                     settlement.treasury.gems['GEM-07'] < 1
                   }
                   onClick={() => onBondRoyalToDragon(bondRoyalId, bondDragonId, 'GEM-07')}
-                  className="w-full py-1.5 text-xs font-bold text-sky-950 bg-sky-400 rounded hover:bg-sky-300 disabled:opacity-40 cursor-pointer"
+                  className="w-full arcade-btn arcade-btn-cobalt py-2 text-[9px]"
                 >
-                  Bond Royal &amp; Mount (1 Arcane Gem)
+                  Bond Royal &amp; Mount (1 Gem)
                 </button>
               </div>
             </div>
 
             {/* Hostage Dungeon & Royal Captives */}
-            <div className="p-4 bg-slate-900 border border-slate-800 rounded-md space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="p-4 arcade-panel-crimson space-y-3">
+              <div className="flex items-center justify-between border-b border-rose-500/30 pb-2">
                 <div>
-                  <h2 className="text-sm font-bold tracking-wider text-rose-400 uppercase">
-                    Royal Captives &amp; Hostage Dungeon
+                  <h2 className="font-arcade text-[10px] text-rose-300 uppercase">
+                    HOSTAGE DUNGEON
                   </h2>
-                  <span className="text-xs text-slate-400">
-                    Strip Tiaras/Crowns, Ransom for Silver, or Force-Wed into your Dynasty (P9).
+                  <span className="text-xs text-[#afa48f] block mt-0.5">
+                    Feed to Dragons for massive XP, Strip Regalia, Ransom for Silver, or Force-Wed.
                   </span>
                 </div>
-                <span className="text-xs font-mono text-rose-300">
-                  {settlement.hostages.length}/{spec.maxHostages} Cells
+                <span className="text-xs font-mono font-bold text-rose-300">
+                  {settlement.hostages.length}/{spec.maxHostages}
                 </span>
               </div>
 
               {settlement.hostages.length === 0 ? (
-                <div className="p-3 bg-slate-950 border border-slate-800 rounded text-xs text-slate-400">
-                  No captive Royals in Dungeon. Capture rival Dynasty Riders in sorties and Regurgitate them into your Lair to ransom, strip regalia, or force-wed.
+                <div className="p-3 arcade-subpanel text-xs text-[#afa48f]">
+                  No captive Royals in Dungeon. Capture Castle Royal defenders in sorties and Regurgitate them into your Lair to feed to Dragons (+450–650 XP), ransom, strip regalia, or force-wed.
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  {settlement.hostages.map((hostage) => (
-                    <div
-                      key={hostage.id}
-                      className="p-2.5 bg-slate-950 border border-rose-500/30 rounded-md space-y-2 text-xs"
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className="w-18 h-14 rounded border border-slate-800 bg-slate-900 overflow-hidden shrink-0">
-                          <SandRoyalPortraitStage
-                            royal={hostage}
-                            loadout={hostage.loadout}
-                            isHostage={true}
-                            bannerHex={
-                              FACTION_TEMPLATES[hostage.originFactionId]?.bannerHex ?? '#ef4444'
-                            }
-                            width={80}
-                            height={64}
-                          />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between">
-                            <span className="font-bold text-slate-100 truncate">
-                              {hostage.name}
-                            </span>
-                            <span className="text-amber-300 font-mono text-[11px]">
-                              {hostage.hasTiara ? 'Wearing Tiara' : 'Stripped'}
+                  {settlement.garrisonDragons.length > 0 && (
+                    <div className="flex items-center gap-2 p-2 arcade-subpanel border-amber-500/40 text-xs">
+                      <span className="font-arcade text-[7px] text-amber-300 uppercase whitespace-nowrap">
+                        FEED TO:
+                      </span>
+                      <select
+                        aria-label="Select Dragon to Feed Captive Royal"
+                        value={resolvedHostageFeedDragonId}
+                        onChange={(e) => setHostageFeedDragonId(e.target.value)}
+                        className="flex-1 p-1 bg-[#0d0a1a] border-2 border-[#453a63] text-xs text-[#f8f1dc]"
+                      >
+                        {settlement.garrisonDragons.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name} (Lv {d.level} · {d.hp}/{d.maxHp} HP)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {settlement.hostages.map((hostage) => {
+                    const feastXp = calculateRoyalFeastXp(hostage);
+                    return (
+                      <div
+                        key={hostage.id}
+                        className="p-2.5 arcade-subpanel border-rose-500/50 space-y-2 text-xs"
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className="w-18 h-14 arcade-screen-bezel overflow-hidden shrink-0">
+                            <SandRoyalPortraitStage
+                              royal={hostage}
+                              loadout={hostage.loadout}
+                              isHostage={true}
+                              bannerHex={
+                                FACTION_TEMPLATES[hostage.originFactionId]?.bannerHex ?? '#ef4444'
+                              }
+                              width={80}
+                              height={64}
+                            />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-[#f8f1dc] truncate">
+                                {hostage.name}
+                              </span>
+                              <span className="text-amber-300 font-mono text-[11px]">
+                                {hostage.hasTiara ? 'Wearing Tiara' : 'Stripped'}
+                              </span>
+                            </div>
+                            <span className="text-[11px] text-[#afa48f] block">
+                              Origin:{' '}
+                              {FACTION_TEMPLATES[hostage.originFactionId]?.name ??
+                                hostage.originFactionId}
                             </span>
                           </div>
-                          <span className="text-[11px] text-slate-400 block">
-                            Origin:{' '}
-                            {FACTION_TEMPLATES[hostage.originFactionId]?.name ??
-                              hostage.originFactionId}
-                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {resolvedHostageFeedDragonId && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onFeedHostageToDragon(hostage.id, resolvedHostageFeedDragonId)
+                              }
+                              className="arcade-btn arcade-btn-crimson px-2.5 py-1 text-[8px]"
+                            >
+                              Feed Dragon (+{feastXp} XP)
+                            </button>
+                          )}
+                          {hostage.hasTiara && (
+                            <button
+                              type="button"
+                              onClick={() => onStripHostageRegalia(hostage.id)}
+                              className="arcade-btn arcade-btn-gold px-2.5 py-1 text-[8px]"
+                            >
+                              Strip (+5G)
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onRansomHostage(hostage.id)}
+                            className="arcade-btn arcade-btn-emerald px-2.5 py-1 text-[8px]"
+                          >
+                            Ransom (+120S)
+                          </button>
+                          {settlement.royalCourt.length > 0 && (
+                            <button
+                              type="button"
+                              disabled={settlement.treasury.silverCoins < 50}
+                              onClick={() =>
+                                onWedRoyals(settlement.royalCourt[0].id, hostage.id, true)
+                              }
+                              className="arcade-btn arcade-btn-sky px-2.5 py-1 text-[8px]"
+                            >
+                              Force-Wed (50S)
+                            </button>
+                          )}
                         </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {hostage.hasTiara && (
-                          <button
-                            type="button"
-                            onClick={() => onStripHostageRegalia(hostage.id)}
-                            className="px-2.5 py-1 font-semibold text-amber-200 bg-slate-800 rounded hover:bg-slate-700 cursor-pointer"
-                          >
-                            Strip Regalia (+5 Gold)
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => onRansomHostage(hostage.id)}
-                          className="px-2.5 py-1 font-semibold text-emerald-300 bg-slate-800 rounded hover:bg-slate-700 cursor-pointer"
-                        >
-                          Ransom (+120 Silver)
-                        </button>
-                        {settlement.royalCourt.length > 0 && (
-                          <button
-                            type="button"
-                            disabled={settlement.treasury.silverCoins < 50}
-                            onClick={() =>
-                              onWedRoyals(settlement.royalCourt[0].id, hostage.id, true)
-                            }
-                            className="px-2.5 py-1 font-semibold text-rose-300 bg-slate-800 rounded hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
-                          >
-                            Forced Wedding (50 Silver)
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1852,15 +1878,15 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
           {/* Column 2 (4 Cols): Right-Hand Weapon & Armour Forge + Left-Hand Elemental Relic Forge */}
           <div className="col-span-4 space-y-4">
             {/* Forge Recipient Selector */}
-            <div className="p-3 bg-slate-900 border border-amber-500/30 rounded-md flex items-center justify-between gap-3 text-xs">
-              <span className="font-bold text-amber-300 uppercase whitespace-nowrap">
-                Armory Recipient:
+            <div className="p-3 arcade-panel flex items-center justify-between gap-3 text-xs">
+              <span className="font-arcade text-[8px] text-amber-300 uppercase whitespace-nowrap">
+                RECIPIENT:
               </span>
               <select
                 aria-label="Select Armory Recipient"
                 value={forgeRecipientId}
                 onChange={(e) => setForgeRecipientId(e.target.value)}
-                className="flex-1 p-1.5 bg-slate-950 border border-slate-700 rounded text-xs"
+                className="flex-1 p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-xs text-[#f8f1dc]"
               >
                 <option value="KNIGHT">
                   {playerFaction.knight.name} (Dragon Knight Leader)
@@ -1876,17 +1902,17 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
             </div>
 
             {/* Right-Hand Weapon & Armour Metallurgy Forge */}
-            <div className="p-4 bg-slate-900 border border-slate-800 rounded-md space-y-3">
-              <div className="flex items-center justify-between gap-3">
+            <div className="p-4 arcade-panel space-y-3">
+              <div className="flex items-center justify-between gap-3 border-b border-[#3a2f59] pb-2">
                 <div>
-                  <h2 className="text-sm font-bold tracking-wider text-amber-400 uppercase">
-                    Right-Hand Weapon &amp; Armour Forge
+                  <h2 className="font-arcade text-[10px] text-amber-300 uppercase">
+                    WEAPON &amp; ARMOUR FORGE
                   </h2>
-                  <span className="text-[11px] font-mono text-orange-300">
-                    PixelFX: {WEAPON_PIXELFX[forgeRightWeapon]}
+                  <span className="text-xs text-[#afa48f] block mt-0.5">
+                    {WEAPON_CATALOG[forgeRightWeapon].name} · {MATERIAL_CATALOG[forgeRightMaterial].name}
                   </span>
                 </div>
-                <div className="w-28 h-16 rounded border border-amber-500/40 bg-slate-950 overflow-hidden shrink-0">
+                <div className="w-26 h-16 arcade-screen-bezel overflow-hidden shrink-0">
                   <PixelFxStage
                     effectId={WEAPON_PIXELFX[forgeRightWeapon]}
                     pixelWidth={128}
@@ -1898,8 +1924,8 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
 
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div>
-                  <label className="text-slate-400 block mb-1" htmlFor="forge-rh-weapon">
-                    Right-Hand Weapon (WP-01..04)
+                  <label className="text-[#afa48f] block mb-1" htmlFor="forge-rh-weapon">
+                    Right-Hand Weapon
                   </label>
                   <select
                     id="forge-rh-weapon"
@@ -1908,7 +1934,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                       setForgeRightWeapon(e.target.value as WeaponSlotId);
                       setForgeReplayKey((k) => k + 1);
                     }}
-                    className="w-full p-1.5 bg-slate-950 border border-slate-700 rounded"
+                    className="w-full p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
                   >
                     {Object.values(WEAPON_CATALOG).map((w) => (
                       <option key={w.id} value={w.id}>
@@ -1919,8 +1945,8 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-slate-400 block mb-1" htmlFor="forge-rh-mat">
-                    Metallurgy / Bone Tier (MAT-01..04)
+                  <label className="text-[#afa48f] block mb-1" htmlFor="forge-rh-mat">
+                    Metallurgy / Bone Tier
                   </label>
                   <select
                     id="forge-rh-mat"
@@ -1929,7 +1955,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                       setForgeRightMaterial(e.target.value as MaterialSlotId);
                       setForgeReplayKey((k) => k + 1);
                     }}
-                    className="w-full p-1.5 bg-slate-950 border border-slate-700 rounded"
+                    className="w-full p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
                   >
                     {Object.values(MATERIAL_CATALOG).map((m) => (
                       <option key={m.id} value={m.id}>
@@ -1940,14 +1966,14 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-slate-400 block mb-1" htmlFor="forge-armour">
-                    Rider Armour Chassis (A-01..04)
+                  <label className="text-[#afa48f] block mb-1" htmlFor="forge-armour">
+                    Rider Armour
                   </label>
                   <select
                     id="forge-armour"
                     value={forgeArmour}
                     onChange={(e) => setForgeArmour(e.target.value as ArmourSlotId)}
-                    className="w-full p-1.5 bg-slate-950 border border-slate-700 rounded"
+                    className="w-full p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
                   >
                     {Object.values(ARMOUR_CATALOG).map((a) => (
                       <option key={a.id} value={a.id}>
@@ -1958,14 +1984,14 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-slate-400 block mb-1" htmlFor="forge-helmet">
-                    Helmet / Regalia (H-01..04)
+                  <label className="text-[#afa48f] block mb-1" htmlFor="forge-helmet">
+                    Helmet / Regalia
                   </label>
                   <select
                     id="forge-helmet"
                     value={forgeHelmet}
                     onChange={(e) => setForgeHelmet(e.target.value as HelmetSlotId)}
-                    className="w-full p-1.5 bg-slate-950 border border-slate-700 rounded"
+                    className="w-full p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
                   >
                     {Object.values(HELMET_CATALOG)
                       .filter((h) => !h.isCrown)
@@ -1978,7 +2004,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                 </div>
               </div>
 
-              <div className="p-2 bg-slate-950 border border-slate-800 rounded text-[11px] text-slate-300 flex items-center justify-between">
+              <div className="p-2 arcade-subpanel text-[11px] text-[#d4c8ae] flex items-center justify-between">
                 <span>
                   {WEAPON_CATALOG[forgeRightWeapon].description}
                 </span>
@@ -2000,24 +2026,24 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                   );
                   setForgeReplayKey((k) => k + 1);
                 }}
-                className="w-full py-2 text-xs font-bold text-slate-950 uppercase bg-amber-400 rounded hover:bg-amber-300 cursor-pointer"
+                className="w-full arcade-btn arcade-btn-gold py-2 text-[9px]"
               >
-                Forge &amp; Equip Right-Hand Weapon &amp; Armour
+                Forge &amp; Equip Right-Hand Gear
               </button>
             </div>
 
             {/* Left-Hand Elemental Relic Forge */}
-            <div className="p-4 bg-slate-900 border border-slate-800 rounded-md space-y-3">
-              <div className="flex items-center justify-between gap-3">
+            <div className="p-4 arcade-panel space-y-3">
+              <div className="flex items-center justify-between gap-3 border-b border-[#3a2f59] pb-2">
                 <div>
-                  <h2 className="text-sm font-bold tracking-wider text-sky-400 uppercase">
-                    Left-Hand Elemental Relic Forge
+                  <h2 className="font-arcade text-[10px] text-sky-300 uppercase">
+                    LEFT-HAND RELIC FORGE
                   </h2>
-                  <span className="text-[11px] font-mono text-sky-300">
-                    PixelFX: {LEFT_HAND_PIXELFX[forgeLeftForm]}
+                  <span className="text-xs text-[#afa48f] block mt-0.5">
+                    {forgeLeftElement} {LEFT_HAND_CATALOG[forgeLeftForm].name}
                   </span>
                 </div>
-                <div className="w-28 h-16 rounded border border-sky-500/40 bg-slate-950 overflow-hidden shrink-0">
+                <div className="w-26 h-16 arcade-screen-bezel overflow-hidden shrink-0">
                   <PixelFxStage
                     effectId={LEFT_HAND_PIXELFX[forgeLeftForm]}
                     pixelWidth={128}
@@ -2029,7 +2055,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
 
               <div className="grid grid-cols-3 gap-2 text-xs">
                 <div>
-                  <label className="text-slate-400 block mb-1" htmlFor="forge-lh-form">
+                  <label className="text-[#afa48f] block mb-1" htmlFor="forge-lh-form">
                     Relic Form
                   </label>
                   <select
@@ -2040,7 +2066,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                       setForgeLeftForm(e.target.value as LeftHandFormId);
                       setForgeReplayKey((k) => k + 1);
                     }}
-                    className="w-full p-1.5 bg-slate-950 border border-slate-700 rounded"
+                    className="w-full p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
                   >
                     {Object.values(LEFT_HAND_CATALOG).map((lh) => (
                       <option key={lh.id} value={lh.id}>
@@ -2050,7 +2076,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="text-slate-400 block mb-1" htmlFor="forge-lh-elem">
+                  <label className="text-[#afa48f] block mb-1" htmlFor="forge-lh-elem">
                     Gem Element
                   </label>
                   <select
@@ -2061,7 +2087,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                       setForgeLeftElement(e.target.value as GemElement);
                       setForgeReplayKey((k) => k + 1);
                     }}
-                    className="w-full p-1.5 bg-slate-950 border border-slate-700 rounded"
+                    className="w-full p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
                   >
                     {Object.values(GEM_CATALOG).map((g) => (
                       <option key={g.id} value={g.element}>
@@ -2071,8 +2097,8 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="text-slate-400 block mb-1" htmlFor="forge-lh-mat">
-                    Frame Material
+                  <label className="text-[#afa48f] block mb-1" htmlFor="forge-lh-mat">
+                    Frame Tier
                   </label>
                   <select
                     id="forge-lh-mat"
@@ -2082,7 +2108,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                       setForgeLeftMaterial(e.target.value as MaterialSlotId);
                       setForgeReplayKey((k) => k + 1);
                     }}
-                    className="w-full p-1.5 bg-slate-950 border border-slate-700 rounded"
+                    className="w-full p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
                   >
                     {Object.values(MATERIAL_CATALOG).map((m) => (
                       <option key={m.id} value={m.id}>
@@ -2093,8 +2119,8 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                 </div>
               </div>
 
-              <div className="p-2 bg-slate-950 border border-slate-800 rounded text-[11px] text-slate-300">
-                Requires 1 {forgeLeftElement} Magic Gem + {MATERIAL_CATALOG[forgeLeftMaterial].name}{' '}
+              <div className="p-2 arcade-subpanel text-[11px] text-[#d4c8ae]">
+                Requires 1 {forgeLeftElement} Gem + {MATERIAL_CATALOG[forgeLeftMaterial].name}{' '}
                 Frame + 1{' '}
                 <strong>
                   {INGREDIENT_CATALOG[LEFT_HAND_CATALOG[forgeLeftForm].secondaryIng].name}
@@ -2119,23 +2145,23 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                   );
                   setForgeReplayKey((k) => k + 1);
                 }}
-                className="w-full py-2 text-xs font-bold text-slate-950 uppercase bg-sky-400 rounded hover:bg-sky-300 cursor-pointer"
+                className="w-full arcade-btn arcade-btn-cobalt py-2 text-[9px]"
               >
                 Forge &amp; Equip Left-Hand Relic
               </button>
             </div>
           </div>
 
-          {/* Column 3 (4 Cols): Lair Treasury Inventory with Live Sand+PixelFX Resource Sprites */}
+          {/* Column 3 (4 Cols): Lair Treasury Inventory */}
           <div className="col-span-4 space-y-4">
-            <div className="p-4 bg-slate-900 border border-slate-800 rounded-md space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="p-4 arcade-panel space-y-3">
+              <div className="flex items-center justify-between border-b border-[#3a2f59] pb-2">
                 <div>
-                  <h2 className="text-sm font-bold tracking-wider text-amber-400 uppercase">
-                    Lair Treasury &amp; Sand Sprite Inventory
+                  <h2 className="font-arcade text-[10px] text-amber-300 uppercase">
+                    TREASURY &amp; HOARD VAULT
                   </h2>
-                  <p className="text-xs text-slate-400">
-                    Invulnerable Metals, Elemental Nova Gems, Live Wool Sheep, Bulk Bone, Crafting Ingredients &amp; Sovereign Crowns.
+                  <p className="text-xs text-[#afa48f] mt-0.5">
+                    Metals, Elemental Gems, Pastured Sheep, Bulk Bone &amp; Sovereign Crowns.
                   </p>
                 </div>
               </div>
@@ -2191,9 +2217,9 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                 ].map((entry) => (
                   <div
                     key={entry.label}
-                    className="p-2 bg-slate-950 border border-slate-800 rounded flex items-center gap-2.5 text-xs"
+                    className="p-2 arcade-subpanel flex items-center gap-2.5 text-xs"
                   >
-                    <div className="w-14 h-11 rounded border border-slate-800 bg-slate-900 overflow-hidden shrink-0">
+                    <div className="w-14 h-11 arcade-screen-bezel overflow-hidden shrink-0">
                       <SandResourceSpriteStage
                         item={entry.item}
                         width={64}
@@ -2201,7 +2227,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                       />
                     </div>
                     <div className="min-w-0">
-                      <span className="text-[11px] text-slate-400 block truncate">
+                      <span className="text-[11px] text-[#afa48f] block truncate">
                         {entry.label}
                       </span>
                       <strong className="text-xs font-mono text-amber-300 block">
@@ -2214,8 +2240,8 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
 
               {/* 2. 8 Elemental Magic Gems Grid with Live Sand Crystal Sprites */}
               <div className="space-y-1.5">
-                <span className="text-xs font-bold text-slate-300 uppercase block">
-                  8 Elemental Magic Gems (Relic Forge, Bonding &amp; Joust Energy Novas)
+                <span className="font-arcade text-[8px] text-amber-200 uppercase block">
+                  8 ELEMENTAL MAGIC GEMS
                 </span>
                 <div className="grid grid-cols-4 gap-1.5">
                   {Object.values(GEM_CATALOG).map((gem) => {
@@ -2223,9 +2249,9 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                     return (
                       <div
                         key={gem.id}
-                        className="p-1.5 bg-slate-950 border border-slate-800 rounded text-center space-y-1"
+                        className="p-1.5 arcade-subpanel text-center space-y-1"
                       >
-                        <div className="w-full h-10 rounded bg-slate-900 overflow-hidden">
+                        <div className="w-full h-10 arcade-screen-bezel overflow-hidden">
                           <SandResourceSpriteStage
                             item={{
                               id: `inv-${gem.id}`,
@@ -2239,7 +2265,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                             height={42}
                           />
                         </div>
-                        <span className="text-[10px] font-semibold text-slate-200 block truncate">
+                        <span className="text-[10px] font-semibold text-[#f8f1dc] block truncate">
                           {gem.element}
                         </span>
                         <span className="text-xs font-mono font-bold text-amber-300 block">
@@ -2251,10 +2277,10 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                 </div>
               </div>
 
-              {/* 3. Secondary Crafting Ingredients & Sovereign Crowns Registry (Invariant P2) */}
-              <div className="space-y-1.5 pt-1 border-t border-slate-800">
-                <span className="text-xs font-bold text-slate-300 uppercase block">
-                  Crafting Ingredients &amp; Sovereign Crown Vault (P2)
+              {/* 3. Secondary Crafting Ingredients & Sovereign Crowns Registry */}
+              <div className="space-y-1.5 pt-2 border-t border-[#3a2f59]">
+                <span className="font-arcade text-[8px] text-amber-200 uppercase block">
+                  INGREDIENTS &amp; CROWN VAULT
                 </span>
                 <div className="grid grid-cols-2 gap-1.5 text-xs">
                   {(Object.keys(INGREDIENT_CATALOG) as IngredientSlotId[]).map((ingId) => {
@@ -2262,9 +2288,9 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                     return (
                       <div
                         key={ingId}
-                        className="p-2 bg-slate-950 border border-slate-800 rounded flex items-center justify-between"
+                        className="p-2 arcade-subpanel flex items-center justify-between"
                       >
-                        <span className="text-slate-300">{ing.name}</span>
+                        <span className="text-[#f8f1dc]">{ing.name}</span>
                         <strong className="font-mono text-emerald-400">
                           ×{settlement.treasury.ingredients[ingId]}
                         </strong>
@@ -2284,9 +2310,9 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                     .map((crown) => (
                       <div
                         key={crown.id}
-                        className="p-2 bg-slate-950 border border-amber-500/40 rounded flex items-center gap-2.5 text-xs"
+                        className="p-2 arcade-subpanel border-amber-500/60 flex items-center gap-2.5 text-xs"
                       >
-                        <div className="w-12 h-10 rounded border border-amber-500/30 bg-slate-900 overflow-hidden shrink-0">
+                        <div className="w-12 h-10 arcade-screen-bezel overflow-hidden shrink-0">
                           <SandResourceSpriteStage
                             item={{
                               id: crown.id,
@@ -2303,7 +2329,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                           <span className="font-bold text-amber-300 block truncate">
                             {crown.name}
                           </span>
-                          <span className="text-[10px] font-mono text-slate-400 block">
+                          <span className="text-[10px] font-mono text-[#afa48f] block">
                             Status: {crown.location.type} · Linked Castle: {crown.linkedCastleId}
                           </span>
                         </div>
