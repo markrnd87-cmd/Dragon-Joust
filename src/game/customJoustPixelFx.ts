@@ -1822,3 +1822,297 @@ export function createCustomBiomeWeatherPixelFxModule(
   };
 }
 
+// ============================================================================
+// 7. HITBOX-LOCKED REACTION PIXELFX & SPATIAL COALESCER (SECTION 11)
+// ============================================================================
+
+export type { ReactionBurstKind } from '../simulation/WorkbookSandMatrix';
+import type { ReactionBurstKind } from '../simulation/WorkbookSandMatrix';
+
+/** 300x170 sand grid -> 1200x680 combat arena */
+export const SAND_TO_CANVAS_SCALE = 4;
+
+export interface ReactionPixelFxConfig {
+  kind: ReactionBurstKind;
+  displayName: string;
+  /** Radius in 300x170 sand grid cells */
+  sandRadiusCells: number;
+  /** Exact combat hitbox radius in 1200x680 canvas pixels (sandRadiusCells * 4) */
+  hitboxRadiusPx: number;
+  durationMs: number;
+  baseDamage: number;
+  poiseDamage: number;
+  knockbackImpulse: number;
+  cameraShakePx: number;
+}
+
+export const REACTION_PIXELFX_CONFIGS: Record<ReactionBurstKind, ReactionPixelFxConfig> = {
+  NAPALM_POP: {
+    kind: 'NAPALM_POP',
+    displayName: 'Napalm Flash',
+    sandRadiusCells: 6,
+    hitboxRadiusPx: 24,
+    durationMs: 220,
+    baseDamage: 14,
+    poiseDamage: 18,
+    knockbackImpulse: 140,
+    cameraShakePx: 2,
+  },
+  SPARK_OIL_BLAST: {
+    kind: 'SPARK_OIL_BLAST',
+    displayName: 'Spark-Oil Detonation',
+    sandRadiusCells: 8,
+    hitboxRadiusPx: 32,
+    durationMs: 260,
+    baseDamage: 22,
+    poiseDamage: 28,
+    knockbackImpulse: 210,
+    cameraShakePx: 3,
+  },
+  FUME_BURST: {
+    kind: 'FUME_BURST',
+    displayName: 'Volatile Fume Ignition',
+    sandRadiusCells: 10,
+    hitboxRadiusPx: 40,
+    durationMs: 300,
+    baseDamage: 26,
+    poiseDamage: 32,
+    knockbackImpulse: 240,
+    cameraShakePx: 4,
+  },
+  ECLIPSE_FLASH: {
+    kind: 'ECLIPSE_FLASH',
+    displayName: 'Celestial Eclipse',
+    sandRadiusCells: 12,
+    hitboxRadiusPx: 48,
+    durationMs: 340,
+    baseDamage: 34,
+    poiseDamage: 45,
+    knockbackImpulse: 310,
+    cameraShakePx: 5,
+  },
+  OBSIDIAN_CRUST: {
+    kind: 'OBSIDIAN_CRUST',
+    displayName: 'Thermal Quench',
+    sandRadiusCells: 5,
+    hitboxRadiusPx: 20,
+    durationMs: 180,
+    baseDamage: 8,
+    poiseDamage: 15,
+    knockbackImpulse: 90,
+    cameraShakePx: 1,
+  },
+};
+
+export const CELESTIAL_ECLIPSE_COLORS = {
+  coreFill: '#1B0C2E',
+  innerRing: '#7A3EB1',
+  outerCorona: '#FFF4B8',
+  sparkle: '#FFFFFF',
+} as const;
+
+export interface ActiveReactionBurst {
+  id: number;
+  kind: ReactionBurstKind;
+  /** Center X in 300x170 sand grid coordinates */
+  sandX: number;
+  /** Center Y in 300x170 sand grid coordinates */
+  sandY: number;
+  /** Spawn timestamp in simulation milliseconds */
+  spawnedAtMs: number;
+  /** Owner ID (0 = environment/neutral, 1 = player, 2 = enemy) */
+  ownerId: number;
+  /** Tracks entity IDs already damaged by this burst so each burst hits at most once */
+  hitEntityIds: Set<string>;
+}
+
+/**
+ * Coalesces cell-level reaction events on a 12x12 sand-cell spatial bucket
+ * with an 80ms cooldown so a burning oil slick produces 1-3 crisp bursts
+ * instead of dozens of overlapping explosions per frame.
+ */
+export class ReactionBurstCoalescer {
+  private lastBurstTimeByBucket = new Map<number, number>();
+  private nextBurstId = 1;
+  private readonly bucketSizeCells = 12;
+  private readonly cooldownMs = 80;
+  private readonly maxBurstsPerFrame = 4;
+
+  public trySpawnBursts(
+    candidates: ReadonlyArray<{ kind: ReactionBurstKind; x: number; y: number; owner: number }>,
+    nowMs: number
+  ): ActiveReactionBurst[] {
+    const spawned: ActiveReactionBurst[] = [];
+
+    for (const c of candidates) {
+      if (spawned.length >= this.maxBurstsPerFrame) break;
+
+      const bx = (c.x / this.bucketSizeCells) | 0;
+      const by = (c.y / this.bucketSizeCells) | 0;
+      const bucketKey = (by << 8) | bx;
+
+      const lastTime = this.lastBurstTimeByBucket.get(bucketKey) ?? -9999;
+      if (nowMs - lastTime < this.cooldownMs) continue;
+
+      this.lastBurstTimeByBucket.set(bucketKey, nowMs);
+      spawned.push({
+        id: this.nextBurstId++,
+        kind: c.kind,
+        sandX: c.x,
+        sandY: c.y,
+        spawnedAtMs: nowMs,
+        ownerId: c.owner,
+        hitEntityIds: new Set<string>(),
+      });
+    }
+
+    return spawned;
+  }
+
+  public reset(): void {
+    this.lastBurstTimeByBucket.clear();
+  }
+}
+
+/**
+ * Pure hitbox evaluation for active reaction bursts against any combatant circle
+ * in 1200x680 canvas coordinates, respecting horizontal arena wrap-around (1200px).
+ */
+export function evaluateReactionBurstHit(
+  burst: ActiveReactionBurst,
+  entityId: string,
+  entityCanvasX: number,
+  entityCanvasY: number,
+  entityHitboxRadiusPx: number,
+  arenaWidthPx = 1200
+): {
+  hit: boolean;
+  damage: number;
+  poiseDamage: number;
+  impulseX: number;
+  impulseY: number;
+} {
+  if (burst.hitEntityIds.has(entityId)) {
+    return { hit: false, damage: 0, poiseDamage: 0, impulseX: 0, impulseY: 0 };
+  }
+
+  const cfg = REACTION_PIXELFX_CONFIGS[burst.kind];
+  const burstCanvasX = burst.sandX * SAND_TO_CANVAS_SCALE;
+  const burstCanvasY = burst.sandY * SAND_TO_CANVAS_SCALE;
+
+  // Shortest wrapped horizontal distance on 1200px wide arena
+  let dx = entityCanvasX - burstCanvasX;
+  if (dx > arenaWidthPx * 0.5) dx -= arenaWidthPx;
+  if (dx < -arenaWidthPx * 0.5) dx += arenaWidthPx;
+
+  const dy = entityCanvasY - burstCanvasY;
+  const distSq = dx * dx + dy * dy;
+  const combinedRadius = cfg.hitboxRadiusPx + entityHitboxRadiusPx;
+
+  if (distSq > combinedRadius * combinedRadius) {
+    return { hit: false, damage: 0, poiseDamage: 0, impulseX: 0, impulseY: 0 };
+  }
+
+  burst.hitEntityIds.add(entityId);
+
+  const dist = Math.max(1, Math.sqrt(distSq));
+  const falloff = Math.max(0.5, 1 - dist / (combinedRadius * 1.25));
+  const nx = dx / dist;
+  const ny = dy / dist;
+
+  return {
+    hit: true,
+    damage: Math.round(cfg.baseDamage * falloff),
+    poiseDamage: Math.round(cfg.poiseDamage * falloff),
+    impulseX: nx * cfg.knockbackImpulse * falloff,
+    impulseY: (ny - 0.25) * cfg.knockbackImpulse * falloff,
+  };
+}
+
+/**
+ * Renders active hitbox-locked reaction bursts onto the 1200x680 arena canvas.
+ * The visual outer ring of each burst matches `cfg.hitboxRadiusPx` (`sandRadiusCells * 4`).
+ */
+export function drawActiveReactionBursts(
+  ctx: CanvasRenderingContext2D,
+  bursts: readonly ActiveReactionBurst[],
+  nowMs: number
+): void {
+  if (bursts.length === 0) return;
+  ctx.save();
+  for (const b of bursts) {
+    const cfg = REACTION_PIXELFX_CONFIGS[b.kind];
+    const elapsed = Math.max(0, nowMs - b.spawnedAtMs);
+    const u = Math.min(1, elapsed / cfg.durationMs);
+    if (u >= 1) continue;
+
+    const cx = b.sandX * SAND_TO_CANVAS_SCALE;
+    const cy = b.sandY * SAND_TO_CANVAS_SCALE;
+    const r = cfg.hitboxRadiusPx * (0.4 + 0.6 * Math.pow(u, 0.45));
+    const alpha = 1 - u;
+
+    ctx.globalAlpha = alpha;
+    if (b.kind === 'ECLIPSE_FLASH') {
+      // Celestial Eclipse: dark violet core -> purple inner ring -> gold-white corona at exact hitboxRadiusPx
+      ctx.fillStyle = CELESTIAL_ECLIPSE_COLORS.coreFill;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.62, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = CELESTIAL_ECLIPSE_COLORS.innerRing;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.78, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = CELESTIAL_ECLIPSE_COLORS.outerCorona;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (b.kind === 'SPARK_OIL_BLAST') {
+      ctx.fillStyle = 'rgba(255, 232, 56, 0.28)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.75, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#FFFFB8';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (b.kind === 'FUME_BURST') {
+      ctx.fillStyle = 'rgba(182, 255, 102, 0.26)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#8EFF1A';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (b.kind === 'OBSIDIAN_CRUST') {
+      ctx.strokeStyle = '#A855F7';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      // NAPALM_POP
+      ctx.fillStyle = 'rgba(255, 107, 26, 0.28)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.78, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#FFE680';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+

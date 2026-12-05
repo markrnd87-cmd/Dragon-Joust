@@ -111,11 +111,14 @@ export function makeWildMonster(
   slot: 1 | 2 | 3 | 4 = 1
 ): MonsterEntity {
   const spec = MONSTER_CATALOG[typeId];
+  const primaryColor = colorOverride ?? spec.defaultColor;
+  const prefix = COLOR_CATALOG[primaryColor]?.monsterPrefix;
+  const name = spec.isBoss || !prefix ? spec.name : `${prefix} ${spec.name}`;
   return {
     id,
     typeId,
-    name: spec.name,
-    primaryColor: colorOverride ?? spec.defaultColor,
+    name,
+    primaryColor,
     bannerFactionId,
     assignedWaveSlot: slot,
     weight: spec.weight,

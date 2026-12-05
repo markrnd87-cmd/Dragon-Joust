@@ -59,7 +59,7 @@ export const BODY_CATALOG: Record<BodySlotId, BodySpec> = {
     baseRange: 4,
     baseAgility: 52,
     canSmashCrackedLedges: true,
-    trait: 'Heavy takeoff, high knockback resist; heavy dive smashes cracked ledges.',
+    trait: 'Heavy two-legged juggernaut with compact armored pinion wings; high knockback resist and heavy dive smashes cracked ledges.',
   },
   'X-C02': {
     id: 'X-C02',
@@ -71,7 +71,7 @@ export const BODY_CATALOG: Record<BodySlotId, BodySpec> = {
     baseRange: 6,
     baseAgility: 68,
     canSmashCrackedLedges: false,
-    trait: 'Balanced all-rounder; clean climb-to-dive recovery.',
+    trait: 'Classic four-legged grounded quadruped with broad royal bat wings; balanced all-rounder with clean climb-to-dive recovery.',
   },
   'X-C03': {
     id: 'X-C03',
@@ -83,7 +83,7 @@ export const BODY_CATALOG: Record<BodySlotId, BodySpec> = {
     baseRange: 8,
     baseAgility: 88,
     canSmashCrackedLedges: false,
-    trait: 'Fastest horizontal reversal and highest dive-stoop speed multiplier.',
+    trait: 'Two-legged predator with wide swept wing-arms and a long trailing stinger tail that lashes opponents behind the Wyvern.',
   },
   'X-C04': {
     id: 'X-C04',
@@ -95,7 +95,7 @@ export const BODY_CATALOG: Record<BodySlotId, BodySpec> = {
     baseRange: 6,
     baseAgility: 65,
     canSmashCrackedLedges: false,
-    trait: 'Upright heraldic posture; strong upward flap burst and tall frontal clash hitbox.',
+    trait: 'Four-legged heraldic dragon standing upright on two hind legs with high mantle wings; slashes opponents ahead with a front-leg claw attack.',
   },
   'X-N01': {
     id: 'X-N01',
@@ -147,9 +147,394 @@ export const BODY_CATALOG: Record<BodySlotId, BodySpec> = {
   },
 };
 
+export type ElementId = ColorSlotId;
+export type GemId = GemSlotId;
+export type ElementTier = 'common' | 'rare' | 'mythic' | 'planar';
+
+export type ScaleShader =
+  | 'standard'
+  | 'arcVeins'
+  | 'haloGlow'
+  | 'oilGlint'
+  | 'alphaDither'
+  | 'ribMask'
+  | 'starfield'
+  | 'specularSweep'
+  | 'tigerStripe'
+  | 'magmaCracks';
+
+export interface DragonElementDef {
+  id: ElementId;
+  name: string;
+  tier: ElementTier;
+  coatColorName: string;
+  swatchHex: string;
+  palette: {
+    outline: string;
+    midtone: string;
+    highlight: string;
+    accent: string;
+  };
+  shader: ScaleShader;
+  gemId: GemId | null;
+  catalystNote: string;
+  breathSummary: string;
+  monsterPrefix: string;
+}
+
+export const DRAGON_ELEMENTS: Record<ElementId, DragonElementDef> = {
+  'Y-C01': {
+    id: 'Y-C01',
+    name: 'Fire',
+    tier: 'common',
+    coatColorName: 'Crimson',
+    swatchHex: '#E03E24',
+    palette: {
+      outline: '#3B0A0D',
+      midtone: '#C92424',
+      highlight: '#FF6B1A',
+      accent: '#FFD2A6',
+    },
+    shader: 'standard',
+    gemId: 'GEM-01',
+    catalystNote: 'Base Mendelian inheritance or Fire Gem (GEM-01) catalyst.',
+    breathSummary: 'Emits rising Fire sand; ignites Oil & Dark Pitch; boils Water into Steam.',
+    monsterPrefix: 'Fire',
+  },
+  'Y-C02': {
+    id: 'Y-C02',
+    name: 'Ice',
+    tier: 'common',
+    coatColorName: 'Glacier Cyan',
+    swatchHex: '#5EC8F2',
+    palette: {
+      outline: '#1E4E6E',
+      midtone: '#5EC8F2',
+      highlight: '#C9F4FF',
+      accent: '#FFFFFF',
+    },
+    shader: 'standard',
+    gemId: 'GEM-02',
+    catalystNote: 'Base Mendelian inheritance or Ice Gem (GEM-02) catalyst.',
+    breathSummary: 'Emits Frost & Rime Ice; freezes Water solid; melts into Water in hot biomes.',
+    monsterPrefix: 'Ice',
+  },
+  'Y-C03': {
+    id: 'Y-C03',
+    name: 'Lightning',
+    tier: 'common',
+    coatColorName: 'Storm Slate',
+    swatchHex: '#FFE838',
+    palette: {
+      outline: '#1E2438',
+      midtone: '#4A5C82',
+      highlight: '#FFE838',
+      accent: '#FFFFF0',
+    },
+    shader: 'arcVeins',
+    gemId: 'GEM-03',
+    catalystNote: 'Base Mendelian inheritance or Lightning Gem (GEM-03) catalyst.',
+    breathSummary: 'Emits instant Lightning arcs; electrifies connected Water & Metal Slag pools.',
+    monsterPrefix: 'Storm',
+  },
+  'Y-C04': {
+    id: 'Y-C04',
+    name: 'Acid',
+    tier: 'common',
+    coatColorName: 'Blight Lime',
+    swatchHex: '#8EFF1A',
+    palette: {
+      outline: '#162614',
+      midtone: '#2B7A3D',
+      highlight: '#8EFF1A',
+      accent: '#E8FF99',
+    },
+    shader: 'standard',
+    gemId: 'GEM-04',
+    catalystNote: 'Base Mendelian inheritance or Acid Gem (GEM-04) catalyst.',
+    breathSummary: 'Emits pooling Acid liquid; dissolves Timber Boughs; releases flammable Toxic Vapor.',
+    monsterPrefix: 'Acid',
+  },
+  'Y-R01': {
+    id: 'Y-R01',
+    name: 'Holy',
+    tier: 'rare',
+    coatColorName: 'Sun-Gold',
+    swatchHex: '#F5C542',
+    palette: {
+      outline: '#5C3A08',
+      midtone: '#F5C542',
+      highlight: '#FFF3A1',
+      accent: '#FFFFFF',
+    },
+    shader: 'haloGlow',
+    gemId: 'GEM-05',
+    catalystNote: '35% mutation when mother digests Holy Gem (GEM-05) before mating.',
+    breathSummary: 'Emits buoyant Holy Light motes; purifies Dark Pitch into blinding Eclipse Flashes.',
+    monsterPrefix: 'Radiant',
+  },
+  'Y-R02': {
+    id: 'Y-R02',
+    name: 'Dark',
+    tier: 'rare',
+    coatColorName: 'Umbral Pitch',
+    swatchHex: '#5B3687',
+    palette: {
+      outline: '#0A0612',
+      midtone: '#2B1747',
+      highlight: '#7A3EB8',
+      accent: '#C77DFF',
+    },
+    shader: 'oilGlint',
+    gemId: 'GEM-06',
+    catalystNote: '35% mutation when mother digests Darkness Gem (GEM-06) before mating.',
+    breathSummary: 'Emits buoyant combustible Shadow Pitch; floats on Water; detonates on Fire or Spark.',
+    monsterPrefix: 'Shadow',
+  },
+  'Y-R03': {
+    id: 'Y-R03',
+    name: 'Arcane',
+    tier: 'rare',
+    coatColorName: 'Aether Magenta',
+    swatchHex: '#D946EF',
+    palette: {
+      outline: '#2A0F4D',
+      midtone: '#9333EA',
+      highlight: '#E879F9',
+      accent: '#80FFEA',
+    },
+    shader: 'standard',
+    gemId: 'GEM-07',
+    catalystNote: '35% mutation when mother digests Arcane Gem (GEM-07) before mating.',
+    breathSummary: 'Emits zero-G Arcane Aether; suspends falling sand mid-air & refracts Lightning.',
+    monsterPrefix: 'Arcane',
+  },
+  'Y-R04': {
+    id: 'Y-R04',
+    name: 'Ghost',
+    tier: 'rare',
+    coatColorName: 'Spectral Mint',
+    swatchHex: '#47B8A6',
+    palette: {
+      outline: '#164E63',
+      midtone: '#47B8A6',
+      highlight: '#A7F3D0',
+      accent: '#ECFEFF',
+    },
+    shader: 'alphaDither',
+    gemId: 'GEM-08',
+    catalystNote: '35% mutation when mother digests Ghost Gem (GEM-08) before mating.',
+    breathSummary: 'Emits phasing Ghost Mist through solid terrain; snuffs Fire & condenses Steam.',
+    monsterPrefix: 'Spectral',
+  },
+  'Y-M01': {
+    id: 'Y-M01',
+    name: 'Skeleton',
+    tier: 'mythic',
+    coatColorName: 'Ash-Ivory',
+    swatchHex: '#D6D1C4',
+    palette: {
+      outline: '#1C1917',
+      midtone: '#D6D1C4',
+      highlight: '#FAF7F0',
+      accent: '#2DD4BF',
+    },
+    shader: 'ribMask',
+    gemId: null,
+    catalystNote: 'Unholy Necromancy ritual: Intact Dragon Bone + Darkness Gem + Bulk Bone.',
+    breathSummary: 'Emits Bone Shrapnel & Cinder Ash; smothers Fire & soaks up Oil/Pitch spills.',
+    monsterPrefix: 'Skeletal',
+  },
+  'Y-M02': {
+    id: 'Y-M02',
+    name: 'Star Void',
+    tier: 'mythic',
+    coatColorName: 'Cosmic Indigo',
+    swatchHex: '#6366F1',
+    palette: {
+      outline: '#B8B5FF',
+      midtone: '#0D0B1E',
+      highlight: '#6366F1',
+      accent: '#FFFFFF',
+    },
+    shader: 'starfield',
+    gemId: null,
+    catalystNote: '20% cosmic mutation when mating Two Noble Dragons (X-N01..X-N04) at Lair.',
+    breathSummary: 'Emits zero-G Void Motes; annihilates loose hazard sand on contact.',
+    monsterPrefix: 'Astral',
+  },
+  'Y-M03': {
+    id: 'Y-M03',
+    name: 'Metal',
+    tier: 'mythic',
+    coatColorName: 'Chrome-Steel',
+    swatchHex: '#94A3B8',
+    palette: {
+      outline: '#1E293B',
+      midtone: '#64748B',
+      highlight: '#CBD5E1',
+      accent: '#FFFFFF',
+    },
+    shader: 'specularSweep',
+    gemId: null,
+    catalystNote: '25% mutation when mother digests Bronze, Silver, or Gold Ingot (MET-04..06).',
+    breathSummary: 'Emits heavy Molten Slag grit; crushes flames & conducts Lightning across the floor.',
+    monsterPrefix: 'Iron',
+  },
+  'Y-M04': {
+    id: 'Y-M04',
+    name: 'Dual-Element',
+    tier: 'mythic',
+    coatColorName: 'Tiger Stripe',
+    swatchHex: '#FF6B1A',
+    palette: {
+      outline: '#1E1B18',
+      midtone: '#C92424',
+      highlight: '#FFE838',
+      accent: '#FFFFFF',
+    },
+    shader: 'tigerStripe',
+    gemId: null,
+    catalystNote: '10% co-dominant mutation when parents have two distinct Elements (A != B).',
+    breathSummary: 'Alternates packets of Element A + Element B inside the same breath emitter.',
+    monsterPrefix: 'Twin-Crowned',
+  },
+  'Y-P01': {
+    id: 'Y-P01',
+    name: 'Angel',
+    tier: 'planar',
+    coatColorName: 'Alabaster',
+    swatchHex: '#FAF8F5',
+    palette: {
+      outline: '#8C6D1F',
+      midtone: '#FAF8F5',
+      highlight: '#FFFFFF',
+      accent: '#FDE047',
+    },
+    shader: 'haloGlow',
+    gemId: null,
+    catalystNote: 'Captured exclusively in Kingdom of Heaven (LAIR-P01); cannot be bred.',
+    breathSummary: 'Emits Celestial Light rays; triggers massive Eclipse Purifications against Dark/Lava.',
+    monsterPrefix: 'Celestial',
+  },
+  'Y-P02': {
+    id: 'Y-P02',
+    name: 'Demon',
+    tier: 'planar',
+    coatColorName: 'Obsidian Magma',
+    swatchHex: '#E11D48',
+    palette: {
+      outline: '#090508',
+      midtone: '#2A0810',
+      highlight: '#E11D48',
+      accent: '#FF9E00',
+    },
+    shader: 'magmaCracks',
+    gemId: null,
+    catalystNote: 'Captured exclusively in Kingdom of Hell (LAIR-P02); cannot be bred.',
+    breathSummary: 'Emits heavy Brimstone Lava; crusts Water into solid Obsidian & ignites Pitch.',
+    monsterPrefix: 'Infernal',
+  },
+};
+
+export const METAL_INGOT_TINTS: Record<
+  'MET-04' | 'MET-05' | 'MET-06',
+  {
+    label: string;
+    midtone: string;
+    highlight: string;
+  }
+> = {
+  'MET-04': { label: 'Bronze-Scale Metal', midtone: '#B45309', highlight: '#FBBF24' },
+  'MET-05': { label: 'Silver-Scale Metal', midtone: '#64748B', highlight: '#E2E8F0' },
+  'MET-06': { label: 'Gold-Scale Metal', midtone: '#CA8A04', highlight: '#FEF08A' },
+};
+
+export function getElementDisplayName(
+  primary: ElementId,
+  secondary?: ElementId | null,
+  metalIngot?: 'MET-04' | 'MET-05' | 'MET-06' | null
+): string {
+  if (primary === 'Y-M04' && secondary && secondary !== 'Y-M04') {
+    const firstStripe: ElementId = secondary === 'Y-C01' ? 'Y-C01' : 'Y-C01';
+    const secondStripe: ElementId = secondary === 'Y-C01' ? 'Y-C02' : secondary;
+    return `Dual-Element (${DRAGON_ELEMENTS[firstStripe].name}/${DRAGON_ELEMENTS[secondStripe].name})`;
+  }
+  if (primary === 'Y-M03' && metalIngot && METAL_INGOT_TINTS[metalIngot]) {
+    return `Metal (${METAL_INGOT_TINTS[metalIngot].label})`;
+  }
+  return DRAGON_ELEMENTS[primary].name;
+}
+
+export interface DualElementCombo {
+  pair: [ElementId, ElementId];
+  comboName: string;
+  chemistrySummary: string;
+}
+
+export const DUAL_ELEMENT_COMBOS: DualElementCombo[] = [
+  {
+    pair: ['Y-C01', 'Y-R02'],
+    comboName: 'Volatile Napalm',
+    chemistrySummary: 'Fire ignites Shadow Pitch on contact into rolling fireballs.',
+  },
+  {
+    pair: ['Y-C03', 'Y-R02'],
+    comboName: 'Storm-Pitch Detonator',
+    chemistrySummary: 'Lightning arcs detonate floating Shadow Pitch in a single blast.',
+  },
+  {
+    pair: ['Y-C01', 'Y-C02'],
+    comboName: 'Thermal Geyser',
+    chemistrySummary: 'Fire melts Ice into Water & flash-boils blinding Steam clouds.',
+  },
+  {
+    pair: ['Y-C03', 'Y-C02'],
+    comboName: 'Glacier Capacitor',
+    chemistrySummary: 'Melting Ice puddles become electrified shock traps under Lightning.',
+  },
+  {
+    pair: ['Y-C01', 'Y-C04'],
+    comboName: 'Blight Igniter',
+    chemistrySummary: 'Acid fumes flash-ignite into a wide Fume Burst shockwave.',
+  },
+  {
+    pair: ['Y-R01', 'Y-R02'],
+    comboName: 'Twilight Eclipse',
+    chemistrySummary: 'Holy Light and Shadow Pitch annihilate into blinding Eclipse Flashes.',
+  },
+  {
+    pair: ['Y-R03', 'Y-C03'],
+    comboName: 'Prism Conduit',
+    chemistrySummary: 'Arcane Aether suspends & forks Lightning into 3 refracted bolts.',
+  },
+];
+
+export function getDualComboTag(a: ElementId, b: ElementId): DualElementCombo | null {
+  for (const combo of DUAL_ELEMENT_COMBOS) {
+    const [p1, p2] = combo.pair;
+    if ((p1 === a && p2 === b) || (p1 === b && p2 === a)) {
+      return combo;
+    }
+  }
+  return null;
+}
+
+export function formatGemElementLabel(element: GemElement | string): string {
+  if (element === 'Frost') return 'Ice';
+  if (element === 'Venom') return 'Acid';
+  return element;
+}
+
 export interface ColorSpec {
   id: ColorSlotId;
   name: string;
+  coatColorName: string;
+  swatchHex: string;
+  shader: ScaleShader;
+  monsterPrefix: string;
+  breathSummary: string;
+  catalystNote: string;
   tier: 'Common' | 'Rare' | 'Mythic' | 'Planar';
   element: GemElement | 'Metal' | 'Void' | 'Bone' | 'Hybrid';
   outlineHex: string;
@@ -165,125 +550,179 @@ export interface ColorSpec {
 export const COLOR_CATALOG: Record<ColorSlotId, ColorSpec> = {
   'Y-C01': {
     id: 'Y-C01',
-    name: 'Crimson',
+    name: DRAGON_ELEMENTS['Y-C01'].name,
+    coatColorName: DRAGON_ELEMENTS['Y-C01'].coatColorName,
+    swatchHex: DRAGON_ELEMENTS['Y-C01'].swatchHex,
+    shader: DRAGON_ELEMENTS['Y-C01'].shader,
+    monsterPrefix: DRAGON_ELEMENTS['Y-C01'].monsterPrefix,
+    breathSummary: DRAGON_ELEMENTS['Y-C01'].breathSummary,
+    catalystNote: DRAGON_ELEMENTS['Y-C01'].catalystNote,
     tier: 'Common',
     element: 'Fire',
-    outlineHex: '#450a0a',
-    primaryHex: '#dc2626',
-    highlightHex: '#f97316',
-    accentHex: '#fbbf24',
-    statusEffect: 'Burn DoT; melts ice hazards.',
+    outlineHex: DRAGON_ELEMENTS['Y-C01'].palette.outline,
+    primaryHex: DRAGON_ELEMENTS['Y-C01'].palette.midtone,
+    highlightHex: DRAGON_ELEMENTS['Y-C01'].palette.highlight,
+    accentHex: DRAGON_ELEMENTS['Y-C01'].palette.accent,
+    statusEffect: DRAGON_ELEMENTS['Y-C01'].breathSummary,
     isSterile: false,
     leavesNoBones: false,
     zeroCargoWeightPenalty: false,
   },
   'Y-C02': {
     id: 'Y-C02',
-    name: 'Cobalt',
+    name: DRAGON_ELEMENTS['Y-C02'].name,
+    coatColorName: DRAGON_ELEMENTS['Y-C02'].coatColorName,
+    swatchHex: DRAGON_ELEMENTS['Y-C02'].swatchHex,
+    shader: DRAGON_ELEMENTS['Y-C02'].shader,
+    monsterPrefix: DRAGON_ELEMENTS['Y-C02'].monsterPrefix,
+    breathSummary: DRAGON_ELEMENTS['Y-C02'].breathSummary,
+    catalystNote: DRAGON_ELEMENTS['Y-C02'].catalystNote,
     tier: 'Common',
     element: 'Frost',
-    outlineHex: '#172554',
-    primaryHex: '#2563eb',
-    highlightHex: '#38bdf8',
-    accentHex: '#f8fafc',
-    statusEffect: 'Chills wings (cuts enemy flap/loop lift).',
+    outlineHex: DRAGON_ELEMENTS['Y-C02'].palette.outline,
+    primaryHex: DRAGON_ELEMENTS['Y-C02'].palette.midtone,
+    highlightHex: DRAGON_ELEMENTS['Y-C02'].palette.highlight,
+    accentHex: DRAGON_ELEMENTS['Y-C02'].palette.accent,
+    statusEffect: DRAGON_ELEMENTS['Y-C02'].breathSummary,
     isSterile: false,
     leavesNoBones: false,
     zeroCargoWeightPenalty: false,
   },
   'Y-C03': {
     id: 'Y-C03',
-    name: 'Gold',
+    name: DRAGON_ELEMENTS['Y-C03'].name,
+    coatColorName: DRAGON_ELEMENTS['Y-C03'].coatColorName,
+    swatchHex: DRAGON_ELEMENTS['Y-C03'].swatchHex,
+    shader: DRAGON_ELEMENTS['Y-C03'].shader,
+    monsterPrefix: DRAGON_ELEMENTS['Y-C03'].monsterPrefix,
+    breathSummary: DRAGON_ELEMENTS['Y-C03'].breathSummary,
+    catalystNote: DRAGON_ELEMENTS['Y-C03'].catalystNote,
     tier: 'Common',
     element: 'Lightning',
-    outlineHex: '#422006',
-    primaryHex: '#d97706',
-    highlightHex: '#facc15',
-    accentHex: '#fef08a',
-    statusEffect: 'Fast stun arc; bonus vs. Metal armour.',
+    outlineHex: DRAGON_ELEMENTS['Y-C03'].palette.outline,
+    primaryHex: DRAGON_ELEMENTS['Y-C03'].palette.midtone,
+    highlightHex: DRAGON_ELEMENTS['Y-C03'].palette.highlight,
+    accentHex: DRAGON_ELEMENTS['Y-C03'].palette.accent,
+    statusEffect: DRAGON_ELEMENTS['Y-C03'].breathSummary,
     isSterile: false,
     leavesNoBones: false,
     zeroCargoWeightPenalty: false,
   },
   'Y-C04': {
     id: 'Y-C04',
-    name: 'Emerald',
+    name: DRAGON_ELEMENTS['Y-C04'].name,
+    coatColorName: DRAGON_ELEMENTS['Y-C04'].coatColorName,
+    swatchHex: DRAGON_ELEMENTS['Y-C04'].swatchHex,
+    shader: DRAGON_ELEMENTS['Y-C04'].shader,
+    monsterPrefix: DRAGON_ELEMENTS['Y-C04'].monsterPrefix,
+    breathSummary: DRAGON_ELEMENTS['Y-C04'].breathSummary,
+    catalystNote: DRAGON_ELEMENTS['Y-C04'].catalystNote,
     tier: 'Common',
     element: 'Venom',
-    outlineHex: '#052e16',
-    primaryHex: '#16a34a',
-    highlightHex: '#84cc16',
-    accentHex: '#fef9c3',
-    statusEffect: 'Corrodes Poise & armour mitigation.',
+    outlineHex: DRAGON_ELEMENTS['Y-C04'].palette.outline,
+    primaryHex: DRAGON_ELEMENTS['Y-C04'].palette.midtone,
+    highlightHex: DRAGON_ELEMENTS['Y-C04'].palette.highlight,
+    accentHex: DRAGON_ELEMENTS['Y-C04'].palette.accent,
+    statusEffect: DRAGON_ELEMENTS['Y-C04'].breathSummary,
     isSterile: false,
     leavesNoBones: false,
     zeroCargoWeightPenalty: false,
   },
   'Y-R01': {
     id: 'Y-R01',
-    name: 'Holy',
+    name: DRAGON_ELEMENTS['Y-R01'].name,
+    coatColorName: DRAGON_ELEMENTS['Y-R01'].coatColorName,
+    swatchHex: DRAGON_ELEMENTS['Y-R01'].swatchHex,
+    shader: DRAGON_ELEMENTS['Y-R01'].shader,
+    monsterPrefix: DRAGON_ELEMENTS['Y-R01'].monsterPrefix,
+    breathSummary: DRAGON_ELEMENTS['Y-R01'].breathSummary,
+    catalystNote: DRAGON_ELEMENTS['Y-R01'].catalystNote,
     tier: 'Rare',
     element: 'Holy',
-    outlineHex: '#713f12',
-    primaryHex: '#fef9c3',
-    highlightHex: '#ffffff',
-    accentHex: '#f59e0b',
-    statusEffect: 'Bonus damage vs. Dark, Ghost, Skeleton & Demon.',
+    outlineHex: DRAGON_ELEMENTS['Y-R01'].palette.outline,
+    primaryHex: DRAGON_ELEMENTS['Y-R01'].palette.midtone,
+    highlightHex: DRAGON_ELEMENTS['Y-R01'].palette.highlight,
+    accentHex: DRAGON_ELEMENTS['Y-R01'].palette.accent,
+    statusEffect: DRAGON_ELEMENTS['Y-R01'].breathSummary,
     isSterile: false,
     leavesNoBones: false,
     zeroCargoWeightPenalty: false,
   },
   'Y-R02': {
     id: 'Y-R02',
-    name: 'Dark',
+    name: DRAGON_ELEMENTS['Y-R02'].name,
+    coatColorName: DRAGON_ELEMENTS['Y-R02'].coatColorName,
+    swatchHex: DRAGON_ELEMENTS['Y-R02'].swatchHex,
+    shader: DRAGON_ELEMENTS['Y-R02'].shader,
+    monsterPrefix: DRAGON_ELEMENTS['Y-R02'].monsterPrefix,
+    breathSummary: DRAGON_ELEMENTS['Y-R02'].breathSummary,
+    catalystNote: DRAGON_ELEMENTS['Y-R02'].catalystNote,
     tier: 'Rare',
     element: 'Dark',
-    outlineHex: '#09090b',
-    primaryHex: '#3b0764',
-    highlightHex: '#6b21a8',
-    accentHex: '#f43f5e',
-    statusEffect: 'Bonus vs. Holy & Angel; drains enemy Focus.',
+    outlineHex: DRAGON_ELEMENTS['Y-R02'].palette.outline,
+    primaryHex: DRAGON_ELEMENTS['Y-R02'].palette.midtone,
+    highlightHex: DRAGON_ELEMENTS['Y-R02'].palette.highlight,
+    accentHex: DRAGON_ELEMENTS['Y-R02'].palette.accent,
+    statusEffect: DRAGON_ELEMENTS['Y-R02'].breathSummary,
     isSterile: false,
     leavesNoBones: false,
     zeroCargoWeightPenalty: false,
   },
   'Y-R03': {
     id: 'Y-R03',
-    name: 'Arcane',
+    name: DRAGON_ELEMENTS['Y-R03'].name,
+    coatColorName: DRAGON_ELEMENTS['Y-R03'].coatColorName,
+    swatchHex: DRAGON_ELEMENTS['Y-R03'].swatchHex,
+    shader: DRAGON_ELEMENTS['Y-R03'].shader,
+    monsterPrefix: DRAGON_ELEMENTS['Y-R03'].monsterPrefix,
+    breathSummary: DRAGON_ELEMENTS['Y-R03'].breathSummary,
+    catalystNote: DRAGON_ELEMENTS['Y-R03'].catalystNote,
     tier: 'Rare',
     element: 'Arcane',
-    outlineHex: '#1e1b4b',
-    primaryHex: '#7e22ce',
-    highlightHex: '#c084fc',
-    accentHex: '#22d3ee',
-    statusEffect: 'Amplifies Rider Relic output; accepts any Magic Gem.',
+    outlineHex: DRAGON_ELEMENTS['Y-R03'].palette.outline,
+    primaryHex: DRAGON_ELEMENTS['Y-R03'].palette.midtone,
+    highlightHex: DRAGON_ELEMENTS['Y-R03'].palette.highlight,
+    accentHex: DRAGON_ELEMENTS['Y-R03'].palette.accent,
+    statusEffect: DRAGON_ELEMENTS['Y-R03'].breathSummary,
     isSterile: false,
     leavesNoBones: false,
     zeroCargoWeightPenalty: false,
   },
   'Y-R04': {
     id: 'Y-R04',
-    name: 'Ghost',
+    name: DRAGON_ELEMENTS['Y-R04'].name,
+    coatColorName: DRAGON_ELEMENTS['Y-R04'].coatColorName,
+    swatchHex: DRAGON_ELEMENTS['Y-R04'].swatchHex,
+    shader: DRAGON_ELEMENTS['Y-R04'].shader,
+    monsterPrefix: DRAGON_ELEMENTS['Y-R04'].monsterPrefix,
+    breathSummary: DRAGON_ELEMENTS['Y-R04'].breathSummary,
+    catalystNote: DRAGON_ELEMENTS['Y-R04'].catalystNote,
     tier: 'Rare',
     element: 'Ghost',
-    outlineHex: '#134e4a',
-    primaryHex: '#5eead4',
-    highlightHex: '#ccfbf1',
-    accentHex: '#ffffff',
-    statusEffect: 'Brief phase-through on thin ledges; immune to poison.',
+    outlineHex: DRAGON_ELEMENTS['Y-R04'].palette.outline,
+    primaryHex: DRAGON_ELEMENTS['Y-R04'].palette.midtone,
+    highlightHex: DRAGON_ELEMENTS['Y-R04'].palette.highlight,
+    accentHex: DRAGON_ELEMENTS['Y-R04'].palette.accent,
+    statusEffect: DRAGON_ELEMENTS['Y-R04'].breathSummary,
     isSterile: false,
     leavesNoBones: false,
     zeroCargoWeightPenalty: false,
   },
   'Y-M01': {
     id: 'Y-M01',
-    name: 'Skeleton',
+    name: DRAGON_ELEMENTS['Y-M01'].name,
+    coatColorName: DRAGON_ELEMENTS['Y-M01'].coatColorName,
+    swatchHex: DRAGON_ELEMENTS['Y-M01'].swatchHex,
+    shader: DRAGON_ELEMENTS['Y-M01'].shader,
+    monsterPrefix: DRAGON_ELEMENTS['Y-M01'].monsterPrefix,
+    breathSummary: DRAGON_ELEMENTS['Y-M01'].breathSummary,
+    catalystNote: DRAGON_ELEMENTS['Y-M01'].catalystNote,
     tier: 'Mythic',
     element: 'Bone',
-    outlineHex: '#27272a',
-    primaryHex: '#e4e4e7',
-    highlightHex: '#fafafa',
-    accentHex: '#a855f7',
+    outlineHex: DRAGON_ELEMENTS['Y-M01'].palette.outline,
+    primaryHex: DRAGON_ELEMENTS['Y-M01'].palette.midtone,
+    highlightHex: DRAGON_ELEMENTS['Y-M01'].palette.highlight,
+    accentHex: DRAGON_ELEMENTS['Y-M01'].palette.accent,
     statusEffect: 'Immune to poison/lava; true permadeath; feeds on Bulk Bone.',
     isSterile: true,
     leavesNoBones: true,
@@ -291,13 +730,19 @@ export const COLOR_CATALOG: Record<ColorSlotId, ColorSpec> = {
   },
   'Y-M02': {
     id: 'Y-M02',
-    name: 'Star Void',
+    name: DRAGON_ELEMENTS['Y-M02'].name,
+    coatColorName: DRAGON_ELEMENTS['Y-M02'].coatColorName,
+    swatchHex: DRAGON_ELEMENTS['Y-M02'].swatchHex,
+    shader: DRAGON_ELEMENTS['Y-M02'].shader,
+    monsterPrefix: DRAGON_ELEMENTS['Y-M02'].monsterPrefix,
+    breathSummary: DRAGON_ELEMENTS['Y-M02'].breathSummary,
+    catalystNote: DRAGON_ELEMENTS['Y-M02'].catalystNote,
     tier: 'Mythic',
     element: 'Void',
-    outlineHex: '#020617',
-    primaryHex: '#1e1b4b',
-    highlightHex: '#818cf8',
-    accentHex: '#38bdf8',
+    outlineHex: DRAGON_ELEMENTS['Y-M02'].palette.outline,
+    primaryHex: DRAGON_ELEMENTS['Y-M02'].palette.midtone,
+    highlightHex: DRAGON_ELEMENTS['Y-M02'].palette.highlight,
+    accentHex: DRAGON_ELEMENTS['Y-M02'].palette.accent,
     statusEffect: 'Pocket-dimension stomach: zero cargo weight penalty on flight or range.',
     isSterile: false,
     leavesNoBones: false,
@@ -305,13 +750,19 @@ export const COLOR_CATALOG: Record<ColorSlotId, ColorSpec> = {
   },
   'Y-M03': {
     id: 'Y-M03',
-    name: 'Metal',
+    name: DRAGON_ELEMENTS['Y-M03'].name,
+    coatColorName: DRAGON_ELEMENTS['Y-M03'].coatColorName,
+    swatchHex: DRAGON_ELEMENTS['Y-M03'].swatchHex,
+    shader: DRAGON_ELEMENTS['Y-M03'].shader,
+    monsterPrefix: DRAGON_ELEMENTS['Y-M03'].monsterPrefix,
+    breathSummary: DRAGON_ELEMENTS['Y-M03'].breathSummary,
+    catalystNote: DRAGON_ELEMENTS['Y-M03'].catalystNote,
     tier: 'Mythic',
     element: 'Metal',
-    outlineHex: '#18181b',
-    primaryHex: '#94a3b8',
-    highlightHex: '#f1f5f9',
-    accentHex: '#fbbf24',
+    outlineHex: DRAGON_ELEMENTS['Y-M03'].palette.outline,
+    primaryHex: DRAGON_ELEMENTS['Y-M03'].palette.midtone,
+    highlightHex: DRAGON_ELEMENTS['Y-M03'].palette.highlight,
+    accentHex: DRAGON_ELEMENTS['Y-M03'].palette.accent,
     statusEffect: 'Highest natural armour & collision mass; eats Metal Ingots directly.',
     isSterile: false,
     leavesNoBones: false,
@@ -319,42 +770,60 @@ export const COLOR_CATALOG: Record<ColorSlotId, ColorSpec> = {
   },
   'Y-M04': {
     id: 'Y-M04',
-    name: 'Tiger Stripe',
+    name: DRAGON_ELEMENTS['Y-M04'].name,
+    coatColorName: DRAGON_ELEMENTS['Y-M04'].coatColorName,
+    swatchHex: DRAGON_ELEMENTS['Y-M04'].swatchHex,
+    shader: DRAGON_ELEMENTS['Y-M04'].shader,
+    monsterPrefix: DRAGON_ELEMENTS['Y-M04'].monsterPrefix,
+    breathSummary: DRAGON_ELEMENTS['Y-M04'].breathSummary,
+    catalystNote: DRAGON_ELEMENTS['Y-M04'].catalystNote,
     tier: 'Mythic',
     element: 'Hybrid',
-    outlineHex: '#431407',
-    primaryHex: '#ea580c',
-    highlightHex: '#16a34a',
-    accentHex: '#facc15',
-    statusEffect: '1-bit diagonal stripe hybrid combining two color elements.',
+    outlineHex: DRAGON_ELEMENTS['Y-M04'].palette.outline,
+    primaryHex: DRAGON_ELEMENTS['Y-M04'].palette.midtone,
+    highlightHex: DRAGON_ELEMENTS['Y-M04'].palette.highlight,
+    accentHex: DRAGON_ELEMENTS['Y-M04'].palette.accent,
+    statusEffect: '1-bit diagonal stripe hybrid combining two elements inside the same emitter.',
     isSterile: false,
     leavesNoBones: false,
     zeroCargoWeightPenalty: false,
   },
   'Y-P01': {
     id: 'Y-P01',
-    name: 'Angel',
+    name: DRAGON_ELEMENTS['Y-P01'].name,
+    coatColorName: DRAGON_ELEMENTS['Y-P01'].coatColorName,
+    swatchHex: DRAGON_ELEMENTS['Y-P01'].swatchHex,
+    shader: DRAGON_ELEMENTS['Y-P01'].shader,
+    monsterPrefix: DRAGON_ELEMENTS['Y-P01'].monsterPrefix,
+    breathSummary: DRAGON_ELEMENTS['Y-P01'].breathSummary,
+    catalystNote: DRAGON_ELEMENTS['Y-P01'].catalystNote,
     tier: 'Planar',
     element: 'Holy',
-    outlineHex: '#854d0e',
-    primaryHex: '#fefce8',
-    highlightHex: '#ffffff',
-    accentHex: '#facc15',
-    statusEffect: 'Holy-empowered breath & radiant clash aura; sterile; leaves no bones.',
+    outlineHex: DRAGON_ELEMENTS['Y-P01'].palette.outline,
+    primaryHex: DRAGON_ELEMENTS['Y-P01'].palette.midtone,
+    highlightHex: DRAGON_ELEMENTS['Y-P01'].palette.highlight,
+    accentHex: DRAGON_ELEMENTS['Y-P01'].palette.accent,
+    statusEffect: 'Celestial-empowered breath & radiant clash aura; sterile; leaves no bones.',
     isSterile: true,
     leavesNoBones: true,
     zeroCargoWeightPenalty: false,
   },
   'Y-P02': {
     id: 'Y-P02',
-    name: 'Demon',
+    name: DRAGON_ELEMENTS['Y-P02'].name,
+    coatColorName: DRAGON_ELEMENTS['Y-P02'].coatColorName,
+    swatchHex: DRAGON_ELEMENTS['Y-P02'].swatchHex,
+    shader: DRAGON_ELEMENTS['Y-P02'].shader,
+    monsterPrefix: DRAGON_ELEMENTS['Y-P02'].monsterPrefix,
+    breathSummary: DRAGON_ELEMENTS['Y-P02'].breathSummary,
+    catalystNote: DRAGON_ELEMENTS['Y-P02'].catalystNote,
     tier: 'Planar',
     element: 'Fire',
-    outlineHex: '#09090b',
-    primaryHex: '#7f1d1d',
-    highlightHex: '#ef4444',
-    accentHex: '#f97316',
-    statusEffect: 'Hellfire-empowered breath & scorching clash aura; sterile; leaves no bones.',
+    outlineHex: DRAGON_ELEMENTS['Y-P02'].palette.outline,
+    primaryHex: DRAGON_ELEMENTS['Y-P02'].palette.midtone,
+    highlightHex: DRAGON_ELEMENTS['Y-P02'].palette.highlight,
+    accentHex: DRAGON_ELEMENTS['Y-P02'].palette.accent,
+    statusEffect: 'Brimstone Lava breath & scorching clash aura; sterile; leaves no bones.',
     isSterile: true,
     leavesNoBones: true,
     zeroCargoWeightPenalty: false,
@@ -568,7 +1037,7 @@ export const MONSTER_CATALOG: Record<MonsterTypeId, MonsterSpec> = {
   },
   'M-T04': {
     id: 'M-T04',
-    name: 'Seraph Warrior',
+    name: 'Seraph',
     isBoss: false,
     defaultColor: 'Y-R01',
     weight: 4,
@@ -745,14 +1214,14 @@ export const MATERIAL_CATALOG: Record<MaterialSlotId, { id: MaterialSlotId; name
 };
 
 export const GEM_CATALOG: Record<GemSlotId, { id: GemSlotId; name: string; element: GemElement; colorLink: ColorSlotId; weight: 2; hex: string }> = {
-  'GEM-01': { id: 'GEM-01', name: 'Fire Gem', element: 'Fire', colorLink: 'Y-C01', weight: 2, hex: '#ef4444' },
-  'GEM-02': { id: 'GEM-02', name: 'Frost Gem', element: 'Frost', colorLink: 'Y-C02', weight: 2, hex: '#38bdf8' },
-  'GEM-03': { id: 'GEM-03', name: 'Lightning Gem', element: 'Lightning', colorLink: 'Y-C03', weight: 2, hex: '#facc15' },
-  'GEM-04': { id: 'GEM-04', name: 'Venom Gem', element: 'Venom', colorLink: 'Y-C04', weight: 2, hex: '#84cc16' },
-  'GEM-05': { id: 'GEM-05', name: 'Holy Gem', element: 'Holy', colorLink: 'Y-R01', weight: 2, hex: '#fef08a' },
-  'GEM-06': { id: 'GEM-06', name: 'Darkness Gem', element: 'Dark', colorLink: 'Y-R02', weight: 2, hex: '#a855f7' },
-  'GEM-07': { id: 'GEM-07', name: 'Arcane Gem', element: 'Arcane', colorLink: 'Y-R03', weight: 2, hex: '#22d3ee' },
-  'GEM-08': { id: 'GEM-08', name: 'Ghost Gem', element: 'Ghost', colorLink: 'Y-R04', weight: 2, hex: '#5eead4' },
+  'GEM-01': { id: 'GEM-01', name: 'Fire Gem', element: 'Fire', colorLink: 'Y-C01', weight: 2, hex: '#E03E24' },
+  'GEM-02': { id: 'GEM-02', name: 'Ice Gem', element: 'Frost', colorLink: 'Y-C02', weight: 2, hex: '#5EC8F2' },
+  'GEM-03': { id: 'GEM-03', name: 'Lightning Gem', element: 'Lightning', colorLink: 'Y-C03', weight: 2, hex: '#FFE838' },
+  'GEM-04': { id: 'GEM-04', name: 'Acid Gem', element: 'Venom', colorLink: 'Y-C04', weight: 2, hex: '#8EFF1A' },
+  'GEM-05': { id: 'GEM-05', name: 'Holy Gem', element: 'Holy', colorLink: 'Y-R01', weight: 2, hex: '#F5C542' },
+  'GEM-06': { id: 'GEM-06', name: 'Darkness Gem', element: 'Dark', colorLink: 'Y-R02', weight: 2, hex: '#5B3687' },
+  'GEM-07': { id: 'GEM-07', name: 'Arcane Gem', element: 'Arcane', colorLink: 'Y-R03', weight: 2, hex: '#D946EF' },
+  'GEM-08': { id: 'GEM-08', name: 'Ghost Gem', element: 'Ghost', colorLink: 'Y-R04', weight: 2, hex: '#47B8A6' },
 };
 
 export const INGREDIENT_CATALOG: Record<IngredientSlotId, { id: IngredientSlotId; name: string; weight: 2; baseBuy: number; baseSell: number }> = {

@@ -16,7 +16,9 @@ import {
   BODY_CATALOG,
   COLOR_CATALOG,
   FACTION_TEMPLATES,
+  formatGemElementLabel,
   GEM_CATALOG,
+  getElementDisplayName,
   HEAD_CATALOG,
   HELMET_CATALOG,
   INGREDIENT_CATALOG,
@@ -614,7 +616,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                                 )}
                               </div>
                               <p className="text-xs text-slate-400">
-                                {COLOR_CATALOG[dragon.color].name}{' '}
+                                {getElementDisplayName(dragon.color, dragon.secondaryColor)}{' '}
                                 {BODY_CATALOG[dragon.body].name} ·{' '}
                                 {HEAD_CATALOG[dragon.head].name} (
                                 {HEAD_CATALOG[dragon.head].breathShape}) ·{' '}
@@ -1069,7 +1071,8 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                   >
                     {settlement.garrisonDragons.map((d) => (
                       <option key={d.id} value={d.id}>
-                        {d.name} ({COLOR_CATALOG[d.color].name} {BODY_CATALOG[d.body].name})
+                        {d.name} ({getElementDisplayName(d.color, d.secondaryColor)}{' '}
+                        {BODY_CATALOG[d.body].name})
                       </option>
                     ))}
                   </select>
@@ -1192,7 +1195,8 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                   >
                     {settlement.garrisonDragons.map((d) => (
                       <option key={d.id} value={d.id}>
-                        {d.name} ({COLOR_CATALOG[d.color].name} {BODY_CATALOG[d.body].name})
+                        {d.name} ({getElementDisplayName(d.color, d.secondaryColor)}{' '}
+                        {BODY_CATALOG[d.body].name})
                       </option>
                     ))}
                   </select>
@@ -1337,20 +1341,31 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                       </div>
                     </div>
 
-                    {/* Axis Y: Color / Element / Mutation */}
+                    {/* Axis Y: Element / Mutation */}
                     <div className="p-2.5 bg-[#0d0a1a] border-2 border-[#3a2f59] space-y-1.5">
                       <span className="font-arcade text-[7px] text-amber-300 uppercase block">
-                        Axis Y · Color
+                        Axis Y · Element
                       </span>
                       <div className="text-[11px] text-[#d4c8ae]">
                         <div>
-                          Sire: <strong className="text-[#f8f1dc]">{COLOR_CATALOG[sire.color].name}</strong> (Dormant:{' '}
-                          {COLOR_CATALOG[sire.dormantColor].name})
+                          Sire:{' '}
+                          <strong className="text-[#f8f1dc]">
+                            {getElementDisplayName(sire.color, sire.secondaryColor)}
+                          </strong>{' '}
+                          (Dormant Element: {COLOR_CATALOG[sire.dormantColor].name})
                         </div>
                         <div>
-                          Dam: <strong className="text-[#f8f1dc]">{COLOR_CATALOG[dam.color].name}</strong> (Dormant:{' '}
-                          {COLOR_CATALOG[dam.dormantColor].name})
+                          Dam:{' '}
+                          <strong className="text-[#f8f1dc]">
+                            {getElementDisplayName(dam.color, dam.secondaryColor)}
+                          </strong>{' '}
+                          (Dormant Element: {COLOR_CATALOG[dam.dormantColor].name})
                         </div>
+                        {geneticsReport.dualComboTag && (
+                          <div className="text-amber-300 font-semibold mt-0.5">
+                            Dual Combo: {geneticsReport.dualComboTag}
+                          </div>
+                        )}
                       </div>
                       <div className="pt-1 border-t border-[#2b2345] space-y-1">
                         {geneticsReport.colorOdds.map((o) => (
@@ -2091,7 +2106,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                   >
                     {Object.values(GEM_CATALOG).map((g) => (
                       <option key={g.id} value={g.element}>
-                        {g.element} ({settlement.treasury.gems[g.id]})
+                        {formatGemElementLabel(g.element)} ({settlement.treasury.gems[g.id]})
                       </option>
                     ))}
                   </select>
@@ -2120,7 +2135,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
               </div>
 
               <div className="p-2 arcade-subpanel text-[11px] text-[#d4c8ae]">
-                Requires 1 {forgeLeftElement} Gem + {MATERIAL_CATALOG[forgeLeftMaterial].name}{' '}
+                Requires 1 {formatGemElementLabel(forgeLeftElement)} Gem + {MATERIAL_CATALOG[forgeLeftMaterial].name}{' '}
                 Frame + 1{' '}
                 <strong>
                   {INGREDIENT_CATALOG[LEFT_HAND_CATALOG[forgeLeftForm].secondaryIng].name}
@@ -2266,7 +2281,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                           />
                         </div>
                         <span className="text-[10px] font-semibold text-[#f8f1dc] block truncate">
-                          {gem.element}
+                          {formatGemElementLabel(gem.element)}
                         </span>
                         <span className="text-xs font-mono font-bold text-amber-300 block">
                           ×{count}

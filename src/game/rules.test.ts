@@ -3241,6 +3241,377 @@ test('Castle 4-Member Royal Families, Animated Royal Resource Sprite, Magic Roya
   );
 });
 
+// ============================================================================
+// SUITE 29: ELEMENT & FALLING-SAND CHEMISTRY OVERHAUL (22 MATERIALS, REACTION LUT,
+//           WATER HUB MICRO-SOURCES, ZERO-G & ELECTRIFIED FLAGS, HITBOX-LOCKED BURSTS)
+// ============================================================================
+
+test('Suite 29: Element Catalog, 22-Material Chemistry LUT, Water Hub, Zero-G/Electrified Flags & Hitbox-Locked Bursts', async () => {
+  const {
+    COLOR_CATALOG,
+    DRAGON_ELEMENTS,
+    DUAL_ELEMENT_COMBOS,
+    formatGemElementLabel,
+    GEM_CATALOG,
+    getDualComboTag,
+    getElementDisplayName,
+    MONSTER_CATALOG,
+  } = await import('./catalogs');
+  const { DRAGON_COLOR_PIXELFX } = await import('./pixelfxMaps');
+  const {
+    CellMat,
+    CELL_OWNER_ENEMY,
+    CELL_OWNER_NEUTRAL,
+    CELL_OWNER_PLAYER,
+    dragonColorToCellMat,
+    FLAG_ELECTRIFIED,
+    FLAG_SUSPENDED,
+    hexToAbgr,
+    isCellElectrified,
+    isCellSuspended,
+    lookupReactionRule,
+    MAT_PROPS,
+    WorkbookSandMatrix,
+  } = await import('../simulation/WorkbookSandMatrix');
+  const {
+    CELESTIAL_ECLIPSE_COLORS,
+    evaluateReactionBurstHit,
+    REACTION_PIXELFX_CONFIGS,
+    ReactionBurstCoalescer,
+    SAND_TO_CANVAS_SCALE,
+  } = await import('./customJoustPixelFx');
+
+  // 1. Verify all 14 Dragon Element definitions (Y-C01..Y-P02) & Seraph disambiguation
+  const expectedNames: Record<string, string> = {
+    'Y-C01': 'Fire',
+    'Y-C02': 'Ice',
+    'Y-C03': 'Lightning',
+    'Y-C04': 'Acid',
+    'Y-R01': 'Holy',
+    'Y-R02': 'Dark',
+    'Y-R03': 'Arcane',
+    'Y-R04': 'Ghost',
+    'Y-M01': 'Skeleton',
+    'Y-M02': 'Star Void',
+    'Y-M03': 'Metal',
+    'Y-M04': 'Dual-Element',
+    'Y-P01': 'Angel',
+    'Y-P02': 'Demon',
+  };
+  for (const [id, expectedName] of Object.entries(expectedNames)) {
+    const def = DRAGON_ELEMENTS[id as keyof typeof DRAGON_ELEMENTS];
+    assert.ok(def, `DRAGON_ELEMENTS[${id}] exists`);
+    assert.equal(def.name, expectedName, `DRAGON_ELEMENTS[${id}].name === ${expectedName}`);
+    assert.equal(COLOR_CATALOG[id as keyof typeof COLOR_CATALOG].name, expectedName);
+    assert.ok(
+      def.palette.outline && def.palette.midtone && def.palette.highlight && def.palette.accent
+    );
+    assert.equal(
+      DRAGON_COLOR_PIXELFX[id as keyof typeof DRAGON_COLOR_PIXELFX].palette.length,
+      9,
+      `DRAGON_COLOR_PIXELFX[${id}] has 9-step palette`
+    );
+  }
+
+  assert.equal(
+    getElementDisplayName('Y-M04', 'Y-C01'),
+    'Dual-Element (Fire/Ice)',
+    'Dual-Element displays primary/secondary element pair'
+  );
+  assert.equal(getDualComboTag('Y-C01', 'Y-C02')?.comboName, 'Thermal Geyser');
+  assert.equal(getDualComboTag('Y-R01', 'Y-R02')?.comboName, 'Twilight Eclipse');
+  assert.equal(DUAL_ELEMENT_COMBOS.length, 7);
+  assert.equal(GEM_CATALOG['GEM-02'].name, 'Ice Gem');
+  assert.equal(GEM_CATALOG['GEM-04'].name, 'Acid Gem');
+  assert.equal(formatGemElementLabel('Frost'), 'Ice');
+  assert.equal(formatGemElementLabel('Venom'), 'Acid');
+  assert.equal(MONSTER_CATALOG['M-T04'].name, 'Seraph', 'M-T04 renamed to Seraph to disambiguate from Angel');
+
+  // 2. Verify all 22 falling-sand materials, dragonColorToCellMat mappings & surfaceGlint
+  assert.equal(dragonColorToCellMat('Y-M01'), CellMat.BoneShrapnel);
+  assert.equal(dragonColorToCellMat('Y-M02'), CellMat.VoidMotes);
+  assert.equal(dragonColorToCellMat('Y-M03'), CellMat.MoltenSlag);
+  assert.equal(dragonColorToCellMat('Y-P01'), CellMat.CelestialLight);
+  assert.equal(dragonColorToCellMat('Y-P02'), CellMat.Lava);
+  assert.equal(MAT_PROPS[CellMat.DarkShadow].surfaceGlint, hexToAbgr('#8E54CC'));
+  assert.equal(MAT_PROPS[CellMat.Oil].surfaceGlint, hexToAbgr('#78634A'));
+  assert.equal(MAT_PROPS[CellMat.VenomAcid].surfaceGlint, hexToAbgr('#C8FF66'));
+  assert.equal(MAT_PROPS[CellMat.SeaWater].surfaceGlint, hexToAbgr('#91C8FF'));
+
+  // 3. Verify O(1) REACTION_LUT across all 7 reaction families
+  const lavaWater = lookupReactionRule(CellMat.Lava, CellMat.SeaWater);
+  assert.ok(lavaWater, 'Lava + SeaWater reaction exists in LUT');
+  assert.equal(lavaWater.outA, CellMat.Obsidian);
+  assert.equal(lavaWater.outB, CellMat.Steam);
+  assert.equal(lavaWater.fx, 'OBSIDIAN_CRUST');
+
+  const acidBone = lookupReactionRule(CellMat.VenomAcid, CellMat.BoneShrapnel);
+  assert.ok(acidBone, 'VenomAcid + BoneShrapnel reaction exists in LUT');
+  assert.equal(acidBone.outA, CellMat.ToxicVapor);
+  assert.equal(acidBone.outB, CellMat.Empty);
+
+  const eclipse = lookupReactionRule(CellMat.CelestialLight, CellMat.DarkShadow);
+  assert.ok(eclipse, 'CelestialLight + DarkShadow reaction exists in LUT');
+  assert.equal(eclipse.fx, 'ECLIPSE_FLASH');
+  assert.equal(CELESTIAL_ECLIPSE_COLORS.coreFill, '#1B0C2E');
+
+  const voidErase = lookupReactionRule(CellMat.VoidMotes, CellMat.VenomAcid);
+  assert.ok(voidErase, 'VoidMotes erases normal hazard materials');
+  assert.equal(voidErase.outB, CellMat.Empty);
+
+  const voidBedrock = lookupReactionRule(CellMat.VoidMotes, CellMat.Obsidian);
+  assert.equal(voidBedrock, null, 'VoidMotes cannot erase Obsidian/Bedrock');
+
+  // 4. Verify Water Hub micro-sources (ENV-03 puddles, ENV-05 trough, ENV-01 meltwater)
+  const sandEnv03 = new WorkbookSandMatrix(240, 136, 303);
+  sandEnv03.initBiomeArena('ENV-03', [{ x: 200, y: 240, w: 120, h: 20, cracked: false }]);
+  let env03WaterCount = 0;
+  for (let i = 0; i < sandEnv03.cells.length; i++) {
+    if ((sandEnv03.cells[i] & 0xff) === CellMat.SeaWater) env03WaterCount++;
+  }
+  assert.ok(env03WaterCount > 0, `ENV-03 Storm Peaks has rain puddle SeaWater cells (${env03WaterCount})`);
+
+  const sandEnv05 = new WorkbookSandMatrix(240, 136, 305);
+  sandEnv05.initBiomeArena('ENV-05', []);
+  let env05WaterCount = 0;
+  for (let i = 0; i < sandEnv05.cells.length; i++) {
+    if ((sandEnv05.cells[i] & 0xff) === CellMat.SeaWater) env05WaterCount++;
+  }
+  assert.ok(env05WaterCount >= 20, `ENV-05 Pastoral Heartland has stone fountain trough SeaWater cells (${env05WaterCount})`);
+
+  // Verify Frost thaws into SeaWater droplets in hot biomes (ENV-01)
+  const sandMelt = new WorkbookSandMatrix(40, 40, 401);
+  sandMelt.environmentId = 'ENV-01';
+  for (let x = 5; x < 25; x++) {
+    sandMelt.setCell(x, 15, CellMat.Frost, CELL_OWNER_NEUTRAL, 2);
+  }
+  sandMelt.step(1 / 60);
+  let meltedToWater = 0;
+  for (let i = 0; i < sandMelt.cells.length; i++) {
+    if ((sandMelt.cells[i] & 0xff) === CellMat.SeaWater) meltedToWater++;
+  }
+  assert.ok(meltedToWater > 0, `Expiring Frost cells thaw into SeaWater droplets (${meltedToWater} cells)`);
+
+  // 5. Verify FLAG_SUSPENDED (Zero-G from ArcaneAether) & FLAG_ELECTRIFIED (BFS pool conduction)
+  const sandFlags = new WorkbookSandMatrix(40, 40, 501);
+  sandFlags.setCell(15, 15, CellMat.Fire, CELL_OWNER_PLAYER, 20, 0, FLAG_SUSPENDED);
+  assert.equal(isCellSuspended(sandFlags.getRaw(15, 15)), true, 'FLAG_SUSPENDED bit is packed at bit 25');
+
+  // Place a connected pool of 6 SeaWater cells in an Obsidian basin and electrify via Lightning reaction
+  for (let x = 9; x <= 16; x++) {
+    sandFlags.setCell(x, 26, CellMat.Obsidian, CELL_OWNER_NEUTRAL, 255);
+  }
+  sandFlags.setCell(9, 25, CellMat.Obsidian, CELL_OWNER_NEUTRAL, 255);
+  sandFlags.setCell(16, 25, CellMat.Obsidian, CELL_OWNER_NEUTRAL, 255);
+  for (let x = 10; x < 16; x++) {
+    sandFlags.setCell(x, 25, CellMat.SeaWater, CELL_OWNER_NEUTRAL, 180);
+  }
+  sandFlags.setCell(12, 24, CellMat.Lightning, CELL_OWNER_PLAYER, 25);
+  sandFlags.step(1 / 60);
+  let electrifiedWaterCells = 0;
+  for (let x = 10; x < 16; x++) {
+    const raw = sandFlags.getRaw(x, 25);
+    if ((raw & 0xff) === CellMat.SeaWater && isCellElectrified(raw)) {
+      electrifiedWaterCells++;
+    }
+  }
+  assert.ok(
+    electrifiedWaterCells >= 4,
+    `Lightning electrifies connected SeaWater pool via BFS (${electrifiedWaterCells} cells)`
+  );
+
+  // 6. Verify Hitbox-Locked Reaction Bursts (hitboxRadiusPx === sandRadiusCells * 4, Coalescer & Damage)
+  for (const [kind, cfg] of Object.entries(REACTION_PIXELFX_CONFIGS)) {
+    assert.equal(
+      cfg.hitboxRadiusPx,
+      cfg.sandRadiusCells * SAND_TO_CANVAS_SCALE,
+      `${kind}: hitboxRadiusPx (${cfg.hitboxRadiusPx}) === sandRadiusCells (${cfg.sandRadiusCells}) * ${SAND_TO_CANVAS_SCALE}`
+    );
+  }
+
+  const coalescer = new ReactionBurstCoalescer();
+  const frame1Bursts = coalescer.trySpawnBursts(
+    [
+      { kind: 'NAPALM_POP', x: 50, y: 50, owner: CELL_OWNER_PLAYER },
+      // Same 12x12 bucket within 80ms -> must coalesce
+      { kind: 'NAPALM_POP', x: 52, y: 53, owner: CELL_OWNER_PLAYER },
+      { kind: 'SPARK_OIL_BLAST', x: 90, y: 40, owner: CELL_OWNER_NEUTRAL },
+      { kind: 'FUME_BURST', x: 130, y: 60, owner: CELL_OWNER_ENEMY },
+      { kind: 'ECLIPSE_FLASH', x: 170, y: 80, owner: CELL_OWNER_PLAYER },
+      // 5th distinct bucket in same frame -> capped at max 4 bursts/frame
+      { kind: 'OBSIDIAN_CRUST', x: 210, y: 100, owner: CELL_OWNER_PLAYER },
+    ],
+    1000
+  );
+  assert.equal(
+    frame1Bursts.length,
+    4,
+    'ReactionBurstCoalescer deduplicates 12x12 buckets and caps at 4 bursts per frame'
+  );
+
+  const napalmBurst = frame1Bursts[0];
+  const hitInside = evaluateReactionBurstHit(
+    napalmBurst,
+    'target-1',
+    napalmBurst.sandX * SAND_TO_CANVAS_SCALE + 16,
+    napalmBurst.sandY * SAND_TO_CANVAS_SCALE,
+    18,
+    1200
+  );
+  assert.equal(hitInside.hit, true, 'Actor inside hitboxRadiusPx receives reaction burst hit');
+  assert.ok(hitInside.damage > 0);
+
+  const duplicateHit = evaluateReactionBurstHit(
+    napalmBurst,
+    'target-1',
+    napalmBurst.sandX * SAND_TO_CANVAS_SCALE + 16,
+    napalmBurst.sandY * SAND_TO_CANVAS_SCALE,
+    18,
+    1200
+  );
+  assert.equal(duplicateHit.hit, false, 'hitEntityIds prevents hitting the same actor twice in one burst');
+});
+
+test('Suite 30: Common Dragon Body & Wing Refinements (Drake 2-Leg, Dragon 4-Leg Grounded, Rampant 4-Leg Rearing + Front Claw Attack, Wyvern 2-Leg + Long Stinger Tail Attack)', async () => {
+  const {
+    evaluateRampantClawAttack,
+    evaluateWyvernStingerAttack,
+    getCommonDragonAnatomySpec,
+    inspectCommonDragonRigParts,
+  } = await import('./dragonRig');
+
+  // 1. Verify getCommonDragonAnatomySpec invariants across all 4 common bodies
+  const drakeSpec = getCommonDragonAnatomySpec('X-C01');
+  assert.equal(drakeSpec.totalLegs, 2, 'Drake (X-C01) has 2 legs');
+  assert.equal(drakeSpec.hindLegCount, 2);
+  assert.equal(drakeSpec.foreLegCount, 0);
+  assert.equal(drakeSpec.wingArchetype, 'ARMORED_PINION');
+
+  const dragonSpec = getCommonDragonAnatomySpec('X-C02');
+  assert.equal(dragonSpec.totalLegs, 4, 'Dragon (X-C02) has 4 legs');
+  assert.equal(dragonSpec.groundedFourLegs, true, 'Dragon (X-C02) has all 4 legs planted on the ground');
+  assert.equal(dragonSpec.wingArchetype, 'ROYAL_BROAD_BAT');
+
+  const wyvernSpec = getCommonDragonAnatomySpec('X-C03');
+  assert.equal(wyvernSpec.totalLegs, 2, 'Wyvern (X-C03) has 2 legs');
+  assert.equal(wyvernSpec.foreLegCount, 0);
+  assert.equal(wyvernSpec.hasRearStingerAttack, true, 'Wyvern (X-C03) has rear stinger tail attack');
+  assert.ok(wyvernSpec.tailSegmentCount >= 9, 'Wyvern (X-C03) has a 9-segment long trailing tail');
+  assert.equal(wyvernSpec.wingArchetype, 'SWEPT_WING_ARM');
+
+  const rampantSpec = getCommonDragonAnatomySpec('X-C04');
+  assert.equal(rampantSpec.totalLegs, 4, 'Rampant (X-C04) has 4 legs');
+  assert.equal(rampantSpec.rearingUpright, true, 'Rampant (X-C04) stands upright on its 2 hind legs');
+  assert.equal(rampantSpec.hasFrontClawAttack, true, 'Rampant (X-C04) has front-leg claw attack');
+  assert.equal(rampantSpec.wingArchetype, 'HERALDIC_MANTLE');
+
+  // 2. Verify actual 3D voxel buffer anatomy via inspectCommonDragonRigParts
+  const drakeRig = inspectCommonDragonRigParts({
+    dragon: makeTestDragon({ body: 'X-C01' }),
+  });
+  const dragonRig = inspectCommonDragonRigParts({
+    dragon: makeTestDragon({ body: 'X-C02' }),
+  });
+  const wyvernRig = inspectCommonDragonRigParts({
+    dragon: makeTestDragon({ body: 'X-C03' }),
+  });
+  const rampantRig = inspectCommonDragonRigParts({
+    dragon: makeTestDragon({ body: 'X-C04' }),
+  });
+
+  // Drake (X-C01) has heavy hind legs and ZERO forelegs
+  assert.ok(drakeRig.hindLegVoxelCount > 40, 'Drake has muscular hind leg voxels');
+  assert.equal(drakeRig.foreLegVoxelCount, 0, 'Drake (2 legs) has 0 foreleg voxels');
+
+  // Dragon (X-C02) has 4 legs with both hind feet and forefeet planted on the same ground plane
+  assert.ok(dragonRig.hindLegVoxelCount > 30, 'Dragon has hind leg voxels');
+  assert.ok(dragonRig.foreLegVoxelCount > 25, 'Dragon (4 legs) has foreleg voxels');
+  assert.ok(
+    dragonRig.foreFootMaxWy !== null &&
+      Math.abs(dragonRig.hindFootMaxWy - dragonRig.foreFootMaxWy) <= 1,
+    `Dragon 4 legs rest on shared ground plane (hindMaxY=${dragonRig.hindFootMaxWy}, foreMaxY=${dragonRig.foreFootMaxWy})`
+  );
+
+  // Rampant (X-C04) has 4 legs, standing on 2 hind legs while its 2 front legs are raised high for a front claw attack
+  assert.ok(rampantRig.hindLegVoxelCount > 30, 'Rampant has standing hind leg voxels');
+  assert.ok(rampantRig.foreLegVoxelCount > 25, 'Rampant has raised front claw-leg voxels');
+  assert.ok(
+    rampantRig.foreFootMaxWy !== null &&
+      rampantRig.foreFootMaxWy < rampantRig.hindFootMaxWy - 9,
+    `Rampant front legs are raised high off the ground (foreMaxY=${rampantRig.foreFootMaxWy} vs hindMaxY=${rampantRig.hindFootMaxWy})`
+  );
+  assert.ok(
+    rampantRig.foreClawForwardMostWx !== null &&
+      dragonRig.foreClawForwardMostWx !== null &&
+      rampantRig.foreClawForwardMostWx > dragonRig.foreClawForwardMostWx + 4,
+    `Rampant front claws reach forward ahead of chest (rampantWx=${rampantRig.foreClawForwardMostWx} vs dragonWx=${dragonRig.foreClawForwardMostWx})`
+  );
+
+  // Wyvern (X-C03) has 2 legs, wide swept wings, and a long trailing tail with barbed stinger voxels
+  assert.ok(wyvernRig.hindLegVoxelCount > 30, 'Wyvern has 2 hind legs');
+  assert.equal(wyvernRig.foreLegVoxelCount, 0, 'Wyvern (2 legs) has 0 foreleg voxels');
+  assert.ok(wyvernRig.stingerVoxelCount > 10, `Wyvern has barbed tail stinger voxels (${wyvernRig.stingerVoxelCount})`);
+  assert.ok(
+    wyvernRig.tailRearMostWx < dragonRig.tailRearMostWx - 14 &&
+      wyvernRig.tailRearMostWx < drakeRig.tailRearMostWx - 16,
+    `Wyvern trailing stinger tail extends much further behind body (${wyvernRig.tailRearMostWx}) than Dragon (${dragonRig.tailRearMostWx}) or Drake (${drakeRig.tailRearMostWx})`
+  );
+  assert.ok(
+    wyvernRig.wingOuterSpanWx > drakeRig.wingOuterSpanWx + 6,
+    `Wyvern swept wing-arms have wider span (${wyvernRig.wingOuterSpanWx}) than Drake compact armored pinions (${drakeRig.wingOuterSpanWx})`
+  );
+
+  // 3. Verify Rampant (X-C04) Front-Leg Claw Attack hits opponents in front and ignores opponents behind
+  const rampantFrontHit = evaluateRampantClawAttack({
+    attackerX: 400,
+    attackerY: 300,
+    attackerFacing: 1,
+    attackerDragon: { body: 'X-C04', level: 3 },
+    targetX: 465,
+    targetY: 292,
+  });
+  assert.equal(rampantFrontHit.canStrike, true);
+  assert.equal(rampantFrontHit.hit, true, 'Rampant front-leg claw attack hits opponent in front');
+  assert.ok(rampantFrontHit.damage >= 25);
+  assert.ok(rampantFrontHit.knockbackVx > 0, 'Rampant facing right knocks frontal opponent rightward');
+
+  const rampantRearMiss = evaluateRampantClawAttack({
+    attackerX: 400,
+    attackerY: 300,
+    attackerFacing: 1,
+    attackerDragon: { body: 'X-C04', level: 3 },
+    targetX: 330,
+    targetY: 292,
+  });
+  assert.equal(rampantRearMiss.hit, false, 'Rampant front-leg claw attack does NOT hit opponents behind it');
+
+  // 4. Verify Wyvern (X-C03) Rear Tail-Stinger Attack hits opponents behind and ignores opponents in front
+  const wyvernRearHit = evaluateWyvernStingerAttack({
+    attackerX: 500,
+    attackerY: 300,
+    attackerFacing: 1,
+    attackerDragon: { body: 'X-C03', level: 3 },
+    targetX: 410,
+    targetY: 304,
+  });
+  assert.equal(wyvernRearHit.canStrike, true);
+  assert.equal(wyvernRearHit.hit, true, 'Wyvern rear tail-stinger attack hits opponent behind the Wyvern');
+  assert.equal(wyvernRearHit.status, 'CORRODE');
+  assert.ok(wyvernRearHit.knockbackVx < 0, 'Wyvern facing right knocks rear opponent leftward away from tail');
+
+  const wyvernFrontMiss = evaluateWyvernStingerAttack({
+    attackerX: 500,
+    attackerY: 300,
+    attackerFacing: 1,
+    attackerDragon: { body: 'X-C03', level: 3 },
+    targetX: 575,
+    targetY: 304,
+  });
+  assert.equal(wyvernFrontMiss.hit, false, 'Wyvern rear tail-stinger attack does NOT hit opponents in front of it');
+});
+
+
+
 
 
 

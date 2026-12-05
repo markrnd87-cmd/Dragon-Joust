@@ -4,6 +4,8 @@ import {
   ARMOUR_CATALOG,
   BODY_CATALOG,
   COLOR_CATALOG,
+  formatGemElementLabel,
+  getElementDisplayName,
   HEAD_CATALOG,
   HELMET_CATALOG,
   LEFT_HAND_CATALOG,
@@ -486,7 +488,7 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
 
             <div>
               <label className="text-[#afa48f] block mb-1" htmlFor="axis-y-color">
-                Axis Y — Color, Material &amp; Planar Lineage
+                Axis Y — Element, Material &amp; Planar Lineage
               </label>
               <select
                 id="axis-y-color"
@@ -543,11 +545,15 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
                 DORMANT ALLELES &amp; BREATH PROFILE
               </div>
               <div className="text-[#d4c8ae]">
-                Element: <strong className="text-amber-300">{COLOR_CATALOG[dragon.color].name}</strong> · Breath:{' '}
+                Element:{' '}
+                <strong className="text-amber-300">
+                  {getElementDisplayName(dragon.color, dragon.secondaryColor)}
+                </strong>{' '}
+                · Breath:{' '}
                 <strong className="text-emerald-300">{HEAD_CATALOG[dragon.head].breathShape}</strong>
               </div>
               <div className="text-[#afa48f]">
-                Dormant Color: <strong className="text-[#f8f1dc]">{COLOR_CATALOG[dragon.dormantColor].name}</strong> · Dormant Prop:{' '}
+                Dormant Element: <strong className="text-[#f8f1dc]">{COLOR_CATALOG[dragon.dormantColor].name}</strong> · Dormant Prop:{' '}
                 <strong className="text-[#f8f1dc]">{PROPULSION_CATALOG[dragon.dormantPropulsion].name}</strong>
               </div>
             </div>
@@ -647,7 +653,7 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
                     {(['Fire', 'Frost', 'Lightning', 'Venom', 'Holy', 'Dark', 'Arcane', 'Ghost'] as const).map(
                       (el) => (
                         <option key={el} value={el}>
-                          {el}
+                          {formatGemElementLabel(el)}
                         </option>
                       )
                     )}

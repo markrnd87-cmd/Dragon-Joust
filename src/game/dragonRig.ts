@@ -616,8 +616,18 @@ function stampPixelFxRiderIntoBuffer(params: {
     const toneIdx = lum > 0.78 ? 0 : lum > 0.55 ? 1 : lum > 0.32 ? 2 : 3;
 
     const isHeadPixel = posedRider.ys[i] < -23 && Math.abs(posedRider.xs[i]) <= 8;
+    const isGoldPiece =
+      (isHeadPixel && loadout.helmetMaterial === 'MAT-03') ||
+      (!isHeadPixel && !isWeaponPixel && loadout.armourMaterial === 'MAT-03');
+    const isGoldStaticSpark =
+      isGoldPiece &&
+      toneIdx === 0 &&
+      ((Math.round(wx) * 7 + Math.round(wy) * 13 + Math.floor(flapPhase * 5)) & 15) === 0;
+
     const mappedColor = hitFlash
       ? whiteCol
+      : isGoldStaticSpark
+      ? (hex('#FFFFB8') >>> 0)
       : isWeaponPixel
       ? rawC
       : isHeadPixel
@@ -741,9 +751,8 @@ function finishDragonRigToImageData(params: {
 }): { minX: number; minY: number; maxX: number; maxY: number; allPixels: number[] } {
   const { dragon, hitFlash, animTime, imgData } = params;
   const pfxProfile = DRAGON_COLOR_PIXELFX[dragon.color];
-  const secondarySpec = dragon.secondaryColor
-    ? DRAGON_COLOR_PIXELFX[dragon.secondaryColor]
-    : DRAGON_COLOR_PIXELFX['Y-C03'];
+  const secondarySlot = dragon.secondaryColor ?? dragon.dormantColor ?? 'Y-C02';
+  const secondarySpec = DRAGON_COLOR_PIXELFX[secondarySlot] ?? DRAGON_COLOR_PIXELFX['Y-C02'];
 
   // Build 4-step cel-shading ramps (lit -> mid-lit -> mid-dark -> shadow) from the 9-step PixelFX palette
   const p = pfxProfile.palette;
@@ -767,17 +776,25 @@ function finishDragonRigToImageData(params: {
     hex(sp[1]) >>> 0,
   ];
 
-  const INK = hex(COLOR_CATALOG[dragon.color].outlineHex) >>> 0;
-  const SEAM = hex(p[1]) >>> 0;
-  const WHITE = hex('#ffffff') >>> 0;
-  const STAR_CYAN = hex('#38bdf8') >>> 0;
-  const BONE_GAP = hex('#121016') >>> 0;
-
+  const isLightning = dragon.color === 'Y-C03';
+  const isDarkPitch = dragon.color === 'Y-R02';
   const isGhost = dragon.color === 'Y-R04';
   const isSkeleton = dragon.color === 'Y-M01';
   const isStarVoid = dragon.color === 'Y-M02';
   const isMetal = dragon.color === 'Y-M03';
   const isTigerStripe = dragon.color === 'Y-M04';
+  const isDemon = dragon.color === 'Y-P02';
+
+  const INK = isStarVoid
+    ? (hex('#B8B5FF') >>> 0)
+    : (hex(COLOR_CATALOG[dragon.color].outlineHex) >>> 0);
+  const SEAM = hex(p[1]) >>> 0;
+  const WHITE = hex('#ffffff') >>> 0;
+  const STAR_LAVENDER = hex('#B8B5FF') >>> 0;
+  const BONE_GAP = hex('#121016') >>> 0;
+  const ARC_VEIN = hex('#FFFFB8') >>> 0;
+  const OIL_GLINT = hex('#9B5DE5') >>> 0;
+  const MAGMA_CRACK = hex('#FF5400') >>> 0;
 
   // 1. Quantize lighting tones per pixel
   for (let k = 0; k < touched.length; k++) {
@@ -792,7 +809,7 @@ function finishDragonRigToImageData(params: {
     const part = Part[idx];
     const v = Tone[idx];
 
-    // Skeleton (Y-M01) rib-cage & spine gaps inside torso/neck
+    // Skeleton (Y-M01) rib-cage & spine gaps inside torso/neck (`ribMask`)
     if (
       isSkeleton &&
       part >= 10 &&
@@ -804,7 +821,7 @@ function finishDragonRigToImageData(params: {
       continue;
     }
 
-    // Star Void (Y-M02) cosmic starfield shader inside silhouette
+    // Star Void (Y-M02) cosmic starfield shader inside silhouette (`starfield`)
     if (isStarVoid) {
       const starHash = ((wx * 73856093) ^ (wy * 19349663)) & 255;
       const twinkle = Math.floor(animTime * 5 + wx * 0.3) & 3;
@@ -812,7 +829,7 @@ function finishDragonRigToImageData(params: {
         OutCol[idx] = WHITE;
         continue;
       } else if (starHash >= 10 && starHash < 22) {
-        OutCol[idx] = STAR_CYAN;
+        OutCol[idx] = STAR_LAVENDER;
         continue;
       }
     }
@@ -827,13 +844,35 @@ function finishDragonRigToImageData(params: {
       continue;
     }
 
-    // Metal (Y-M03) anisotropic chrome specular reflection bar
-    if (isMetal && (v > 0.72 || ((wx + wy * 2) % 9 === 0 && v > 0.2))) {
+    // Lightning (Y-C03) 1px yellow static spark jumping along dorsal ridge (`arcVeins`)
+    if (
+      isLightning &&
+      toneStep === 0 &&
+      ((wx + Math.floor(animTime * 12) + 100) % 11 === 0)
+    ) {
+      OutCol[idx] = ARC_VEIN;
+      continue;
+    }
+
+    // Dark (Y-R02) 1px iridescent violet highlight along top scale contour (`oilGlint`)
+    if (isDarkPitch && toneStep === 0 && wy < -1) {
+      OutCol[idx] = OIL_GLINT;
+      continue;
+    }
+
+    // Metal (Y-M03) anisotropic chrome specular reflection bar (`specularSweep`)
+    if (isMetal && (v > 0.72 || ((wx + wy * 2 + Math.floor(animTime * 4)) % 9 === 0 && v > 0.2))) {
       OutCol[idx] = WHITE;
       continue;
     }
 
-    // Tiger Stripe (Y-M04) 1-bit diagonal band shader
+    // Demon (Y-P02) glowing orange #FF5400 lava fissures across obsidian scales (`magmaCracks`)
+    if (isDemon && !isFarLimb && ((wx * 3 + wy * 5 + 200) % 14 === 0)) {
+      OutCol[idx] = MAGMA_CRACK;
+      continue;
+    }
+
+    // Dual-Element (Y-M04) 1-bit diagonal band shader (`tigerStripe`)
     if (isTigerStripe && Mat[idx] === 0) {
       const band = Math.floor((wx * 0.85 + wy * 0.65) / 3.2);
       if (Math.abs(band) % 2 === 1) {
@@ -894,8 +933,9 @@ function finishDragonRigToImageData(params: {
 
     let col = OutCol[idx];
     if (isGhost && col !== INK) {
-      // Spectral translucent alpha
-      col = (col & 0x00ffffff) | (195 << 24);
+      // Ghost (Y-R04) 50% checkerboard transparency (`(sx ^ sy) & 1`) with pale ectoplasm rim (`alphaDither`)
+      const alpha = ((sx ^ sy) & 1) === 1 ? 140 : 210;
+      col = (col & 0x00ffffff) | (alpha << 24);
     }
     data32[idx] = col;
   }
@@ -1191,6 +1231,949 @@ export function computeDragonMouthPose(params: {
 }
 
 // ============================================================================
+// 5B. COMMON DRAGON ANATOMY SPECS & RAMPANT CLAW / WYVERN STINGER EVALUATORS
+// ============================================================================
+
+export interface CommonDragonAnatomySpec {
+  body: DragonEntity['body'];
+  hindLegCount: 0 | 2;
+  foreLegCount: 0 | 2;
+  totalLegs: 0 | 2 | 4;
+  groundedFourLegs: boolean;
+  rearingUpright: boolean;
+  hasFrontClawAttack: boolean;
+  hasRearStingerAttack: boolean;
+  tailSegmentCount: number;
+  wingArchetype:
+    | 'ARMORED_PINION'
+    | 'ROYAL_BROAD_BAT'
+    | 'SWEPT_WING_ARM'
+    | 'HERALDIC_MANTLE'
+    | 'WINGLESS_NOBLE';
+}
+
+/**
+ * Pure, deterministic anatomical specification for all dragon bodies,
+ * codifying the 4 distinct Common Winged silhouettes:
+ * - X-C01 Drake: 2 heavy bipedal hind legs, 0 forelegs, compact armored pinion wings
+ * - X-C02 Dragon: 4 grounded quadruped legs (2 hind + 2 fore planted on ground), royal broad bat wings
+ * - X-C03 Wyvern: 2 agile hind legs, 0 forelegs, swept wing-arms + 9-segment trailing tail with rear stinger attack
+ * - X-C04 Rampant: 4 legs standing upright on 2 hind legs, high heraldic mantle wings + front-leg claw attack
+ */
+export function getCommonDragonAnatomySpec(
+  body: DragonEntity['body']
+): CommonDragonAnatomySpec {
+  switch (body) {
+    case 'X-C01': // Drake: 2 legs
+      return {
+        body,
+        hindLegCount: 2,
+        foreLegCount: 0,
+        totalLegs: 2,
+        groundedFourLegs: false,
+        rearingUpright: false,
+        hasFrontClawAttack: false,
+        hasRearStingerAttack: false,
+        tailSegmentCount: 5,
+        wingArchetype: 'ARMORED_PINION',
+      };
+    case 'X-C02': // Dragon: 4 legs on the ground
+      return {
+        body,
+        hindLegCount: 2,
+        foreLegCount: 2,
+        totalLegs: 4,
+        groundedFourLegs: true,
+        rearingUpright: false,
+        hasFrontClawAttack: false,
+        hasRearStingerAttack: false,
+        tailSegmentCount: 6,
+        wingArchetype: 'ROYAL_BROAD_BAT',
+      };
+    case 'X-C03': // Wyvern: 2 legs + long trailing stinger tail
+      return {
+        body,
+        hindLegCount: 2,
+        foreLegCount: 0,
+        totalLegs: 2,
+        groundedFourLegs: false,
+        rearingUpright: false,
+        hasFrontClawAttack: false,
+        hasRearStingerAttack: true,
+        tailSegmentCount: 9,
+        wingArchetype: 'SWEPT_WING_ARM',
+      };
+    case 'X-C04': // Rampant: 4 legs standing on 2 hind legs + front claw attack
+      return {
+        body,
+        hindLegCount: 2,
+        foreLegCount: 2,
+        totalLegs: 4,
+        groundedFourLegs: false,
+        rearingUpright: true,
+        hasFrontClawAttack: true,
+        hasRearStingerAttack: false,
+        tailSegmentCount: 5,
+        wingArchetype: 'HERALDIC_MANTLE',
+      };
+    default:
+      return {
+        body,
+        hindLegCount: body === 'X-N01' ? 2 : 0,
+        foreLegCount: body === 'X-N01' || body === 'X-N04' ? 2 : 0,
+        totalLegs: body === 'X-N01' ? 4 : body === 'X-N04' ? 2 : 0,
+        groundedFourLegs: false,
+        rearingUpright: false,
+        hasFrontClawAttack: false,
+        hasRearStingerAttack: false,
+        tailSegmentCount: NOBLE_SPINE_JOINT_COUNT,
+        wingArchetype: 'WINGLESS_NOBLE',
+      };
+  }
+}
+
+function wrapArenaDeltaX(
+  fromX: number,
+  toX: number,
+  arenaW: number,
+  disableWrap = false
+): number {
+  let dx = toX - fromX;
+  if (!disableWrap && arenaW > 0) {
+    if (dx > arenaW * 0.5) dx -= arenaW;
+    if (dx < -arenaW * 0.5) dx += arenaW;
+  }
+  return dx;
+}
+
+export interface RampantClawAttackEvaluation {
+  canStrike: boolean;
+  hit: boolean;
+  clawOriginX: number;
+  clawOriginY: number;
+  signedForwardDx: number;
+  dy: number;
+  reachPx: number;
+  damage: number;
+  poiseDamage: number;
+  knockbackVx: number;
+  knockbackVy: number;
+  cooldownSec: number;
+}
+
+/**
+ * Pure, deterministic evaluator for the Rampant (`X-C04`) front-leg claw attack.
+ * Rampant stands upright on its 2 hind legs and slashes opponents IN FRONT of it
+ * using its 2 raised front legs.
+ */
+export function evaluateRampantClawAttack(params: {
+  attackerX: number;
+  attackerY: number;
+  attackerFacing: 1 | -1;
+  attackerDragon: Pick<DragonEntity, 'body' | 'level'>;
+  targetX: number;
+  targetY: number;
+  targetRadius?: number;
+  arenaW?: number;
+  disableHorizontalWrap?: boolean;
+}): RampantClawAttackEvaluation {
+  const {
+    attackerX,
+    attackerY,
+    attackerFacing,
+    attackerDragon,
+    targetX,
+    targetY,
+    targetRadius = 24,
+    arenaW = 1200,
+    disableHorizontalWrap = false,
+  } = params;
+
+  const scale = calculateDragonScale(attackerDragon.level);
+  const pixelScale = DRAGON_RIG_BASE_PIXEL_SCALE * scale;
+  const clawOriginX = attackerX + attackerFacing * 17 * pixelScale;
+  const clawOriginY = attackerY - 5.5 * pixelScale;
+  const canStrike = attackerDragon.body === 'X-C04';
+
+  const dx = wrapArenaDeltaX(attackerX, targetX, arenaW, disableHorizontalWrap);
+  const signedForwardDx = dx * attackerFacing;
+  const dy = targetY - clawOriginY;
+  const reachPx = 76 * scale + targetRadius;
+  const verticalSpanPx = 54 * scale + targetRadius * 0.65;
+
+  const hit =
+    canStrike &&
+    signedForwardDx >= -4 * scale &&
+    signedForwardDx <= reachPx &&
+    Math.abs(dy) <= verticalSpanPx;
+
+  return {
+    canStrike,
+    hit,
+    clawOriginX,
+    clawOriginY,
+    signedForwardDx,
+    dy,
+    reachPx,
+    damage: Math.round(18 + attackerDragon.level * 2.5),
+    poiseDamage: 28,
+    knockbackVx: attackerFacing * 245,
+    knockbackVy: -115,
+    cooldownSec: 0.85,
+  };
+}
+
+export interface WyvernStingerAttackEvaluation {
+  canStrike: boolean;
+  hit: boolean;
+  stingerOriginX: number;
+  stingerOriginY: number;
+  signedRearDx: number;
+  dy: number;
+  reachPx: number;
+  damage: number;
+  poiseDamage: number;
+  status: 'CORRODE';
+  knockbackVx: number;
+  knockbackVy: number;
+  cooldownSec: number;
+}
+
+/**
+ * Pure, deterministic evaluator for the Wyvern (`X-C03`) rear tail-stinger attack.
+ * The Wyvern has 2 legs and a long 9-segment trailing tail tipped with a barbed stinger
+ * that lashes out against opponents BEHIND the Wyvern.
+ */
+export function evaluateWyvernStingerAttack(params: {
+  attackerX: number;
+  attackerY: number;
+  attackerFacing: 1 | -1;
+  attackerDragon: Pick<DragonEntity, 'body' | 'level'>;
+  targetX: number;
+  targetY: number;
+  targetRadius?: number;
+  arenaW?: number;
+  disableHorizontalWrap?: boolean;
+}): WyvernStingerAttackEvaluation {
+  const {
+    attackerX,
+    attackerY,
+    attackerFacing,
+    attackerDragon,
+    targetX,
+    targetY,
+    targetRadius = 24,
+    arenaW = 1200,
+    disableHorizontalWrap = false,
+  } = params;
+
+  const scale = calculateDragonScale(attackerDragon.level);
+  const pixelScale = DRAGON_RIG_BASE_PIXEL_SCALE * scale;
+  const stingerOriginX = attackerX - attackerFacing * 52 * pixelScale;
+  const stingerOriginY = attackerY + 1.5 * pixelScale;
+  const canStrike = attackerDragon.body === 'X-C03';
+
+  const dx = wrapArenaDeltaX(attackerX, targetX, arenaW, disableHorizontalWrap);
+  // Positive when target is BEHIND the Wyvern
+  const signedRearDx = -dx * attackerFacing;
+  const dy = targetY - attackerY;
+  const reachPx = 122 * scale + targetRadius;
+  const verticalSpanPx = 56 * scale + targetRadius * 0.65;
+
+  const hit =
+    canStrike &&
+    signedRearDx >= 10 * scale &&
+    signedRearDx <= reachPx &&
+    Math.abs(dy) <= verticalSpanPx;
+
+  return {
+    canStrike,
+    hit,
+    stingerOriginX,
+    stingerOriginY,
+    signedRearDx,
+    dy,
+    reachPx,
+    damage: Math.round(16 + attackerDragon.level * 2.2),
+    poiseDamage: 24,
+    status: 'CORRODE',
+    knockbackVx: -attackerFacing * 235,
+    knockbackVy: -95,
+    cooldownSec: 0.9,
+  };
+}
+
+/**
+ * Internal 3D IK Skeletal Rig builder for the 4 Common Winged Dragons
+ * (`X-C01` Drake, `X-C02` Dragon, `X-C03` Wyvern, `X-C04` Rampant).
+ */
+function rasterizeCommonWingedDragonRig3D(params: {
+  facing: 1 | -1;
+  pitchAngle: number;
+  animTime: number;
+  flapPhase: number;
+  dragon: DragonEntity;
+  loadout: RiderLoadout | null;
+  isCrouching: boolean;
+  jawGlowProgress: number;
+  hitFlash: boolean;
+  weaponSpinAngle?: number;
+  weaponThrownOutOfHand?: boolean;
+  clawSlashPhase?: number;
+  stingerStrikePhase?: number;
+}) {
+  const {
+    facing: f,
+    pitchAngle,
+    animTime,
+    flapPhase,
+    dragon,
+    loadout,
+    isCrouching,
+    jawGlowProgress,
+    hitFlash,
+    weaponSpinAngle,
+    weaponThrownOutOfHand,
+    clawSlashPhase = 0,
+    stingerStrikePhase = 0,
+  } = params;
+
+  const crouchY = isCrouching ? 3.5 : 0;
+  const isDrake = dragon.body === 'X-C01';
+  const isDragon = dragon.body === 'X-C02';
+  const isWyvern = dragon.body === 'X-C03';
+  const isRampant = dragon.body === 'X-C04';
+
+  const colorSpec = COLOR_CATALOG[dragon.color];
+  const hornCol = hex(colorSpec.highlightHex) >>> 0;
+  const accentCol = hex(colorSpec.accentHex) >>> 0;
+
+  // Core 3D Spine Joints (pelvis -> waist -> chest -> neck1 -> neck2)
+  // NOTE: neck2 coordinates are strictly synchronized with computeDragonMouthPose!
+  const pelvis: Vec3 = [
+    (isDragon ? -10 : isRampant ? -8 : -9) * f,
+    (isRampant ? 4.5 : isDrake ? 2.5 : 2) + crouchY,
+    0,
+  ];
+  const waist: Vec3 = [
+    (isDrake ? -1 : -2) * f,
+    (isRampant ? -0.5 : isDragon ? 2 : 1) + crouchY,
+    0,
+  ];
+  const chest: Vec3 = [
+    (isRampant ? 4 : 6) * f,
+    (isRampant ? -5.5 : isDragon ? 1.5 : -1) + crouchY,
+    0.5,
+  ];
+  const neck1: Vec3 = [
+    (isRampant ? 8 : 11) * f,
+    (isRampant ? -9.5 : isDragon ? -3.5 : -5) + crouchY,
+    1.0,
+  ];
+  const neck2: Vec3 = [
+    (isRampant ? 12 : 15) * f,
+    (isRampant ? -12 : -7) + crouchY,
+    1.5,
+  ];
+
+  const wingLift = Math.sin(flapPhase);
+  const wingFold = Math.cos(flapPhase);
+
+  // 1. Body-Distinct Wing Rig (Far Wing z < 0 part 52..53, Near Wing z > 0 part 25..26)
+  const drawArticulatedWing = (isNear: boolean) => {
+    const zSign = isNear ? 1 : -1;
+    const basePart = isNear ? 25 : 52;
+
+    if (isDrake) {
+      // X-C01 DRAKE: Compact, broad armored battle-pinion wings with reinforced leading-edge horn spar
+      const shoulder: Vec3 = [
+        chest[0] - 2.5 * f,
+        chest[1] - 1.5,
+        chest[2] + zSign * 4.4,
+      ];
+      const elbow: Vec3 = [
+        shoulder[0] - 3.0 * f,
+        shoulder[1] - 5.5 + wingLift * 5.5,
+        shoulder[2] + zSign * 3.2,
+      ];
+      const wrist: Vec3 = [
+        elbow[0] + 3.8 * f,
+        elbow[1] - 4.5 + wingLift * 7.0,
+        elbow[2] + zSign * (3.5 + wingFold * 1.6),
+      ];
+      const tipOuter: Vec3 = [
+        wrist[0] - 10.0 * f,
+        wrist[1] + 1.5 + wingLift * 4.5,
+        wrist[2] + zSign * 1.8,
+      ];
+      const tipMid: Vec3 = [
+        wrist[0] - 8.5 * f,
+        wrist[1] + 6.5 + wingLift * 3.5,
+        wrist[2] + zSign * 1.1,
+      ];
+      const tipInner: Vec3 = [
+        elbow[0] - 6.5 * f,
+        elbow[1] + 6.5 + wingLift * 1.8,
+        elbow[2] + zSign * 0.5,
+      ];
+
+      if (dragon.propulsion !== 'W-W04') {
+        drawTriangleMembrane3D(wrist, tipOuter, tipMid, basePart + 1, 1, isNear ? 0.35 : 0.05);
+        drawTriangleMembrane3D(wrist, tipMid, tipInner, basePart + 1, 1, isNear ? 0.25 : 0.0);
+        drawTriangleMembrane3D(shoulder, wrist, tipInner, basePart + 1, 1, isNear ? 0.2 : -0.1);
+      }
+      // Heavy armored shoulder pauldron & thick battle spars
+      drawSphere3D(shoulder, 2.5, basePart, 0);
+      drawSweep3D(shoulder, elbow, 2.2, 1.8, basePart, 0);
+      drawSweep3D(elbow, wrist, 1.9, 1.5, basePart, 0);
+      drawSweep3D(wrist, tipOuter, 1.5, 0.7, basePart, 0);
+      drawSweep3D(wrist, tipMid, 1.1, 0.5, basePart, 0);
+      drawSweep3D(elbow, tipInner, 1.1, 0.5, basePart, 0);
+      // Armored wrist spike
+      drawSweep3D(
+        wrist,
+        [wrist[0] + 2.2 * f, wrist[1] - 2.0, wrist[2]],
+        1.1,
+        0.4,
+        basePart,
+        2,
+        0,
+        hornCol
+      );
+    } else if (isWyvern) {
+      // X-C03 WYVERN: Extra-long high-aspect swept pterosaur/gull wing-arms with hooked wrist thumb-claws
+      const shoulder: Vec3 = [
+        chest[0] - 1.0 * f,
+        chest[1] - 1.5,
+        chest[2] + zSign * 4.0,
+      ];
+      const elbow: Vec3 = [
+        shoulder[0] - 2.5 * f,
+        shoulder[1] - 7.5 + wingLift * 8.0,
+        shoulder[2] + zSign * 4.2,
+      ];
+      const wrist: Vec3 = [
+        elbow[0] + 7.0 * f,
+        elbow[1] - 6.5 + wingLift * 10.0,
+        elbow[2] + zSign * (4.8 + wingFold * 2.2),
+      ];
+      const tipOuter: Vec3 = [
+        wrist[0] - 19.0 * f,
+        wrist[1] + 0.5 + wingLift * 7.5,
+        wrist[2] + zSign * 2.4,
+      ];
+      const tipMid: Vec3 = [
+        wrist[0] - 15.0 * f,
+        wrist[1] + 6.5 + wingLift * 5.0,
+        wrist[2] + zSign * 1.4,
+      ];
+      const tipInner: Vec3 = [
+        elbow[0] - 10.5 * f,
+        elbow[1] + 7.0 + wingLift * 2.5,
+        elbow[2] + zSign * 0.6,
+      ];
+
+      if (dragon.propulsion !== 'W-W04') {
+        drawTriangleMembrane3D(wrist, tipOuter, tipMid, basePart + 1, 1, isNear ? 0.35 : 0.05);
+        drawTriangleMembrane3D(wrist, tipMid, tipInner, basePart + 1, 1, isNear ? 0.25 : 0.0);
+        drawTriangleMembrane3D(shoulder, wrist, tipInner, basePart + 1, 1, isNear ? 0.2 : -0.1);
+      }
+      drawSweep3D(shoulder, elbow, 1.9, 1.6, basePart, 0);
+      drawSweep3D(elbow, wrist, 1.6, 1.3, basePart, 0);
+      drawSweep3D(wrist, tipOuter, 1.3, 0.45, basePart, 0);
+      drawSweep3D(wrist, tipMid, 0.95, 0.4, basePart, 0);
+      drawSweep3D(elbow, tipInner, 0.9, 0.4, basePart, 0);
+      // Wyvern wing-thumb grappling talons at the wrist joint
+      drawSweep3D(
+        wrist,
+        [wrist[0] + 3.6 * f, wrist[1] - 1.6, wrist[2] + zSign * 0.5],
+        1.1,
+        0.4,
+        basePart,
+        2,
+        0,
+        hornCol
+      );
+      drawSweep3D(
+        wrist,
+        [wrist[0] + 3.2 * f, wrist[1] + 0.8, wrist[2] + zSign * 0.3],
+        0.9,
+        0.35,
+        basePart,
+        2,
+        0,
+        hornCol
+      );
+    } else if (isRampant) {
+      // X-C04 RAMPANT: High heraldic mantle/crest wings flared steeply upward behind the reared shoulders
+      const shoulder: Vec3 = [
+        chest[0] - 2.5 * f,
+        chest[1] - 2.0,
+        chest[2] + zSign * 4.2,
+      ];
+      const elbow: Vec3 = [
+        shoulder[0] - 5.0 * f,
+        shoulder[1] - 8.0 + wingLift * 5.5,
+        shoulder[2] + zSign * 3.5,
+      ];
+      const wrist: Vec3 = [
+        elbow[0] + 2.5 * f,
+        elbow[1] - 7.5 + wingLift * 7.5,
+        elbow[2] + zSign * (4.0 + wingFold * 1.8),
+      ];
+      const tipOuter: Vec3 = [
+        wrist[0] - 13.5 * f,
+        wrist[1] - 2.5 + wingLift * 5.0,
+        wrist[2] + zSign * 2.0,
+      ];
+      const tipMid: Vec3 = [
+        wrist[0] - 12.0 * f,
+        wrist[1] + 4.0 + wingLift * 3.5,
+        wrist[2] + zSign * 1.2,
+      ];
+      const tipInner: Vec3 = [
+        elbow[0] - 8.5 * f,
+        elbow[1] + 6.0 + wingLift * 2.0,
+        elbow[2] + zSign * 0.5,
+      ];
+
+      if (dragon.propulsion !== 'W-W04') {
+        drawTriangleMembrane3D(wrist, tipOuter, tipMid, basePart + 1, 1, isNear ? 0.35 : 0.05);
+        drawTriangleMembrane3D(wrist, tipMid, tipInner, basePart + 1, 1, isNear ? 0.25 : 0.0);
+        drawTriangleMembrane3D(shoulder, wrist, tipInner, basePart + 1, 1, isNear ? 0.2 : -0.1);
+      }
+      drawSweep3D(shoulder, elbow, 1.8, 1.5, basePart, 0);
+      drawSweep3D(elbow, wrist, 1.5, 1.2, basePart, 0);
+      drawSweep3D(wrist, tipOuter, 1.2, 0.5, basePart, 0);
+      drawSweep3D(wrist, tipMid, 0.9, 0.4, basePart, 0);
+      drawSweep3D(elbow, tipInner, 0.9, 0.4, basePart, 0);
+    } else {
+      // X-C02 DRAGON: Classic wide royal 3-fingered bat wings rising over the grounded quadruped back
+      const shoulder: Vec3 = [
+        chest[0] - 2.5 * f,
+        chest[1] - 2.5,
+        chest[2] + zSign * 4.2,
+      ];
+      const elbow: Vec3 = [
+        shoulder[0] - 4.0 * f,
+        shoulder[1] - 7.5 + wingLift * 7.0,
+        shoulder[2] + zSign * 3.6,
+      ];
+      const wrist: Vec3 = [
+        elbow[0] + 5.5 * f,
+        elbow[1] - 6.5 + wingLift * 9.0,
+        elbow[2] + zSign * (4.2 + wingFold * 2.0),
+      ];
+      const tipOuter: Vec3 = [
+        wrist[0] - 14.5 * f,
+        wrist[1] + 1.5 + wingLift * 6.0,
+        wrist[2] + zSign * 2.0,
+      ];
+      const tipMid: Vec3 = [
+        wrist[0] - 12.0 * f,
+        wrist[1] + 7.5 + wingLift * 4.0,
+        wrist[2] + zSign * 1.2,
+      ];
+      const tipInner: Vec3 = [
+        elbow[0] - 8.5 * f,
+        elbow[1] + 8.0 + wingLift * 2.0,
+        elbow[2] + zSign * 0.5,
+      ];
+
+      if (dragon.propulsion !== 'W-W04') {
+        drawTriangleMembrane3D(wrist, tipOuter, tipMid, basePart + 1, 1, isNear ? 0.35 : 0.05);
+        drawTriangleMembrane3D(wrist, tipMid, tipInner, basePart + 1, 1, isNear ? 0.25 : 0.0);
+        drawTriangleMembrane3D(shoulder, wrist, tipInner, basePart + 1, 1, isNear ? 0.2 : -0.1);
+      }
+      drawSweep3D(shoulder, elbow, 1.8, 1.5, basePart, 0);
+      drawSweep3D(elbow, wrist, 1.5, 1.2, basePart, 0);
+      drawSweep3D(wrist, tipOuter, 1.2, 0.5, basePart, 0);
+      drawSweep3D(wrist, tipMid, 0.9, 0.4, basePart, 0);
+      drawSweep3D(elbow, tipInner, 0.9, 0.4, basePart, 0);
+    }
+
+    // Seraphim 6-Wing Array (W-P01) adds upper golden pinion pair across all common bodies
+    if (dragon.propulsion === 'W-P01') {
+      const seraphBase: Vec3 = [
+        chest[0] - 2 * f,
+        chest[1] - 8 + wingLift * 6,
+        chest[2] + zSign * 4.5,
+      ];
+      const seraphTip: Vec3 = [
+        seraphBase[0] - 11 * f,
+        seraphBase[1] - 7 + wingLift * 5,
+        seraphBase[2] + zSign * 2,
+      ];
+      drawSweep3D(seraphBase, seraphTip, 1.3, 0.5, basePart, 0);
+    }
+  };
+
+  // Draw Far Wing first
+  drawArticulatedWing(false);
+
+  // 2. Body-Distinct IK Legs (Far-Side z < 0 part 56..59, Near-Side z > 0 part 20..23)
+  // - Dragon (X-C02): 4 legs on the ground (both hind feet and forefeet planted at shared groundY)
+  // - Drake (X-C01): 2 heavy muscular hind legs only (zero forelegs)
+  // - Wyvern (X-C03): 2 agile raptorial hind legs only (zero forelegs)
+  // - Rampant (X-C04): 4 legs standing on 2 planted hind legs, with 2 raised front legs for frontal claw attack
+  const drawDragonLegs = (isNear: boolean) => {
+    const zSign = isNear ? 1 : -1;
+    const pId = isNear ? 20 : 56;
+    const groundY = (isRampant ? 12.5 : 11.5) + crouchY;
+
+    // A. Hind Legs (present on all 4 common bodies)
+    const hip: Vec3 = [pelvis[0] + 1 * f, pelvis[1] + 1.5, zSign * 3.6];
+    const hindStrideX = isDragon
+      ? (isNear ? 1.2 : -1.2) * f
+      : isRampant
+      ? (isNear ? 1.5 : -1.0) * f
+      : 0;
+    const hindFootY = isDragon
+      ? groundY
+      : isRampant
+      ? groundY
+      : groundY + Math.sin(flapPhase) * 1.1;
+    const hindFoot: Vec3 = [
+      hip[0] - (isCrouching ? 1.8 : isDragon ? 2.2 : isRampant ? 1.5 : 3.5) * f + hindStrideX,
+      hindFootY,
+      zSign * 4.0,
+    ];
+    const hindL1 = isDrake ? 6.6 : 6.2;
+    const hindL2 = isDrake ? 6.4 : 6.0;
+    const hindIk = solveIk3D(hip, hindFoot, hindL1, hindL2, [f * 1, -0.3, zSign * 0.4]);
+    const thighR1 = isDrake ? 3.4 : isRampant ? 3.0 : 2.7;
+    const thighR2 = isDrake ? 2.4 : isRampant ? 2.1 : 1.9;
+    const shinR1 = isDrake ? 2.3 : 1.9;
+    const shinR2 = isDrake ? 1.5 : 1.2;
+    drawSweep3D(hip, hindIk.joint, thighR1, thighR2, pId, 0);
+    drawSweep3D(hindIk.joint, hindIk.end, shinR1, shinR2, pId + 1, 0);
+    // Planted 3-toed hind talons resting flat along ground line
+    drawSweep3D(
+      hindIk.end,
+      [hindIk.end[0] + (isDrake ? 3.8 : 3.2) * f, hindIk.end[1] + 0.4, hindIk.end[2]],
+      isDrake ? 1.3 : 1.1,
+      0.55,
+      pId + 1,
+      1
+    );
+
+    // B. Forelegs: ONLY Dragon (X-C02, 4 legs on ground) and Rampant (X-C04, 2 raised front claw legs)
+    if (isDragon) {
+      // X-C02 DRAGON: Front legs planted firmly on the exact same groundY baseline as the hind legs!
+      const fShoulder: Vec3 = [chest[0] + 1.0 * f, chest[1] + 2.0, zSign * 3.6];
+      const foreStrideX = (isNear ? -1.0 : 1.2) * f;
+      const foreFoot: Vec3 = [
+        fShoulder[0] + (isCrouching ? 1.5 : 2.2) * f + foreStrideX,
+        groundY,
+        zSign * 4.0,
+      ];
+      const foreIk = solveIk3D(fShoulder, foreFoot, 5.4, 5.2, [-f * 1, 0.25, zSign * 0.4]);
+      drawSweep3D(fShoulder, foreIk.joint, 2.4, 1.8, pId + 2, 0);
+      drawSweep3D(foreIk.joint, foreIk.end, 1.7, 1.2, pId + 3, 0);
+      // Planted forefoot claws on groundY
+      drawSweep3D(
+        foreIk.end,
+        [foreIk.end[0] + 3.0 * f, foreIk.end[1] + 0.4, foreIk.end[2]],
+        1.05,
+        0.5,
+        pId + 3,
+        1
+      );
+    } else if (isRampant) {
+      // X-C04 RAMPANT: Standing upright on 2 hind legs; 2 muscular front legs raised high in front
+      // for a heraldic frontal claw slash attack!
+      const slashArc =
+        clawSlashPhase > 0
+          ? Math.sin(Math.min(1, clawSlashPhase) * Math.PI)
+          : Math.max(0, Math.sin(animTime * 4.5 + (isNear ? 0 : 1.2))) * 0.25;
+      const fShoulder: Vec3 = [chest[0] + 1.5 * f, chest[1] + 1.0, zSign * 3.8];
+      const foreWrist: Vec3 = [
+        fShoulder[0] + (8.0 + slashArc * 5.0 + (isNear ? 1.2 : -0.8)) * f,
+        fShoulder[1] - 2.0 + slashArc * 5.5 + (isNear ? -1.2 : 0.8),
+        zSign * 4.2,
+      ];
+      const foreIk = solveIk3D(fShoulder, foreWrist, 5.4, 5.2, [-f * 0.6, 0.8, zSign * 0.5]);
+      drawSweep3D(fShoulder, foreIk.joint, 2.5, 1.9, pId + 2, 0);
+      drawSweep3D(foreIk.joint, foreIk.end, 1.8, 1.3, pId + 3, 0);
+
+      // 3 Long Curved Razor Talons extending forward from each raised front paw
+      const clawReach = 4.5 + slashArc * 2.4;
+      const upperTalon: Vec3 = [
+        foreIk.end[0] + clawReach * f,
+        foreIk.end[1] - 1.8 + slashArc * 1.6,
+        foreIk.end[2] + zSign * 0.5,
+      ];
+      const midTalon: Vec3 = [
+        foreIk.end[0] + (clawReach + 0.8) * f,
+        foreIk.end[1] + 0.2 + slashArc * 2.0,
+        foreIk.end[2],
+      ];
+      const lowerTalon: Vec3 = [
+        foreIk.end[0] + (clawReach - 0.3) * f,
+        foreIk.end[1] + 2.1 + slashArc * 2.4,
+        foreIk.end[2] - zSign * 0.5,
+      ];
+      drawSweep3D(foreIk.end, upperTalon, 1.0, 0.38, pId + 3, 2, 0, hornCol);
+      drawSweep3D(foreIk.end, midTalon, 1.1, 0.42, pId + 3, 2, 0, hornCol);
+      drawSweep3D(foreIk.end, lowerTalon, 0.95, 0.38, pId + 3, 2, 0, hornCol);
+
+      // Active Frontal Claw-Slash Crescent Arc when striking an enemy ahead
+      if (clawSlashPhase > 0.05 && isNear) {
+        const arcTop: Vec3 = [foreIk.end[0] + 6.5 * f, foreIk.end[1] - 6.0, 5.5];
+        const arcMid: Vec3 = [foreIk.end[0] + 9.5 * f, foreIk.end[1] + 0.5, 5.5];
+        const arcBot: Vec3 = [foreIk.end[0] + 5.5 * f, foreIk.end[1] + 7.0, 5.5];
+        drawSweep3D(arcTop, arcMid, 1.2, 1.5, 76, 2, 0, accentCol);
+        drawSweep3D(arcMid, arcBot, 1.5, 0.8, 76, 2, 0, accentCol);
+      }
+    }
+  };
+
+  drawDragonLegs(false);
+
+  // 3. Tail Chain:
+  // - Wyvern (X-C03): 9-segment long trailing whip tail ending in a swollen venom bulb & rear-striking barbed stinger!
+  // - Drake / Dragon / Rampant: 5-to-6 segment balanced tail
+  let prevTail = pelvis;
+  if (isWyvern) {
+    const tailSegs = 9;
+    const strikeLash =
+      stingerStrikePhase > 0
+        ? Math.sin(Math.min(1, stingerStrikePhase) * Math.PI)
+        : 0;
+    for (let tIdx = 1; tIdx <= tailSegs; tIdx++) {
+      const tu = tIdx / tailSegs;
+      const segStep = 4.9 + strikeLash * 1.1;
+      const waveY =
+        Math.sin(animTime * 7.2 - tIdx * 0.65) * (1.2 + tu * 3.2) -
+        strikeLash * Math.sin(tu * Math.PI) * 3.5;
+      const nextTail: Vec3 = [
+        pelvis[0] - tIdx * segStep * f,
+        pelvis[1] + waveY,
+        -tu * 1.0,
+      ];
+      const rA = Math.max(1.05, 4.0 * (1 - tu * 0.68));
+      const rB = Math.max(0.95, 4.0 * (1 - (tu + 0.1) * 0.68));
+      drawSweep3D(prevTail, nextTail, rA, rB, 11, tIdx % 2);
+      prevTail = nextTail;
+    }
+
+    // Barbed Wyvern Stinger Bulb & Rear-Striking Needle Point (Part 16)
+    const stingerBulb: Vec3 = [
+      prevTail[0] - 1.8 * f,
+      prevTail[1] - 0.5,
+      prevTail[2] + 0.4,
+    ];
+    const stingerNeedleTip: Vec3 = [
+      stingerBulb[0] - (6.8 + strikeLash * 4.5) * f,
+      stingerBulb[1] - 1.2 - strikeLash * 1.5,
+      stingerBulb[2] + 0.5,
+    ];
+    const stingerUpperBarb: Vec3 = [
+      stingerBulb[0] - 3.2 * f,
+      stingerBulb[1] - 3.4,
+      stingerBulb[2] + 0.4,
+    ];
+    const stingerLowerBarb: Vec3 = [
+      stingerBulb[0] - 3.0 * f,
+      stingerBulb[1] + 2.2,
+      stingerBulb[2] + 0.4,
+    ];
+    drawSphere3D(stingerBulb, 2.3, 16, 1);
+    drawSweep3D(stingerBulb, stingerNeedleTip, 1.65, 0.38, 16, 2, 0, hornCol);
+    drawSweep3D(stingerBulb, stingerUpperBarb, 1.1, 0.38, 16, 2, 0, accentCol);
+    drawSweep3D(stingerBulb, stingerLowerBarb, 1.0, 0.35, 16, 2, 0, accentCol);
+  } else {
+    const tailSegs = isDragon ? 6 : 5;
+    for (let tIdx = 1; tIdx <= tailSegs; tIdx++) {
+      const tu = tIdx / tailSegs;
+      const nextTail: Vec3 = [
+        pelvis[0] - tIdx * (isDrake ? 4.2 : 4.8) * f,
+        pelvis[1] + Math.sin(animTime * 6.5 - tIdx * 0.75) * (1.5 + tu * 3.5),
+        -tu * 1.2,
+      ];
+      drawSweep3D(
+        prevTail,
+        nextTail,
+        4.2 * (1 - tu * 0.65),
+        4.2 * (1 - (tu + 0.2) * 0.65),
+        11,
+        tIdx % 2
+      );
+      prevTail = nextTail;
+    }
+  }
+
+  // 4. Volumetric Torso, Chest & Neck
+  const torsoRadius = isDrake ? 6.5 : isWyvern ? 4.5 : isRampant ? 5.2 : 5.5;
+  drawSweep3D(pelvis, waist, torsoRadius * 0.85, torsoRadius, 12, 0, 0.6);
+  drawSweep3D(waist, chest, torsoRadius, torsoRadius * 1.08, 13, 0, 0.8);
+  // Ventral belly plates
+  drawSweep3D(
+    [waist[0], waist[1] + 2.2, waist[2] + 0.5],
+    [chest[0], chest[1] + 2.2, chest[2] + 0.5],
+    torsoRadius * 0.7,
+    torsoRadius * 0.75,
+    14,
+    1
+  );
+  // Heavy dorsal armor scutes on bipedal Drake (X-C01)
+  if (isDrake) {
+    for (const u of [0.2, 0.55, 0.88]) {
+      const sx = pelvis[0] + (chest[0] - pelvis[0]) * u;
+      const sy = pelvis[1] + (chest[1] - pelvis[1]) * u - torsoRadius + 0.5;
+      drawSweep3D([sx, sy + 1.2, 0.5], [sx - 2.4 * f, sy - 2.6, 0.8], 1.5, 0.5, 38, 1);
+    }
+  }
+  // Neck sweep
+  drawSweep3D(chest, neck1, 3.8, 3.3, 15, 0);
+  drawSweep3D(neck1, neck2, 3.3, 2.9, 15, 1);
+
+  // 5. Head & Articulated Jaw
+  const headBaseAngle = f === 1 ? 0 : Math.PI;
+  drawRiggedDragonHead3D({
+    neckEnd: neck2,
+    headDirAngle: headBaseAngle,
+    facingDir: f,
+    dragon,
+    jawGlowProgress,
+    isCrouching,
+  });
+
+  // 6. Near-Side IK Legs (in front of torso)
+  drawDragonLegs(true);
+
+  // 7. Mounted PixelFX 3D IK Rider in Saddle
+  if (loadout) {
+    stampPixelFxRiderIntoBuffer({
+      saddleX: waist[0] + 1 * f,
+      saddleY: waist[1] - torsoRadius + 0.5,
+      saddleZ: 4.5,
+      facing: f,
+      pitchAngle,
+      flapPhase,
+      isCrouching,
+      loadout,
+      hitFlash,
+      weaponSpinAngle,
+      weaponThrownOutOfHand,
+    });
+  }
+
+  // 8. Near Wing Rig (sweeps in front in Z-buffer)
+  drawArticulatedWing(true);
+}
+
+export interface CommonDragonRigInspection {
+  body: DragonEntity['body'];
+  hindLegVoxelCount: number;
+  foreLegVoxelCount: number;
+  stingerVoxelCount: number;
+  wingVoxelCount: number;
+  hindFootMaxWy: number;
+  foreFootMaxWy: number | null;
+  foreFootMinWy: number | null;
+  foreClawForwardMostWx: number | null;
+  tailRearMostWx: number;
+  wingOuterSpanWx: number;
+  wingMinWy: number;
+}
+
+/**
+ * Pure, Node-testable 3D voxel buffer inspector that rasterizes a dragon body
+ * directly into the rig buffers and measures exact leg counts, ground/rearing
+ * foot coordinates, wing spans, Rampant front-claw reach, and Wyvern stinger tail reach.
+ */
+export function inspectCommonDragonRigParts(params: {
+  dragon: DragonEntity;
+  facing?: 1 | -1;
+  flapPhase?: number;
+  animTime?: number;
+  isCrouching?: boolean;
+  clawSlashPhase?: number;
+  stingerStrikePhase?: number;
+}): CommonDragonRigInspection {
+  const {
+    dragon,
+    facing = 1,
+    flapPhase = 0,
+    animTime = 0,
+    isCrouching = false,
+    clawSlashPhase = 0,
+    stingerStrikePhase = 0,
+  } = params;
+
+  clearRigBuffers();
+  rasterizeCommonWingedDragonRig3D({
+    facing,
+    pitchAngle: 0,
+    animTime,
+    flapPhase,
+    dragon,
+    loadout: null,
+    isCrouching,
+    jawGlowProgress: 0,
+    hitFlash: false,
+    clawSlashPhase,
+    stingerStrikePhase,
+  });
+
+  let hindLegVoxelCount = 0;
+  let foreLegVoxelCount = 0;
+  let stingerVoxelCount = 0;
+  let wingVoxelCount = 0;
+  let hindFootMaxWy = -999;
+  let foreFootMaxWy = -999;
+  let foreFootMinWy = 999;
+  let foreClawForwardMostWx = -999;
+  let tailRearMostWx = 999;
+  let wingMinWx = 999;
+  let wingMaxWx = -999;
+  let wingMinWy = 999;
+
+  for (let k = 0; k < touched.length; k++) {
+    const idx = touched[k];
+    const p = Part[idx];
+    const wx = WX[idx] * facing;
+    const wy = WY[idx];
+
+    if (p === 20 || p === 21 || p === 56 || p === 57) {
+      hindLegVoxelCount++;
+      if (wy > hindFootMaxWy) hindFootMaxWy = wy;
+    } else if (p === 22 || p === 23 || p === 58 || p === 59) {
+      foreLegVoxelCount++;
+      if (wy > foreFootMaxWy) foreFootMaxWy = wy;
+      if (wy < foreFootMinWy) foreFootMinWy = wy;
+      if (wx > foreClawForwardMostWx) foreClawForwardMostWx = wx;
+    } else if (p === 16) {
+      stingerVoxelCount++;
+      if (wx < tailRearMostWx) tailRearMostWx = wx;
+    } else if (p === 11) {
+      if (wx < tailRearMostWx) tailRearMostWx = wx;
+    } else if (p === 25 || p === 26 || p === 52 || p === 53) {
+      wingVoxelCount++;
+      if (wx < wingMinWx) wingMinWx = wx;
+      if (wx > wingMaxWx) wingMaxWx = wx;
+      if (wy < wingMinWy) wingMinWy = wy;
+    }
+  }
+
+  return {
+    body: dragon.body,
+    hindLegVoxelCount,
+    foreLegVoxelCount,
+    stingerVoxelCount,
+    wingVoxelCount,
+    hindFootMaxWy,
+    foreFootMaxWy: foreLegVoxelCount > 0 ? foreFootMaxWy : null,
+    foreFootMinWy: foreLegVoxelCount > 0 ? foreFootMinWy : null,
+    foreClawForwardMostWx: foreLegVoxelCount > 0 ? foreClawForwardMostWx : null,
+    tailRearMostWx,
+    wingOuterSpanWx: wingVoxelCount > 0 ? wingMaxWx - wingMinWx : 0,
+    wingMinWy,
+  };
+}
+
+// ============================================================================
 // 6. MAIN ENTRY: DRAW MODULAR DRAGON AND RIDER (COMMON IK & NOBLE SNAKE.IO)
 // ============================================================================
 
@@ -1215,6 +2198,8 @@ export function drawModularDragonAndRider(params: {
   sandOwner?: number;
   weaponSpinAngle?: number;
   weaponThrownOutOfHand?: boolean;
+  clawSlashPhase?: number;
+  stingerStrikePhase?: number;
 }) {
   const {
     ctx,
@@ -1237,6 +2222,8 @@ export function drawModularDragonAndRider(params: {
     sandOwner = CELL_OWNER_NEUTRAL,
     weaponSpinAngle,
     weaponThrownOutOfHand,
+    clawSlashPhase = 0,
+    stingerStrikePhase = 0,
   } = params;
 
   const off = ensureOffscreen();
@@ -1425,206 +2412,21 @@ export function drawModularDragonAndRider(params: {
     // ------------------------------------------------------------------------
     // B. COMMON WINGED DRAGON 3D IK SKELETAL RIG (DRAKE, DRAGON, WYVERN, RAMPANT)
     // ------------------------------------------------------------------------
-    const f = facing;
-    const crouchY = isCrouching ? 3.5 : 0;
-    const isDrake = dragon.body === 'X-C01';
-    const isWyvern = dragon.body === 'X-C03';
-    const isRampant = dragon.body === 'X-C04';
-
-    // Core 3D Spine Joints (pelvis -> waist -> chest -> neck1 -> neck2)
-    const pelvis: Vec3 = [-9 * f, 2 + crouchY, 0];
-    const waist: Vec3 = [-2 * f, 1 + crouchY, 0];
-    const chest: Vec3 = [
-      (isRampant ? 4 : 6) * f,
-      (isRampant ? -4 : -1) + crouchY,
-      0.5,
-    ];
-    const neck1: Vec3 = [
-      (isRampant ? 8 : 11) * f,
-      (isRampant ? -9 : -5) + crouchY,
-      1.0,
-    ];
-    const neck2: Vec3 = [
-      (isRampant ? 12 : 15) * f,
-      (isRampant ? -12 : -7) + crouchY,
-      1.5,
-    ];
-
-    const wingLift = Math.sin(flapPhase);
-    const wingFold = Math.cos(flapPhase);
-
-    // 1. Far Wing Rig (behind body in Z-buffer: z < 0, part 50..55)
-    const drawArticulatedWing = (isNear: boolean) => {
-      const zSign = isNear ? 1 : -1;
-      const basePart = isNear ? 25 : 52;
-      const shoulder: Vec3 = [
-        chest[0] - 2 * f,
-        chest[1] - 2,
-        chest[2] + zSign * 4.2,
-      ];
-      const elbow: Vec3 = [
-        shoulder[0] - 4 * f,
-        shoulder[1] - 7 + wingLift * 7,
-        shoulder[2] + zSign * 3.5,
-      ];
-      const wrist: Vec3 = [
-        elbow[0] + 5 * f,
-        elbow[1] - 6 + wingLift * 9,
-        elbow[2] + zSign * (4 + wingFold * 2),
-      ];
-      const tipOuter: Vec3 = [
-        wrist[0] - 13 * f,
-        wrist[1] + 2 + wingLift * 6,
-        wrist[2] + zSign * 2,
-      ];
-      const tipMid: Vec3 = [
-        wrist[0] - 11 * f,
-        wrist[1] + 8 + wingLift * 4,
-        wrist[2] + zSign * 1.2,
-      ];
-      const tipInner: Vec3 = [
-        elbow[0] - 8 * f,
-        elbow[1] + 8 + wingLift * 2,
-        elbow[2] + zSign * 0.5,
-      ];
-
-      // Wing membrane triangles (left out or shredded for W-W04 Torn Bone Wings)
-      if (dragon.propulsion !== 'W-W04') {
-        drawTriangleMembrane3D(wrist, tipOuter, tipMid, basePart + 1, 1, isNear ? 0.35 : 0.05);
-        drawTriangleMembrane3D(wrist, tipMid, tipInner, basePart + 1, 1, isNear ? 0.25 : 0.0);
-        drawTriangleMembrane3D(shoulder, wrist, tipInner, basePart + 1, 1, isNear ? 0.2 : -0.1);
-      }
-
-      // Leading edge wing bones & struts
-      drawSweep3D(shoulder, elbow, 1.8, 1.5, basePart, 0);
-      drawSweep3D(elbow, wrist, 1.5, 1.2, basePart, 0);
-      drawSweep3D(wrist, tipOuter, 1.2, 0.5, basePart, 0);
-      drawSweep3D(wrist, tipMid, 0.9, 0.4, basePart, 0);
-      drawSweep3D(elbow, tipInner, 0.9, 0.4, basePart, 0);
-
-      // Seraphim 6-Wing Array (W-P01) adds upper golden pinion pair
-      if (dragon.propulsion === 'W-P01') {
-        const seraphTip: Vec3 = [
-          wrist[0] - 9 * f,
-          wrist[1] - 7 + wingLift * 5,
-          wrist[2] + zSign * 2,
-        ];
-        drawSweep3D(wrist, seraphTip, 1.3, 0.5, basePart, 0);
-      }
-    };
-
-    // Draw Far Wing first
-    drawArticulatedWing(false);
-
-    // 2. Far-Side IK Legs (z < 0, part 56..59)
-    const drawDragonLegs = (isNear: boolean) => {
-      const zSign = isNear ? 1 : -1;
-      const pId = isNear ? 20 : 56;
-      const hip: Vec3 = [pelvis[0] + 1 * f, pelvis[1] + 2, zSign * 3.5];
-      const hindFoot: Vec3 = [
-        hip[0] - (isCrouching ? 2 : 5) * f,
-        hip[1] + (isCrouching ? 6 : 9) + Math.sin(flapPhase) * 1.5,
-        zSign * 4,
-      ];
-      const hindIk = solveIk3D(hip, hindFoot, 6.2, 6.0, [f * 1, -0.3, zSign * 0.4]);
-      drawSweep3D(hip, hindIk.joint, 2.8, 2.0, pId, 0);
-      drawSweep3D(hindIk.joint, hindIk.end, 1.9, 1.2, pId + 1, 0);
-      // Talon claws
-      drawSweep3D(
-        hindIk.end,
-        [hindIk.end[0] + 3 * f, hindIk.end[1] + 1, hindIk.end[2]],
-        1.1,
-        0.5,
-        pId + 1,
-        1
-      );
-
-      // Forelegs (all except Wyvern X-C03 which has only 2 hind legs)
-      if (!isWyvern) {
-        const fShoulder: Vec3 = [chest[0] + 1 * f, chest[1] + 3, zSign * 3.5];
-        const foreFoot: Vec3 = [
-          fShoulder[0] + (isRampant ? 6 : 3) * f,
-          fShoulder[1] + (isRampant ? 3 : isCrouching ? 5 : 7.5),
-          zSign * 4,
-        ];
-        const foreIk = solveIk3D(fShoulder, foreFoot, 5.2, 5.0, [-f * 1, 0.3, zSign * 0.4]);
-        drawSweep3D(fShoulder, foreIk.joint, 2.3, 1.7, pId + 2, 0);
-        drawSweep3D(foreIk.joint, foreIk.end, 1.6, 1.1, pId + 3, 0);
-      }
-    };
-
-    drawDragonLegs(false);
-
-    // 3. 5-Segment Whipping Tail Chain
-    let prevTail = pelvis;
-    for (let tIdx = 1; tIdx <= 5; tIdx++) {
-      const tu = tIdx / 5;
-      const nextTail: Vec3 = [
-        pelvis[0] - tIdx * 4.8 * f,
-        pelvis[1] + Math.sin(animTime * 6.5 - tIdx * 0.75) * (1.5 + tu * 3.5),
-        -tu * 1.2,
-      ];
-      drawSweep3D(
-        prevTail,
-        nextTail,
-        4.2 * (1 - tu * 0.65),
-        4.2 * (1 - (tu + 0.2) * 0.65),
-        11,
-        tIdx % 2
-      );
-      prevTail = nextTail;
-    }
-
-    // 4. Volumetric Torso, Chest & Neck
-    const torsoRadius = isDrake ? 6.2 : isWyvern ? 4.6 : 5.4;
-    drawSweep3D(pelvis, waist, torsoRadius * 0.85, torsoRadius, 12, 0, 0.6);
-    drawSweep3D(waist, chest, torsoRadius, torsoRadius * 1.08, 13, 0, 0.8);
-    // Ventral belly plates
-    drawSweep3D(
-      [waist[0], waist[1] + 2.2, waist[2] + 0.5],
-      [chest[0], chest[1] + 2.2, chest[2] + 0.5],
-      torsoRadius * 0.7,
-      torsoRadius * 0.75,
-      14,
-      1
-    );
-    // Neck sweep
-    drawSweep3D(chest, neck1, 3.8, 3.3, 15, 0);
-    drawSweep3D(neck1, neck2, 3.3, 2.9, 15, 1);
-
-    // 5. Head & Articulated Jaw
-    const headBaseAngle = f === 1 ? 0 : Math.PI;
-    drawRiggedDragonHead3D({
-      neckEnd: neck2,
-      headDirAngle: headBaseAngle,
-      facingDir: f,
+    rasterizeCommonWingedDragonRig3D({
+      facing,
+      pitchAngle,
+      animTime,
+      flapPhase,
       dragon,
-      jawGlowProgress,
+      loadout,
       isCrouching,
+      jawGlowProgress,
+      hitFlash,
+      weaponSpinAngle,
+      weaponThrownOutOfHand,
+      clawSlashPhase,
+      stingerStrikePhase,
     });
-
-    // 6. Near-Side IK Legs (in front of torso)
-    drawDragonLegs(true);
-
-    // 7. Mounted PixelFX 3D IK Rider in Saddle
-    if (loadout) {
-      stampPixelFxRiderIntoBuffer({
-        saddleX: waist[0] + 1 * f,
-        saddleY: waist[1] - torsoRadius + 0.5,
-        saddleZ: 4.5,
-        facing: f,
-        pitchAngle,
-        flapPhase,
-        isCrouching,
-        loadout,
-        hitFlash,
-        weaponSpinAngle,
-        weaponThrownOutOfHand,
-      });
-    }
-
-    // 8. Near Wing Rig (sweeps in front in Z-buffer)
-    drawArticulatedWing(true);
   }
 
   // Finalize 4-tone cel shading, Axis-Y shaders, internal seams, and 1px silhouette ink line

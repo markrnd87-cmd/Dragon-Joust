@@ -28,34 +28,50 @@ import {
   PropulsionSlotId,
 } from '../game/types';
 
+// ============================================================================
+// 32-BIT CELL BIT LAYOUT & SPARE UPPER BITS (SECTION 7.1)
+// ============================================================================
+export const MAT_MASK = 0xff;
+export const OWNER_SHIFT = 8;
+export const LIFE_SHIFT = 16;
+export const CLOCK_BIT = 1 << 24;
+export const FLAG_SUSPENDED = 1 << 25; // Zero-G suspension via ArcaneAether (Y-R03)
+export const FLAG_ELECTRIFIED = 1 << 26; // Conductive charge via Lightning (Y-C03)
+export const SHADE_SHIFT = 27;
+export const SHADE_MASK = 0x3 << SHADE_SHIFT;
+
 export enum CellMat {
   Empty = 0,
   // Dragon Axis Y Elements (12 Mortal + 2 Planar)
-  Fire = 1, // Y-C01 Crimson / GEM-01
-  CinderAsh = 2, // Y-C01 byproduct / W-A04
-  Frost = 3, // Y-C02 Cobalt / GEM-02
+  Fire = 1, // Y-C01 Fire / GEM-01
+  CinderAsh = 2, // Y-C01 byproduct / W-A04 / Y-M01
+  Frost = 3, // Y-C02 Ice / GEM-02
   RimeIce = 4, // Y-C02 frozen water / ENV-02
-  Lightning = 5, // Y-C03 Gold / GEM-03
-  VenomAcid = 6, // Y-C04 Emerald / GEM-04
-  HolyLight = 7, // Y-R01 Holy / Y-P01 Angel / GEM-05
-  DarkShadow = 8, // Y-R02 Dark / GEM-06
-  Hellfire = 9, // Y-P02 Demon / W-P02
+  Lightning = 5, // Y-C03 Lightning / GEM-03
+  VenomAcid = 6, // Y-C04 Acid / GEM-04
+  Acid = 6, // Spec alias for VenomAcid
+  HolyLight = 7, // Y-R01 Holy / GEM-05
+  DarkShadow = 8, // Y-R02 Dark (Buoyant Combustible Shadow Pitch) / GEM-06
+  ShadowPitch = 8, // Spec alias for DarkShadow
+  Hellfire = 9, // Y-P02 Demon secondary / W-P02
   ArcaneAether = 10, // Y-R03 Arcane / GEM-07
   GhostMist = 11, // Y-R04 Ghost / GEM-08
 
   // Axis W Noble Aura Wakes
   CloudMist = 12, // W-A01 East Lung
-  SeaWater = 13, // W-A02 South Sea Dragon
+  SeaWater = 13, // W-A02 South Sea Dragon / Water Hub
+  Water = 13, // Spec alias for SeaWater
   WindPlume = 14, // W-A03 West Feathered Serpent
   Steam = 15, // Fire + Water/Ice phase change
 
   // Section 5.1 Biome Terrain & Hazards (ENV-01..ENV-P02)
   Basalt = 16, // ENV-01 / ENV-05 solid stone
+  Stone = 16, // Spec alias for Basalt
   CrackedBasalt = 17, // ENV-01 smashable by Drake (X-C01) / Linnorm (X-N04)
-  Lava = 18, // ENV-01 / ENV-P02 floor hazard
+  Lava = 18, // Y-P02 Demon Brimstone Lava / ENV-01 & ENV-P02 floor hazard
   ThermalUpdraft = 19, // ENV-01 / ENV-03 / ENV-P01 lift column
   TimberBough = 20, // ENV-04 blocks vertical LH-03 Staff strikes
-  Obsidian = 21, // ENV-P02 crumbling platform
+  Obsidian = 21, // Lava + Water crust / ENV-P02 crumbling platform
   CloudLedge = 22, // ENV-P01 cycling solid/translucent platform
 
   // Section 3.5 Rider Gear Material Masks & Physical Sprite Pixels (Transient per-frame stamps)
@@ -71,13 +87,11 @@ export enum CellMat {
   BoneToken = 30, // P1 Invulnerable Intact Remains / Sheep pickup pixel
   IcicleShard = 31, // ENV-02 Falling high-damage icicle crystal
 
-  // Axis-Y Color-Specific "Dragon Sand" Body & Wing Materials (Transient living voxels;
-  // resistant/immune to own breath element, weak to counter-elements, NO chemical reaction
-  // until death when they transmute into elemental sand & drop Intact Bones per P1!)
-  DragonSandCrimson = 32, // Y-C01 Crimson (Fire)
-  DragonSandCobalt = 33, // Y-C02 Cobalt (Frost)
-  DragonSandGold = 34, // Y-C03 Gold (Lightning)
-  DragonSandEmerald = 35, // Y-C04 Emerald (Venom)
+  // Axis-Y Color-Specific "Dragon Sand" Body & Wing Materials (Transient living voxels)
+  DragonSandCrimson = 32, // Y-C01 Fire
+  DragonSandCobalt = 33, // Y-C02 Ice
+  DragonSandGold = 34, // Y-C03 Lightning
+  DragonSandEmerald = 35, // Y-C04 Acid
   DragonSandHoly = 36, // Y-R01 Holy
   DragonSandDark = 37, // Y-R02 Dark
   DragonSandArcane = 38, // Y-R03 Arcane
@@ -85,16 +99,415 @@ export enum CellMat {
   DragonSandSkeleton = 40, // Y-M01 Skeleton
   DragonSandStarVoid = 41, // Y-M02 Star Void
   DragonSandMetal = 42, // Y-M03 Metal
-  DragonSandTiger = 43, // Y-M04 Tiger Stripe
+  DragonSandTiger = 43, // Y-M04 Dual-Element
   DragonSandAngel = 44, // Y-P01 Angel
   DragonSandDemon = 45, // Y-P02 Demon
 
   // Physical Arena Resource & Gem Sand Sprite Materials
-  GemCrystal = 46, // GEM-01..GEM-08 crystalline sand sprite (explodes in Energy Nova if swallowed & jettisoned)
-  SheepWool = 47, // Live wandering/skipping Sheep wool sand (roasts into RoastLamb on Fire or Lightning contact!)
-  RoastLamb = 48, // Roasted sheep meal sand sprite (eat-only resource)
-  InvulnMetal = 49, // MET-01..MET-06 invulnerable coins & ingots (immune to destruction; physically kickable/explodable)
+  GemCrystal = 46, // GEM-01..GEM-08 crystalline sand sprite
+  SheepWool = 47, // Live wandering/skipping Sheep wool sand
+  RoastLamb = 48, // Roasted sheep meal sand sprite
+  InvulnMetal = 49, // MET-01..MET-06 invulnerable coins & ingots
+
+  // Elemental Overhaul Expanded Cellular Materials (Section 7.2)
+  BoneShrapnel = 50, // Y-M01 Skeleton heavy calcified bone grit
+  ToxicVapor = 51, // Y-C04 Acid + Water/Timber flammable rising fumes
+  VoidMotes = 52, // Y-M02 Star Void zero-G hazard-erasing motes
+  CelestialLight = 53, // Y-P01 Angel planar purifying light
+  Oil = 54, // Buoyant combustible oil slick
+  PackedSnow = 55, // Frost + Steam condensed snow powder
+  MoltenSlag = 56, // Y-M03 Metal heavy conductive metallic grit
+  Smoke = 57, // Rising dark smoke from smothered fire / burning oil
 }
+
+export { CellMat as Mat };
+
+export function hexToAbgr(hexStr: string, alpha = 0xff): number {
+  const clean = hexStr.replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16) & 0xff;
+  const g = parseInt(clean.slice(2, 4), 16) & 0xff;
+  const b = parseInt(clean.slice(4, 6), 16) & 0xff;
+  return ((alpha & 0xff) << 24) | (b << 16) | (g << 8) | r;
+}
+
+export type MatState = 'empty' | 'gas' | 'hover' | 'liquid' | 'powder' | 'solid' | 'instant';
+
+export interface MatProps {
+  id: CellMat;
+  name: string;
+  density: number;
+  state: MatState;
+  defaultLife: number;
+  colors: [number, number, number];
+  surfaceGlint?: number;
+  conductive: boolean;
+  combustible: boolean;
+  voidErasable: boolean;
+  suspendable: boolean;
+}
+
+export const MAT_PROPS: Record<number, MatProps> = {
+  [CellMat.Empty]: {
+    id: CellMat.Empty,
+    name: 'Empty',
+    density: 20,
+    state: 'empty',
+    defaultLife: 0,
+    colors: [0x00000000, 0x00000000, 0x00000000],
+    conductive: false,
+    combustible: false,
+    voidErasable: false,
+    suspendable: false,
+  },
+  [CellMat.Fire]: {
+    id: CellMat.Fire,
+    name: 'Fire',
+    density: 12,
+    state: 'gas',
+    defaultLife: 38,
+    colors: [hexToAbgr('#E03E24'), hexToAbgr('#FF6B1A'), hexToAbgr('#FFD2A6')],
+    conductive: false,
+    combustible: false,
+    voidErasable: true,
+    suspendable: true,
+  },
+  [CellMat.CinderAsh]: {
+    id: CellMat.CinderAsh,
+    name: 'Cinder Ash',
+    density: 34,
+    state: 'powder',
+    defaultLife: 180,
+    colors: [hexToAbgr('#44403C'), hexToAbgr('#78716C'), hexToAbgr('#F97316')],
+    conductive: false,
+    combustible: false,
+    voidErasable: true,
+    suspendable: true,
+  },
+  [CellMat.Smoke]: {
+    id: CellMat.Smoke,
+    name: 'Smoke',
+    density: 5,
+    state: 'gas',
+    defaultLife: 65,
+    colors: [hexToAbgr('#27272A', 0xb0), hexToAbgr('#3F3F46', 0xb0), hexToAbgr('#52525B', 0xb0)],
+    conductive: false,
+    combustible: false,
+    voidErasable: true,
+    suspendable: false,
+  },
+  [CellMat.Frost]: {
+    id: CellMat.Frost,
+    name: 'Frost',
+    density: 75,
+    state: 'powder',
+    defaultLife: 140,
+    colors: [hexToAbgr('#5EC8F2'), hexToAbgr('#A5F3FC'), hexToAbgr('#FFFFFF')],
+    conductive: false,
+    combustible: false,
+    voidErasable: true,
+    suspendable: true,
+  },
+  [CellMat.PackedSnow]: {
+    id: CellMat.PackedSnow,
+    name: 'Packed Snow',
+    density: 70,
+    state: 'powder',
+    defaultLife: 170,
+    colors: [hexToAbgr('#E0F2FE'), hexToAbgr('#F0F9FF'), hexToAbgr('#FFFFFF')],
+    conductive: false,
+    combustible: false,
+    voidErasable: true,
+    suspendable: true,
+  },
+  [CellMat.RimeIce]: {
+    id: CellMat.RimeIce,
+    name: 'Rime Ice',
+    density: 255,
+    state: 'solid',
+    defaultLife: 255,
+    colors: [hexToAbgr('#1E4E6E'), hexToAbgr('#38BDF8'), hexToAbgr('#BAE6FD')],
+    conductive: false,
+    combustible: false,
+    voidErasable: false,
+    suspendable: false,
+  },
+  [CellMat.Lightning]: {
+    id: CellMat.Lightning,
+    name: 'Lightning Arc',
+    density: 20,
+    state: 'instant',
+    defaultLife: 6,
+    colors: [hexToAbgr('#FFE838'), hexToAbgr('#FEF08A'), hexToAbgr('#FFFFFF')],
+    conductive: true,
+    combustible: false,
+    voidErasable: true,
+    suspendable: false,
+  },
+  [CellMat.VenomAcid]: {
+    id: CellMat.VenomAcid,
+    name: 'Acid',
+    density: 60,
+    state: 'liquid',
+    defaultLife: 210,
+    colors: [hexToAbgr('#2B7A3D'), hexToAbgr('#65A30D'), hexToAbgr('#8EFF1A')],
+    surfaceGlint: hexToAbgr('#C8FF66'),
+    conductive: true,
+    combustible: false,
+    voidErasable: true,
+    suspendable: true,
+  },
+  [CellMat.ToxicVapor]: {
+    id: CellMat.ToxicVapor,
+    name: 'Toxic Vapor',
+    density: 10,
+    state: 'gas',
+    defaultLife: 80,
+    colors: [hexToAbgr('#4D7C0F', 0xc0), hexToAbgr('#84CC16', 0xc0), hexToAbgr('#bef264', 0xc0)],
+    conductive: false,
+    combustible: true,
+    voidErasable: true,
+    suspendable: false,
+  },
+  [CellMat.HolyLight]: {
+    id: CellMat.HolyLight,
+    name: 'Holy Light',
+    density: 8,
+    state: 'gas',
+    defaultLife: 50,
+    colors: [hexToAbgr('#F5C542'), hexToAbgr('#FFF3A1'), hexToAbgr('#FFFFFF')],
+    conductive: false,
+    combustible: false,
+    voidErasable: true,
+    suspendable: false,
+  },
+  [CellMat.DarkShadow]: {
+    id: CellMat.DarkShadow,
+    name: 'Shadow Pitch',
+    density: 32,
+    state: 'liquid',
+    defaultLife: 220,
+    colors: [hexToAbgr('#180D2B'), hexToAbgr('#2B1747'), hexToAbgr('#4C1D95')],
+    surfaceGlint: hexToAbgr('#8E54CC'),
+    conductive: false,
+    combustible: true,
+    voidErasable: true,
+    suspendable: true,
+  },
+  [CellMat.Oil]: {
+    id: CellMat.Oil,
+    name: 'Oil',
+    density: 28,
+    state: 'liquid',
+    defaultLife: 220,
+    colors: [hexToAbgr('#292018'), hexToAbgr('#3D2F22'), hexToAbgr('#52402E')],
+    surfaceGlint: hexToAbgr('#78634A'),
+    conductive: false,
+    combustible: true,
+    voidErasable: true,
+    suspendable: true,
+  },
+  [CellMat.ArcaneAether]: {
+    id: CellMat.ArcaneAether,
+    name: 'Arcane Aether',
+    density: 20,
+    state: 'hover',
+    defaultLife: 75,
+    colors: [hexToAbgr('#9333EA'), hexToAbgr('#D946EF'), hexToAbgr('#80FFEA')],
+    conductive: false,
+    combustible: false,
+    voidErasable: true,
+    suspendable: false,
+  },
+  [CellMat.GhostMist]: {
+    id: CellMat.GhostMist,
+    name: 'Ghost Mist',
+    density: 16,
+    state: 'gas',
+    defaultLife: 85,
+    colors: [hexToAbgr('#164E63', 0xb8), hexToAbgr('#47B8A6', 0xb8), hexToAbgr('#A7F3D0', 0xb8)],
+    conductive: false,
+    combustible: false,
+    voidErasable: true,
+    suspendable: false,
+  },
+  [CellMat.CloudMist]: {
+    id: CellMat.CloudMist,
+    name: 'Cloud Mist',
+    density: 14,
+    state: 'gas',
+    defaultLife: 110,
+    colors: [hexToAbgr('#CBD5E1', 0xd0), hexToAbgr('#E2E8F0', 0xd0), hexToAbgr('#F8FAFC', 0xd0)],
+    conductive: false,
+    combustible: false,
+    voidErasable: true,
+    suspendable: false,
+  },
+  [CellMat.SeaWater]: {
+    id: CellMat.SeaWater,
+    name: 'Water',
+    density: 50,
+    state: 'liquid',
+    defaultLife: 240,
+    colors: [hexToAbgr('#1D4ED8'), hexToAbgr('#2563EB'), hexToAbgr('#3B82F6')],
+    surfaceGlint: hexToAbgr('#91C8FF'),
+    conductive: true,
+    combustible: false,
+    voidErasable: true,
+    suspendable: true,
+  },
+  [CellMat.WindPlume]: {
+    id: CellMat.WindPlume,
+    name: 'Wind Plume',
+    density: 15,
+    state: 'gas',
+    defaultLife: 40,
+    colors: [hexToAbgr('#94A3B8', 0xa0), hexToAbgr('#E2E8F0', 0xa0), hexToAbgr('#FFFFFF', 0xa0)],
+    conductive: false,
+    combustible: false,
+    voidErasable: true,
+    suspendable: false,
+  },
+  [CellMat.Steam]: {
+    id: CellMat.Steam,
+    name: 'Steam',
+    density: 3,
+    state: 'gas',
+    defaultLife: 55,
+    colors: [hexToAbgr('#94A3B8', 0xb8), hexToAbgr('#CBD5E1', 0xb8), hexToAbgr('#F1F5F9', 0xb8)],
+    conductive: false,
+    combustible: false,
+    voidErasable: true,
+    suspendable: false,
+  },
+  [CellMat.Lava]: {
+    id: CellMat.Lava,
+    name: 'Brimstone Lava',
+    density: 90,
+    state: 'liquid',
+    defaultLife: 240,
+    colors: [hexToAbgr('#9E1438'), hexToAbgr('#E11D48'), hexToAbgr('#FF5A1F')],
+    surfaceGlint: hexToAbgr('#FF9433'),
+    conductive: false,
+    combustible: false,
+    voidErasable: true,
+    suspendable: true,
+  },
+  [CellMat.BoneShrapnel]: {
+    id: CellMat.BoneShrapnel,
+    name: 'Bone Shrapnel',
+    density: 115,
+    state: 'powder',
+    defaultLife: 200,
+    colors: [hexToAbgr('#A8A29E'), hexToAbgr('#D6D1C4'), hexToAbgr('#FAF7F0')],
+    conductive: false,
+    combustible: false,
+    voidErasable: true,
+    suspendable: true,
+  },
+  [CellMat.VoidMotes]: {
+    id: CellMat.VoidMotes,
+    name: 'Void Motes',
+    density: 20,
+    state: 'hover',
+    defaultLife: 48,
+    colors: [hexToAbgr('#0D0B1E'), hexToAbgr('#6366F1'), hexToAbgr('#B8B5FF')],
+    conductive: false,
+    combustible: false,
+    voidErasable: false,
+    suspendable: false,
+  },
+  [CellMat.MoltenSlag]: {
+    id: CellMat.MoltenSlag,
+    name: 'Molten Slag',
+    density: 125,
+    state: 'powder',
+    defaultLife: 230,
+    colors: [hexToAbgr('#475569'), hexToAbgr('#94A3B8'), hexToAbgr('#F97316')],
+    conductive: true,
+    combustible: false,
+    voidErasable: true,
+    suspendable: true,
+  },
+  [CellMat.CelestialLight]: {
+    id: CellMat.CelestialLight,
+    name: 'Celestial Light',
+    density: 8,
+    state: 'gas',
+    defaultLife: 60,
+    colors: [hexToAbgr('#FAF8F5'), hexToAbgr('#FDE047'), hexToAbgr('#FFFFFF')],
+    conductive: false,
+    combustible: false,
+    voidErasable: true,
+    suspendable: false,
+  },
+  [CellMat.Basalt]: {
+    id: CellMat.Basalt,
+    name: 'Stone Ledge',
+    density: 255,
+    state: 'solid',
+    defaultLife: 255,
+    colors: [hexToAbgr('#334155'), hexToAbgr('#475569'), hexToAbgr('#64748B')],
+    conductive: false,
+    combustible: false,
+    voidErasable: false,
+    suspendable: false,
+  },
+  [CellMat.Obsidian]: {
+    id: CellMat.Obsidian,
+    name: 'Obsidian Crust',
+    density: 255,
+    state: 'solid',
+    defaultLife: 255,
+    colors: [hexToAbgr('#0F0718'), hexToAbgr('#1E1B2E'), hexToAbgr('#3B2854')],
+    conductive: false,
+    combustible: false,
+    voidErasable: false,
+    suspendable: false,
+  },
+  [CellMat.TimberBough]: {
+    id: CellMat.TimberBough,
+    name: 'Timber Bough',
+    density: 255,
+    state: 'solid',
+    defaultLife: 255,
+    colors: [hexToAbgr('#451A03'), hexToAbgr('#78350F'), hexToAbgr('#92400E')],
+    conductive: false,
+    combustible: true,
+    voidErasable: false,
+    suspendable: false,
+  },
+  [CellMat.RelicWard]: {
+    id: CellMat.RelicWard,
+    name: 'Relic Ward Barrier',
+    density: 255,
+    state: 'solid',
+    defaultLife: 35,
+    colors: [hexToAbgr('#38BDF8'), hexToAbgr('#BAE6FD'), hexToAbgr('#FFFFFF')],
+    conductive: false,
+    combustible: false,
+    voidErasable: false,
+    suspendable: false,
+  },
+};
+
+export type FxEventKind =
+  | 'NONE'
+  | 'STEAM_PUFF'
+  | 'NAPALM_POP'
+  | 'SPARK_OIL_BLAST'
+  | 'FUME_BURST'
+  | 'ECLIPSE_FLASH'
+  | 'OBSIDIAN_CRUST'
+  | 'ELECTRIFY_POOL'
+  | 'REFRACT_ARC'
+  | 'SUSPEND_CELL';
+
+export type ReactionBurstKind =
+  | 'NAPALM_POP'
+  | 'SPARK_OIL_BLAST'
+  | 'FUME_BURST'
+  | 'ECLIPSE_FLASH'
+  | 'OBSIDIAN_CRUST';
 
 export type ReactionFxEvent =
   | 'SPARK_BURST'
@@ -113,10 +526,24 @@ export type ReactionStatusEvent =
   | 'GAIN_FOCUS'
   | 'SILVER_BANE';
 
+export interface ReactionRule {
+  a: CellMat;
+  b: CellMat;
+  outA: CellMat;
+  outB: CellMat;
+  lifeA?: number;
+  lifeB?: number;
+  chance: number;
+  fx: FxEventKind;
+  burstRadius: number;
+}
+
 export interface WorkbookReaction {
   nextSource: CellMat;
   nextTarget: CellMat;
   fxSpawn?: ReactionFxEvent;
+  burstFx?: ReactionBurstKind;
+  specialFx?: FxEventKind;
   statusTarget?: ReactionStatusEvent;
   explosionRadius?: number;
   explosionMat?: CellMat;
@@ -127,6 +554,8 @@ export interface WorkbookReaction {
 
 // O(1) lookup key: (sourceMat << 8) | targetMat (supports full 8-bit 0..255 material ID space)
 export const WORKBOOK_REACTIONS = new Map<number, WorkbookReaction>();
+export const REACTION_RULES: ReactionRule[] = [];
+export const REACTION_LUT = new Int16Array(256 * 256).fill(-1);
 
 export function reactionKey(src: CellMat, dst: CellMat): number {
   return ((src & 0xff) << 8) | (dst & 0xff);
@@ -137,7 +566,23 @@ export function bindReaction(
   dst: CellMat,
   rule: WorkbookReaction
 ): void {
-  WORKBOOK_REACTIONS.set(reactionKey(src, dst), rule);
+  const key = reactionKey(src, dst);
+  WORKBOOK_REACTIONS.set(key, rule);
+  const fx: FxEventKind =
+    rule.specialFx ??
+    rule.burstFx ??
+    (rule.fxSpawn === 'STEAM_CLOUD' ? 'STEAM_PUFF' : 'NONE');
+  const ruleIdx = REACTION_RULES.length;
+  REACTION_RULES.push({
+    a: src,
+    b: dst,
+    outA: rule.nextSource,
+    outB: rule.nextTarget,
+    chance: 1.0,
+    fx,
+    burstRadius: rule.explosionRadius ?? 0,
+  });
+  REACTION_LUT[key] = ruleIdx;
 }
 
 /**
@@ -157,36 +602,46 @@ export function bindSymmetricReaction(
   });
 }
 
+export function lookupReactionRule(matA: CellMat, matB: CellMat): ReactionRule | null {
+  const idx = REACTION_LUT[reactionKey(matA, matB)];
+  return idx >= 0 ? REACTION_RULES[idx] ?? null : null;
+}
+
 // ============================================================================
 // MATERIAL DENSITY & PHASE STRATIFICATION TABLE (WATER vs OIL vs SLUDGE)
 // ============================================================================
-// Negative density = buoyant rising gases (lighter rises faster above heavier gas)
-// Positive density = sinking liquids & powders (heavier sinks through lighter like water & oil)
 export type SandFluidPhase = 'GAS' | 'LIQUID' | 'POWDER' | 'SOLID' | 'SPRITE';
 
 export const MATERIAL_DENSITY: Record<CellMat, number> = {
   [CellMat.Empty]: 0,
   // Buoyant Gases & Upper-Air Vapors (Negative density: more negative floats to the very top)
+  [CellMat.CelestialLight]: -58,
   [CellMat.HolyLight]: -55,
   [CellMat.Fire]: -48,
   [CellMat.ThermalUpdraft]: -44,
+  [CellMat.Smoke]: -42,
+  [CellMat.Lightning]: -40,
   [CellMat.Steam]: -36,
+  [CellMat.ToxicVapor]: -32,
   [CellMat.WindPlume]: -24,
   [CellMat.CloudMist]: -18,
   [CellMat.ArcaneAether]: -12,
+  [CellMat.VoidMotes]: -10,
   [CellMat.GhostMist]: -8,
-  [CellMat.Lightning]: -40,
 
   // Stratifying Liquids & Powders (Positive density: heavier sinks below lighter like water & oil!)
-  // Lightest layer (floats on top of water like volatile oil):
-  [CellMat.DarkShadow]: 18, // Shadow-Oil: floats on SeaWater, VenomAcid, and Hellfire
+  [CellMat.Oil]: 14, // Buoyant Oil: floats on Shadow Pitch, SeaWater, Acid, and Lava
+  [CellMat.DarkShadow]: 18, // Shadow Pitch (Y-R02): floats on SeaWater, VenomAcid, and Lava
   [CellMat.Frost]: 26, // Cryo-Powder / Slush: floats on SeaWater before freezing
-  [CellMat.CinderAsh]: 34, // Light Soot/Ash: floats on SeaWater & VenomAcid, sinks through DarkShadow oil
-  [CellMat.SeaWater]: 50, // Baseline Water: sinks below DarkShadow oil & CinderAsh, floats above Acid & Napalm
-  [CellMat.VenomAcid]: 68, // Dense Vitriol Acid: sinks below SeaWater & Shadow-Oil
-  [CellMat.Hellfire]: 84, // Heavy Brimstone Napalm: sinks beneath Water & Acid to pool at the bottom
-  [CellMat.IcicleShard]: 95, // Heavy falling ice crystal: plunges through all liquids
-  [CellMat.Lava]: 110, // Molten Magma: heaviest liquid layer at the bottom of the arena
+  [CellMat.CinderAsh]: 34, // Light Soot/Ash: floats on SeaWater & VenomAcid, sinks through Shadow Pitch & Oil
+  [CellMat.PackedSnow]: 40, // Condensed Snow powder
+  [CellMat.SeaWater]: 50, // Baseline Water: sinks below Shadow Pitch & Oil, floats above Acid & Lava
+  [CellMat.VenomAcid]: 68, // Dense Vitriol Acid: sinks below SeaWater, Shadow Pitch & Oil
+  [CellMat.Hellfire]: 84, // Heavy Brimstone Napalm
+  [CellMat.IcicleShard]: 95, // Heavy falling ice crystal
+  [CellMat.Lava]: 110, // Brimstone Lava (Y-P02): heavy sinking magma
+  [CellMat.BoneShrapnel]: 115, // Heavy Calcified Bone Shrapnel (Y-M01)
+  [CellMat.MoltenSlag]: 125, // Heavy Conductive Molten Slag (Y-M03): densest particulate grit
 
   // Static / Phase-Solid Biome Terrain (Immovable by density swap)
   [CellMat.Basalt]: 500,
@@ -231,6 +686,7 @@ export function getMaterialDensity(mat: CellMat): number {
 
 export function isLiquidMat(mat: CellMat): boolean {
   return (
+    mat === CellMat.Oil ||
     mat === CellMat.DarkShadow ||
     mat === CellMat.SeaWater ||
     mat === CellMat.VenomAcid ||
@@ -241,35 +697,38 @@ export function isLiquidMat(mat: CellMat): boolean {
 
 export function isSinkingPowderOrLiquidMat(mat: CellMat): boolean {
   return (
+    mat === CellMat.Oil ||
     mat === CellMat.DarkShadow ||
     mat === CellMat.Frost ||
+    mat === CellMat.PackedSnow ||
     mat === CellMat.CinderAsh ||
     mat === CellMat.SeaWater ||
     mat === CellMat.VenomAcid ||
     mat === CellMat.Hellfire ||
-    mat === CellMat.IcicleShard
+    mat === CellMat.IcicleShard ||
+    mat === CellMat.Lava ||
+    mat === CellMat.BoneShrapnel ||
+    mat === CellMat.MoltenSlag
   );
 }
 
 export function isBuoyantGasMat(mat: CellMat): boolean {
   return (
+    mat === CellMat.CelestialLight ||
     mat === CellMat.HolyLight ||
     mat === CellMat.Fire ||
     mat === CellMat.ThermalUpdraft ||
+    mat === CellMat.Smoke ||
     mat === CellMat.Steam ||
+    mat === CellMat.ToxicVapor ||
     mat === CellMat.WindPlume ||
     mat === CellMat.CloudMist ||
     mat === CellMat.ArcaneAether ||
+    mat === CellMat.VoidMotes ||
     mat === CellMat.GhostMist
   );
 }
 
-/**
- * Returns true if `upperMat` (at row y) should sink and swap places with `lowerMat` (at row y + 1)
- * due to gravity density stratification (e.g., Water sinking through Shadow-Oil, or Acid sinking
- * through Water). Returns false if a chemical reaction exists between the two materials so the
- * reaction executes first.
- */
 export function canDensitySwap(upperMat: CellMat, lowerMat: CellMat): boolean {
   if (upperMat === lowerMat || upperMat === CellMat.Empty || lowerMat === CellMat.Empty) {
     return false;
@@ -279,15 +738,12 @@ export function canDensitySwap(upperMat: CellMat, lowerMat: CellMat): boolean {
   }
   const dUpper = getMaterialDensity(upperMat);
   const dLower = getMaterialDensity(lowerMat);
-  // Two sinking liquids/powders: heavier (higher positive density) sinks below lighter
   if (dUpper > 0 && dUpper < 500 && dLower > 0 && dLower < 500) {
     return dUpper > dLower;
   }
-  // A sinking liquid/powder above a buoyant gas always displaces the gas upward
   if (dUpper > 0 && dUpper < 500 && dLower < 0) {
     return true;
   }
-  // Two buoyant gases: more buoyant (more negative) rises above less buoyant gas
   if (dUpper < 0 && dLower < 0) {
     return dUpper > dLower;
   }
@@ -298,27 +754,38 @@ export function canDensitySwap(upperMat: CellMat, lowerMat: CellMat): boolean {
 // 1. FALLING-SAND CHEMISTRY: TRANSFORMATION & EXPLOSION REACTIONS
 // ============================================================================
 
-// A. Thermal Phase Changes (Ice / Frost / Water / Steam / Lava / Obsidian)
+// A. Thermal & Water Hub Phase Changes (Ice / Frost / Water / Steam / Lava / Obsidian)
 bindSymmetricReaction(CellMat.Fire, CellMat.RimeIce, {
   nextSource: CellMat.Steam,
   nextTarget: CellMat.SeaWater,
   fxSpawn: 'STEAM_CLOUD',
+  specialFx: 'STEAM_PUFF',
   reactionLabel: 'ICE MELTED!',
 });
 bindSymmetricReaction(CellMat.Fire, CellMat.Frost, {
   nextSource: CellMat.Steam,
-  nextTarget: CellMat.Steam,
+  nextTarget: CellMat.SeaWater,
   fxSpawn: 'STEAM_CLOUD',
+  specialFx: 'STEAM_PUFF',
+});
+bindSymmetricReaction(CellMat.Fire, CellMat.PackedSnow, {
+  nextSource: CellMat.Steam,
+  nextTarget: CellMat.SeaWater,
+  fxSpawn: 'STEAM_CLOUD',
+  specialFx: 'STEAM_PUFF',
 });
 bindSymmetricReaction(CellMat.Fire, CellMat.SeaWater, {
   nextSource: CellMat.Empty,
   nextTarget: CellMat.Steam,
   fxSpawn: 'STEAM_CLOUD',
+  specialFx: 'STEAM_PUFF',
 });
 bindSymmetricReaction(CellMat.SeaWater, CellMat.Lava, {
   nextSource: CellMat.Steam,
   nextTarget: CellMat.Obsidian,
   fxSpawn: 'STEAM_CLOUD',
+  specialFx: 'OBSIDIAN_CRUST',
+  burstFx: 'OBSIDIAN_CRUST',
   reactionLabel: 'LAVA QUENCHED TO OBSIDIAN!',
 });
 bindSymmetricReaction(CellMat.Frost, CellMat.SeaWater, {
@@ -329,30 +796,43 @@ bindSymmetricReaction(CellMat.Frost, CellMat.SeaWater, {
 });
 bindSymmetricReaction(CellMat.Frost, CellMat.Lava, {
   nextSource: CellMat.Steam,
-  nextTarget: CellMat.CrackedBasalt,
+  nextTarget: CellMat.Obsidian,
   fxSpawn: 'STEAM_CLOUD',
+  specialFx: 'OBSIDIAN_CRUST',
+  burstFx: 'OBSIDIAN_CRUST',
   reactionLabel: 'MAGMA CRUSTED!',
+});
+bindSymmetricReaction(CellMat.PackedSnow, CellMat.Lava, {
+  nextSource: CellMat.Steam,
+  nextTarget: CellMat.Obsidian,
+  fxSpawn: 'STEAM_CLOUD',
+  specialFx: 'OBSIDIAN_CRUST',
+  burstFx: 'OBSIDIAN_CRUST',
 });
 bindSymmetricReaction(CellMat.IcicleShard, CellMat.Lava, {
   nextSource: CellMat.Steam,
   nextTarget: CellMat.Obsidian,
   fxSpawn: 'STEAM_CLOUD',
+  specialFx: 'OBSIDIAN_CRUST',
+  burstFx: 'OBSIDIAN_CRUST',
 });
 bindSymmetricReaction(CellMat.Steam, CellMat.Frost, {
   nextSource: CellMat.SeaWater,
-  nextTarget: CellMat.CloudMist,
+  nextTarget: CellMat.PackedSnow,
 });
 bindSymmetricReaction(CellMat.CloudMist, CellMat.Frost, {
-  nextSource: CellMat.Frost,
+  nextSource: CellMat.SeaWater,
   nextTarget: CellMat.Frost,
 });
 
-// B. Volatile Combustible & Explosive Alchemy (Oil, Acid, Aether, Brimstone)
-// 1. VenomAcid + Fire / Hellfire / Lava -> Violent Toxic Gas & Fire Explosion!
+// B. Volatile Combustible & Explosive Alchemy (Oil, Shadow Pitch, Acid, Aether, Brimstone)
+// 1. VenomAcid / ToxicVapor + Fire / Hellfire / Lava / Lightning -> Violent Fume Detonation!
 bindSymmetricReaction(CellMat.VenomAcid, CellMat.Fire, {
   nextSource: CellMat.Fire,
   nextTarget: CellMat.Steam,
   fxSpawn: 'ALCHEMICAL_DETONATION',
+  specialFx: 'FUME_BURST',
+  burstFx: 'FUME_BURST',
   statusTarget: 'BURN',
   explosionRadius: 7,
   explosionMat: CellMat.Fire,
@@ -360,10 +840,38 @@ bindSymmetricReaction(CellMat.VenomAcid, CellMat.Fire, {
   explosionForce: 290,
   reactionLabel: 'VOLATILE ACID IGNITION!',
 });
+bindSymmetricReaction(CellMat.ToxicVapor, CellMat.Fire, {
+  nextSource: CellMat.Fire,
+  nextTarget: CellMat.Smoke,
+  fxSpawn: 'ALCHEMICAL_DETONATION',
+  specialFx: 'FUME_BURST',
+  burstFx: 'FUME_BURST',
+  statusTarget: 'BURN',
+  explosionRadius: 7,
+  explosionMat: CellMat.Fire,
+  explosionSecondaryMat: CellMat.Smoke,
+  explosionForce: 290,
+  reactionLabel: 'TOXIC FUME DETONATION!',
+});
+bindSymmetricReaction(CellMat.ToxicVapor, CellMat.Lightning, {
+  nextSource: CellMat.Fire,
+  nextTarget: CellMat.Smoke,
+  fxSpawn: 'ALCHEMICAL_DETONATION',
+  specialFx: 'FUME_BURST',
+  burstFx: 'FUME_BURST',
+  statusTarget: 'STUN',
+  explosionRadius: 7,
+  explosionMat: CellMat.Fire,
+  explosionSecondaryMat: CellMat.Smoke,
+  explosionForce: 295,
+  reactionLabel: 'IGNITED TOXIC CLOUD!',
+});
 bindSymmetricReaction(CellMat.VenomAcid, CellMat.Hellfire, {
   nextSource: CellMat.Hellfire,
   nextTarget: CellMat.Fire,
   fxSpawn: 'ALCHEMICAL_DETONATION',
+  specialFx: 'FUME_BURST',
+  burstFx: 'FUME_BURST',
   statusTarget: 'BURN',
   explosionRadius: 8,
   explosionMat: CellMat.Hellfire,
@@ -375,6 +883,8 @@ bindSymmetricReaction(CellMat.VenomAcid, CellMat.Lava, {
   nextSource: CellMat.Fire,
   nextTarget: CellMat.CrackedBasalt,
   fxSpawn: 'ALCHEMICAL_DETONATION',
+  specialFx: 'FUME_BURST',
+  burstFx: 'FUME_BURST',
   statusTarget: 'BURN',
   explosionRadius: 8,
   explosionMat: CellMat.Fire,
@@ -383,11 +893,13 @@ bindSymmetricReaction(CellMat.VenomAcid, CellMat.Lava, {
   reactionLabel: 'ACID-MAGMA ERUPTION!',
 });
 
-// 2. DarkShadow (Shadow-Oil) floats on Water, then explodes into Hellfire when ignited by Fire or Lightning!
+// 2. DarkShadow (Shadow Pitch) & Oil float on Water, then detonate into Napalm or Spark-Oil Blasts!
 bindSymmetricReaction(CellMat.DarkShadow, CellMat.Fire, {
   nextSource: CellMat.Hellfire,
   nextTarget: CellMat.CinderAsh,
   fxSpawn: 'ALCHEMICAL_DETONATION',
+  specialFx: 'NAPALM_POP',
+  burstFx: 'NAPALM_POP',
   statusTarget: 'BURN',
   explosionRadius: 6,
   explosionMat: CellMat.Hellfire,
@@ -395,16 +907,84 @@ bindSymmetricReaction(CellMat.DarkShadow, CellMat.Fire, {
   explosionForce: 260,
   reactionLabel: 'SHADOW-OIL IGNITION!',
 });
+bindSymmetricReaction(CellMat.DarkShadow, CellMat.Lava, {
+  nextSource: CellMat.Fire,
+  nextTarget: CellMat.Smoke,
+  fxSpawn: 'ALCHEMICAL_DETONATION',
+  specialFx: 'NAPALM_POP',
+  burstFx: 'NAPALM_POP',
+  statusTarget: 'BURN',
+  explosionRadius: 6,
+  explosionMat: CellMat.Fire,
+  explosionSecondaryMat: CellMat.Smoke,
+  explosionForce: 270,
+  reactionLabel: 'PITCH-MAGMA DETONATION!',
+});
+bindSymmetricReaction(CellMat.Oil, CellMat.Fire, {
+  nextSource: CellMat.Fire,
+  nextTarget: CellMat.Smoke,
+  fxSpawn: 'ALCHEMICAL_DETONATION',
+  specialFx: 'NAPALM_POP',
+  burstFx: 'NAPALM_POP',
+  statusTarget: 'BURN',
+  explosionRadius: 6,
+  explosionMat: CellMat.Fire,
+  explosionSecondaryMat: CellMat.Smoke,
+  explosionForce: 260,
+  reactionLabel: 'OIL SLICK IGNITION!',
+});
+bindSymmetricReaction(CellMat.Oil, CellMat.Lava, {
+  nextSource: CellMat.Fire,
+  nextTarget: CellMat.Smoke,
+  fxSpawn: 'ALCHEMICAL_DETONATION',
+  specialFx: 'NAPALM_POP',
+  burstFx: 'NAPALM_POP',
+  statusTarget: 'BURN',
+  explosionRadius: 6,
+  explosionMat: CellMat.Fire,
+  explosionSecondaryMat: CellMat.Smoke,
+  explosionForce: 270,
+  reactionLabel: 'OIL-MAGMA FLARE!',
+});
 bindSymmetricReaction(CellMat.DarkShadow, CellMat.Lightning, {
   nextSource: CellMat.ArcaneAether,
   nextTarget: CellMat.Fire,
   fxSpawn: 'ALCHEMICAL_DETONATION',
+  specialFx: 'SPARK_OIL_BLAST',
+  burstFx: 'SPARK_OIL_BLAST',
   statusTarget: 'STUN',
   explosionRadius: 7,
   explosionMat: CellMat.ArcaneAether,
   explosionSecondaryMat: CellMat.Lightning,
   explosionForce: 300,
   reactionLabel: 'VOID-ARC DETONATION!',
+});
+bindSymmetricReaction(CellMat.Oil, CellMat.Lightning, {
+  nextSource: CellMat.Fire,
+  nextTarget: CellMat.Smoke,
+  fxSpawn: 'ALCHEMICAL_DETONATION',
+  specialFx: 'SPARK_OIL_BLAST',
+  burstFx: 'SPARK_OIL_BLAST',
+  statusTarget: 'STUN',
+  explosionRadius: 7,
+  explosionMat: CellMat.Fire,
+  explosionSecondaryMat: CellMat.Lightning,
+  explosionForce: 295,
+  reactionLabel: 'SPARK-OIL BLAST!',
+});
+
+// CinderAsh smothers Fire into Smoke and absorbs ShadowPitch / Oil slicks
+bindSymmetricReaction(CellMat.CinderAsh, CellMat.Fire, {
+  nextSource: CellMat.CinderAsh,
+  nextTarget: CellMat.Smoke,
+});
+bindSymmetricReaction(CellMat.CinderAsh, CellMat.DarkShadow, {
+  nextSource: CellMat.CinderAsh,
+  nextTarget: CellMat.Empty,
+});
+bindSymmetricReaction(CellMat.CinderAsh, CellMat.Oil, {
+  nextSource: CellMat.CinderAsh,
+  nextTarget: CellMat.Empty,
 });
 
 // 3. ArcaneAether + Hellfire / Lava / VenomAcid -> Volatile Aether Chain-Blast!
@@ -442,6 +1022,8 @@ bindSymmetricReaction(CellMat.Hellfire, CellMat.SeaWater, {
   nextSource: CellMat.Obsidian,
   nextTarget: CellMat.Steam,
   fxSpawn: 'ALCHEMICAL_DETONATION',
+  specialFx: 'OBSIDIAN_CRUST',
+  burstFx: 'OBSIDIAN_CRUST',
   explosionRadius: 6,
   explosionMat: CellMat.Steam,
   explosionSecondaryMat: CellMat.CinderAsh,
@@ -455,17 +1037,22 @@ bindSymmetricReaction(CellMat.Hellfire, CellMat.RimeIce, {
   reactionLabel: 'MELTED GLACIER!',
 });
 
-// 5. Electro-Chemical Reactions (Lightning + Water / Ice / GhostMist)
+// 5. Electro-Chemical Reactions (Lightning + Water / MoltenSlag / Ice / GhostMist)
 bindSymmetricReaction(CellMat.Lightning, CellMat.SeaWater, {
   nextSource: CellMat.Steam,
-  nextTarget: CellMat.Lightning,
+  nextTarget: CellMat.SeaWater,
   fxSpawn: 'SPARK_BURST',
+  specialFx: 'ELECTRIFY_POOL',
   statusTarget: 'STUN',
-  explosionRadius: 5,
-  explosionMat: CellMat.Lightning,
-  explosionSecondaryMat: CellMat.Steam,
-  explosionForce: 220,
   reactionLabel: 'ELECTRIFIED WATER!',
+});
+bindSymmetricReaction(CellMat.Lightning, CellMat.MoltenSlag, {
+  nextSource: CellMat.Lightning,
+  nextTarget: CellMat.MoltenSlag,
+  fxSpawn: 'SPARK_BURST',
+  specialFx: 'ELECTRIFY_POOL',
+  statusTarget: 'STUN',
+  reactionLabel: 'ELECTRIFIED SLAG!',
 });
 bindSymmetricReaction(CellMat.Lightning, CellMat.RimeIce, {
   nextSource: CellMat.Empty,
@@ -479,27 +1066,58 @@ bindSymmetricReaction(CellMat.Lightning, CellMat.GhostMist, {
   fxSpawn: 'SPARK_BURST',
   reactionLabel: 'IONIZED ECTOPLASM!',
 });
+bindSymmetricReaction(CellMat.Lightning, CellMat.ArcaneAether, {
+  nextSource: CellMat.Lightning,
+  nextTarget: CellMat.Lightning,
+  fxSpawn: 'SPARK_BURST',
+  specialFx: 'REFRACT_ARC',
+  reactionLabel: 'PRISMATIC ARC!',
+});
 
-// 6. Holy & Spiritual Purifications / Transmutations
+// 6. Holy, Celestial & Spiritual Purifications / Transmutations / Eclipse Annihilations
 bindSymmetricReaction(CellMat.HolyLight, CellMat.DarkShadow, {
   nextSource: CellMat.HolyLight,
   nextTarget: CellMat.Empty,
   fxSpawn: 'HOLY_PURGE',
+  specialFx: 'ECLIPSE_FLASH',
+  burstFx: 'ECLIPSE_FLASH',
   explosionRadius: 6,
   explosionMat: CellMat.HolyLight,
   explosionSecondaryMat: CellMat.CloudMist,
   explosionForce: 240,
   reactionLabel: 'SHADOW PURGED!',
 });
+bindSymmetricReaction(CellMat.CelestialLight, CellMat.DarkShadow, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.Empty,
+  fxSpawn: 'HOLY_PURGE',
+  specialFx: 'ECLIPSE_FLASH',
+  burstFx: 'ECLIPSE_FLASH',
+  explosionRadius: 6,
+  explosionMat: CellMat.CelestialLight,
+  explosionSecondaryMat: CellMat.HolyLight,
+  explosionForce: 255,
+  reactionLabel: 'CELESTIAL ECLIPSE!',
+});
 bindSymmetricReaction(CellMat.HolyLight, CellMat.Hellfire, {
   nextSource: CellMat.CloudMist,
   nextTarget: CellMat.CinderAsh,
   fxSpawn: 'HOLY_PURGE',
+  specialFx: 'ECLIPSE_FLASH',
+  burstFx: 'ECLIPSE_FLASH',
   explosionRadius: 7,
   explosionMat: CellMat.HolyLight,
   explosionSecondaryMat: CellMat.CinderAsh,
   explosionForce: 280,
   reactionLabel: 'HELLFIRE EXORCISED!',
+});
+bindSymmetricReaction(CellMat.CelestialLight, CellMat.Lava, {
+  nextSource: CellMat.CelestialLight,
+  nextTarget: CellMat.Obsidian,
+  fxSpawn: 'HOLY_PURGE',
+  specialFx: 'OBSIDIAN_CRUST',
+  burstFx: 'OBSIDIAN_CRUST',
+  reactionLabel: 'HELLFIRE PETRIFIED TO OBSIDIAN!',
 });
 bindSymmetricReaction(CellMat.HolyLight, CellMat.VenomAcid, {
   nextSource: CellMat.Empty,
@@ -507,13 +1125,40 @@ bindSymmetricReaction(CellMat.HolyLight, CellMat.VenomAcid, {
   fxSpawn: 'HOLY_PURGE',
   reactionLabel: 'ACID PURIFIED TO WATER!',
 });
+bindSymmetricReaction(CellMat.CelestialLight, CellMat.VenomAcid, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.SeaWater,
+  fxSpawn: 'HOLY_PURGE',
+  reactionLabel: 'ACID PURIFIED TO WATER!',
+});
+bindSymmetricReaction(CellMat.HolyLight, CellMat.ToxicVapor, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.Steam,
+  fxSpawn: 'HOLY_PURGE',
+});
+bindSymmetricReaction(CellMat.CelestialLight, CellMat.ToxicVapor, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.Steam,
+  fxSpawn: 'HOLY_PURGE',
+});
 bindSymmetricReaction(CellMat.HolyLight, CellMat.GhostMist, {
   nextSource: CellMat.Empty,
   nextTarget: CellMat.CloudMist,
   fxSpawn: 'HOLY_PURGE',
 });
+bindSymmetricReaction(CellMat.CelestialLight, CellMat.GhostMist, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.CloudMist,
+  fxSpawn: 'HOLY_PURGE',
+});
 
-// 7. Acid Corrosion & Biome Terrain Chemistry
+// 7. Acid Corrosion, Bone Dissolution & Biome Terrain Chemistry
+bindSymmetricReaction(CellMat.VenomAcid, CellMat.BoneShrapnel, {
+  nextSource: CellMat.ToxicVapor,
+  nextTarget: CellMat.Empty,
+  fxSpawn: 'STEAM_CLOUD',
+  reactionLabel: 'BONE SHRAPNEL DISSOLVED!',
+});
 bindReaction(CellMat.Fire, CellMat.TimberBough, {
   nextSource: CellMat.Fire,
   nextTarget: CellMat.CinderAsh, // Opens vertical lane for LH-03 Staffs in ENV-04
@@ -523,7 +1168,7 @@ bindReaction(CellMat.Hellfire, CellMat.TimberBough, {
   nextTarget: CellMat.Fire,
 });
 bindReaction(CellMat.VenomAcid, CellMat.TimberBough, {
-  nextSource: CellMat.Empty,
+  nextSource: CellMat.ToxicVapor,
   nextTarget: CellMat.Empty,
   fxSpawn: 'STEAM_CLOUD',
 });
@@ -544,7 +1189,56 @@ bindSymmetricReaction(CellMat.VenomAcid, CellMat.CinderAsh, {
   fxSpawn: 'STEAM_CLOUD',
 });
 
-// 2. Rider Gear Metallurgy Reactions (MAT-01..MAT-04)
+// 8. Ghost Mist, Arcane Zero-G Suspension & Star Void Erasure
+bindSymmetricReaction(CellMat.GhostMist, CellMat.Fire, {
+  nextSource: CellMat.GhostMist,
+  nextTarget: CellMat.CinderAsh,
+});
+bindSymmetricReaction(CellMat.GhostMist, CellMat.Steam, {
+  nextSource: CellMat.CloudMist,
+  nextTarget: CellMat.SeaWater,
+});
+for (const suspendableMat of [
+  CellMat.CinderAsh,
+  CellMat.BoneShrapnel,
+  CellMat.MoltenSlag,
+  CellMat.Frost,
+  CellMat.PackedSnow,
+  CellMat.SeaWater,
+  CellMat.Oil,
+] as const) {
+  bindSymmetricReaction(CellMat.ArcaneAether, suspendableMat, {
+    nextSource: CellMat.Empty,
+    nextTarget: suspendableMat,
+    specialFx: 'SUSPEND_CELL',
+  });
+}
+for (const erasableMat of [
+  CellMat.Fire,
+  CellMat.CinderAsh,
+  CellMat.Frost,
+  CellMat.PackedSnow,
+  CellMat.SeaWater,
+  CellMat.Steam,
+  CellMat.Smoke,
+  CellMat.ToxicVapor,
+  CellMat.Oil,
+  CellMat.DarkShadow,
+  CellMat.VenomAcid,
+  CellMat.BoneShrapnel,
+  CellMat.MoltenSlag,
+] as const) {
+  bindReaction(CellMat.VoidMotes, erasableMat, {
+    nextSource: CellMat.VoidMotes,
+    nextTarget: CellMat.Empty,
+  });
+  bindReaction(erasableMat, CellMat.VoidMotes, {
+    nextSource: CellMat.Empty,
+    nextTarget: CellMat.VoidMotes,
+  });
+}
+
+// 9. Rider Gear Metallurgy Reactions (MAT-01..MAT-04)
 bindReaction(CellMat.Lightning, CellMat.GearBronze, {
   nextSource: CellMat.Empty,
   nextTarget: CellMat.GearBronze,
@@ -614,7 +1308,7 @@ bindReaction(CellMat.DarkShadow, CellMat.GearBronze, {
   statusTarget: 'DRAIN_FOCUS',
 });
 
-// 3. Physical Dragon & Monster Body Voxel Reactions (CellMat.DragonBody)
+// 10. Physical Dragon & Monster Body Voxel Reactions (CellMat.DragonBody)
 bindReaction(CellMat.Fire, CellMat.DragonBody, {
   nextSource: CellMat.CinderAsh,
   nextTarget: CellMat.DragonBody,
@@ -623,6 +1317,12 @@ bindReaction(CellMat.Fire, CellMat.DragonBody, {
 });
 bindReaction(CellMat.Lava, CellMat.DragonBody, {
   nextSource: CellMat.Fire,
+  nextTarget: CellMat.DragonBody,
+  fxSpawn: 'SPARK_BURST',
+  statusTarget: 'BURN',
+});
+bindReaction(CellMat.MoltenSlag, CellMat.DragonBody, {
+  nextSource: CellMat.CinderAsh,
   nextTarget: CellMat.DragonBody,
   fxSpawn: 'SPARK_BURST',
   statusTarget: 'BURN',
@@ -638,6 +1338,11 @@ bindReaction(CellMat.Frost, CellMat.DragonBody, {
   nextTarget: CellMat.DragonBody,
   statusTarget: 'CHILL',
 });
+bindReaction(CellMat.PackedSnow, CellMat.DragonBody, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.DragonBody,
+  statusTarget: 'CHILL',
+});
 bindReaction(CellMat.Lightning, CellMat.DragonBody, {
   nextSource: CellMat.Empty,
   nextTarget: CellMat.DragonBody,
@@ -649,13 +1354,35 @@ bindReaction(CellMat.VenomAcid, CellMat.DragonBody, {
   nextTarget: CellMat.DragonBody,
   statusTarget: 'CORRODE',
 });
+bindReaction(CellMat.ToxicVapor, CellMat.DragonBody, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.DragonBody,
+  statusTarget: 'CORRODE',
+});
+bindReaction(CellMat.BoneShrapnel, CellMat.DragonBody, {
+  nextSource: CellMat.CinderAsh,
+  nextTarget: CellMat.DragonBody,
+  fxSpawn: 'SHATTER_SHARDS',
+  statusTarget: 'CORRODE',
+});
 bindReaction(CellMat.HolyLight, CellMat.DragonBody, {
   nextSource: CellMat.Empty,
   nextTarget: CellMat.DragonBody,
   fxSpawn: 'HOLY_PURGE',
   statusTarget: 'SILVER_BANE',
 });
+bindReaction(CellMat.CelestialLight, CellMat.DragonBody, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.DragonBody,
+  fxSpawn: 'HOLY_PURGE',
+  statusTarget: 'SILVER_BANE',
+});
 bindReaction(CellMat.DarkShadow, CellMat.DragonBody, {
+  nextSource: CellMat.Empty,
+  nextTarget: CellMat.DragonBody,
+  statusTarget: 'DRAIN_FOCUS',
+});
+bindReaction(CellMat.VoidMotes, CellMat.DragonBody, {
   nextSource: CellMat.Empty,
   nextTarget: CellMat.DragonBody,
   statusTarget: 'DRAIN_FOCUS',
@@ -686,13 +1413,15 @@ export function packCell(
   mat: CellMat,
   ownerOrCharge = 0,
   lifeOrVariant = 120,
-  clockBit = 0
+  clockBit = 0,
+  flags = 0
 ): number {
   return (
     (mat & 0xff) |
     ((ownerOrCharge & 0xff) << 8) |
     ((lifeOrVariant & 0xff) << 16) |
-    ((clockBit & 1) << 24)
+    ((clockBit & 1) << 24) |
+    (flags & (FLAG_SUSPENDED | FLAG_ELECTRIFIED))
   ) >>> 0;
 }
 
@@ -710,6 +1439,18 @@ export function unpackLife(cell: number): number {
 
 export function unpackClock(cell: number): number {
   return (cell >>> 24) & 1;
+}
+
+export function unpackFlags(cell: number): number {
+  return cell & (FLAG_SUSPENDED | FLAG_ELECTRIFIED);
+}
+
+export function isCellSuspended(cell: number): boolean {
+  return (cell & FLAG_SUSPENDED) !== 0;
+}
+
+export function isCellElectrified(cell: number): boolean {
+  return (cell & FLAG_ELECTRIFIED) !== 0;
 }
 
 /**
@@ -1040,6 +1781,46 @@ const MAT_PALETTES: Record<CellMat, [number, number, number]> = {
     hex('#eab308') >>> 0,
     hex('#92400e') >>> 0,
   ],
+  [CellMat.BoneShrapnel]: [
+    hex('#F2EAD3') >>> 0,
+    hex('#D6C7A9') >>> 0,
+    hex('#8A795D') >>> 0,
+  ],
+  [CellMat.ToxicVapor]: [
+    hex('#B6FF66') >>> 0,
+    hex('#73D936') >>> 0,
+    hex('#3A7A14') >>> 0,
+  ],
+  [CellMat.VoidMotes]: [
+    hex('#B8B5FF') >>> 0,
+    hex('#5A3EC8') >>> 0,
+    hex('#17153B') >>> 0,
+  ],
+  [CellMat.CelestialLight]: [
+    hex('#FFFFFF') >>> 0,
+    hex('#FFF4B8') >>> 0,
+    hex('#E6C35C') >>> 0,
+  ],
+  [CellMat.Oil]: [
+    hex('#78634A') >>> 0,
+    hex('#4A3B2C') >>> 0,
+    hex('#241B12') >>> 0,
+  ],
+  [CellMat.PackedSnow]: [
+    hex('#F0FAFF') >>> 0,
+    hex('#B9E8FF') >>> 0,
+    hex('#75C2F6') >>> 0,
+  ],
+  [CellMat.MoltenSlag]: [
+    hex('#FFD166') >>> 0,
+    hex('#F77F00') >>> 0,
+    hex('#9E2A2B') >>> 0,
+  ],
+  [CellMat.Smoke]: [
+    hex('#7A746E') >>> 0,
+    hex('#524D49') >>> 0,
+    hex('#2E2A27') >>> 0,
+  ],
 };
 
 // ============================================================================
@@ -1071,10 +1852,10 @@ export const DRAGON_SAND_PROFILES: Record<ColorSlotId, DragonSandProfile> = {
   'Y-C01': {
     colorId: 'Y-C01',
     sandMat: CellMat.DragonSandCrimson,
-    label: 'Crimson Ember-Scale Sand',
+    label: 'Fire Crimson-Scale Sand',
     immuneMats: [CellMat.Fire, CellMat.CinderAsh, CellMat.Lava],
-    resistantMats: [CellMat.Hellfire, CellMat.Steam],
-    weakMats: [CellMat.Frost, CellMat.RimeIce, CellMat.SeaWater, CellMat.IcicleShard],
+    resistantMats: [CellMat.Hellfire, CellMat.Steam, CellMat.MoltenSlag],
+    weakMats: [CellMat.Frost, CellMat.PackedSnow, CellMat.RimeIce, CellMat.SeaWater, CellMat.IcicleShard],
     defaultDeathMat: CellMat.CinderAsh,
     defaultDeathLabel: 'REDUCED TO CINDERS!',
     deathTransformByKiller: {
@@ -1107,12 +1888,12 @@ export const DRAGON_SAND_PROFILES: Record<ColorSlotId, DragonSandProfile> = {
   'Y-C02': {
     colorId: 'Y-C02',
     sandMat: CellMat.DragonSandCobalt,
-    label: 'Cobalt Frost-Scale Sand',
-    immuneMats: [CellMat.Frost, CellMat.RimeIce, CellMat.IcicleShard],
+    label: 'Ice Cobalt-Scale Sand',
+    immuneMats: [CellMat.Frost, CellMat.PackedSnow, CellMat.RimeIce, CellMat.IcicleShard],
     resistantMats: [CellMat.SeaWater],
-    weakMats: [CellMat.Fire, CellMat.Lava, CellMat.Hellfire],
-    defaultDeathMat: CellMat.RimeIce,
-    defaultDeathLabel: 'SHATTERED RIME!',
+    weakMats: [CellMat.Fire, CellMat.Lava, CellMat.Hellfire, CellMat.MoltenSlag],
+    defaultDeathMat: CellMat.SeaWater,
+    defaultDeathLabel: 'MELTED INTO WATER!',
     deathTransformByKiller: {
       [CellMat.Fire]: {
         burstMat: CellMat.SeaWater,
@@ -1142,12 +1923,12 @@ export const DRAGON_SAND_PROFILES: Record<ColorSlotId, DragonSandProfile> = {
   'Y-C03': {
     colorId: 'Y-C03',
     sandMat: CellMat.DragonSandGold,
-    label: 'Gold Storm-Scale Sand',
+    label: 'Lightning Gold-Scale Sand',
     immuneMats: [CellMat.Lightning],
     resistantMats: [CellMat.WindPlume, CellMat.CloudMist],
     weakMats: [CellMat.VenomAcid, CellMat.DarkShadow],
-    defaultDeathMat: CellMat.CinderAsh,
-    defaultDeathLabel: 'DISCHARGED ASH!',
+    defaultDeathMat: CellMat.Lightning,
+    defaultDeathLabel: 'DISCHARGED SPARKS!',
     deathTransformByKiller: {
       [CellMat.VenomAcid]: {
         burstMat: CellMat.VenomAcid,
@@ -1172,28 +1953,28 @@ export const DRAGON_SAND_PROFILES: Record<ColorSlotId, DragonSandProfile> = {
   'Y-C04': {
     colorId: 'Y-C04',
     sandMat: CellMat.DragonSandEmerald,
-    label: 'Emerald Venom-Scale Sand',
-    immuneMats: [CellMat.VenomAcid],
+    label: 'Acid Emerald-Scale Sand',
+    immuneMats: [CellMat.VenomAcid, CellMat.ToxicVapor],
     resistantMats: [CellMat.SeaWater],
-    weakMats: [CellMat.Fire, CellMat.Lava, CellMat.Hellfire, CellMat.HolyLight],
+    weakMats: [CellMat.Fire, CellMat.Lava, CellMat.Hellfire, CellMat.HolyLight, CellMat.CelestialLight],
     defaultDeathMat: CellMat.VenomAcid,
     defaultDeathLabel: 'DISSOLVED INTO ACID!',
     deathTransformByKiller: {
       [CellMat.Fire]: {
         burstMat: CellMat.CinderAsh,
-        secondaryMat: CellMat.Steam,
+        secondaryMat: CellMat.ToxicVapor,
         fxEvent: 'STEAM_CLOUD',
         popupLabel: 'VAPORIZED TOXIN!',
       },
       [CellMat.Lava]: {
         burstMat: CellMat.CinderAsh,
-        secondaryMat: CellMat.Steam,
+        secondaryMat: CellMat.ToxicVapor,
         fxEvent: 'STEAM_CLOUD',
         popupLabel: 'VAPORIZED TOXIN!',
       },
       [CellMat.Hellfire]: {
         burstMat: CellMat.CinderAsh,
-        secondaryMat: CellMat.Steam,
+        secondaryMat: CellMat.ToxicVapor,
         fxEvent: 'STEAM_CLOUD',
         popupLabel: 'VAPORIZED TOXIN!',
       },
@@ -1208,7 +1989,7 @@ export const DRAGON_SAND_PROFILES: Record<ColorSlotId, DragonSandProfile> = {
     colorId: 'Y-R01',
     sandMat: CellMat.DragonSandHoly,
     label: 'Holy Radiant-Scale Sand',
-    immuneMats: [CellMat.HolyLight],
+    immuneMats: [CellMat.HolyLight, CellMat.CelestialLight],
     resistantMats: [CellMat.CloudMist, CellMat.Fire],
     weakMats: [CellMat.DarkShadow, CellMat.Hellfire],
     defaultDeathMat: CellMat.HolyLight,
@@ -1231,12 +2012,12 @@ export const DRAGON_SAND_PROFILES: Record<ColorSlotId, DragonSandProfile> = {
   'Y-R02': {
     colorId: 'Y-R02',
     sandMat: CellMat.DragonSandDark,
-    label: 'Dark Umbral-Scale Sand',
-    immuneMats: [CellMat.DarkShadow],
+    label: 'Dark Umbral-Pitch Sand',
+    immuneMats: [CellMat.DarkShadow, CellMat.Oil],
     resistantMats: [CellMat.GhostMist, CellMat.Hellfire],
-    weakMats: [CellMat.HolyLight],
+    weakMats: [CellMat.HolyLight, CellMat.CelestialLight],
     defaultDeathMat: CellMat.DarkShadow,
-    defaultDeathLabel: 'COLLAPSED SHADOW!',
+    defaultDeathLabel: 'SPILLED SHADOW PITCH!',
     deathTransformByKiller: {
       [CellMat.HolyLight]: {
         burstMat: CellMat.CinderAsh,
@@ -1273,10 +2054,10 @@ export const DRAGON_SAND_PROFILES: Record<ColorSlotId, DragonSandProfile> = {
   'Y-R04': {
     colorId: 'Y-R04',
     sandMat: CellMat.DragonSandGhost,
-    label: 'Spectral Ectoplasm Sand',
+    label: 'Ghost Ectoplasm Sand',
     immuneMats: [CellMat.GhostMist, CellMat.VenomAcid],
-    resistantMats: [CellMat.Frost],
-    weakMats: [CellMat.HolyLight, CellMat.ArcaneAether],
+    resistantMats: [CellMat.Frost, CellMat.PackedSnow],
+    weakMats: [CellMat.HolyLight, CellMat.CelestialLight, CellMat.ArcaneAether],
     defaultDeathMat: CellMat.GhostMist,
     defaultDeathLabel: 'DISSIPATED MIST!',
     deathTransformByKiller: {
@@ -1291,12 +2072,12 @@ export const DRAGON_SAND_PROFILES: Record<ColorSlotId, DragonSandProfile> = {
   'Y-M01': {
     colorId: 'Y-M01',
     sandMat: CellMat.DragonSandSkeleton,
-    label: 'Ossuary Bone-Dust Sand',
-    immuneMats: [CellMat.CinderAsh, CellMat.VenomAcid, CellMat.DarkShadow],
+    label: 'Skeleton Bone-Shrapnel Sand',
+    immuneMats: [CellMat.BoneShrapnel, CellMat.CinderAsh, CellMat.VenomAcid, CellMat.DarkShadow],
     resistantMats: [CellMat.Frost, CellMat.Lightning],
-    weakMats: [CellMat.HolyLight, CellMat.Fire, CellMat.Hellfire],
-    defaultDeathMat: CellMat.CinderAsh,
-    defaultDeathLabel: 'CRUMBLED TO DUST!',
+    weakMats: [CellMat.HolyLight, CellMat.CelestialLight, CellMat.Fire, CellMat.Hellfire],
+    defaultDeathMat: CellMat.BoneShrapnel,
+    defaultDeathLabel: 'SHATTERED BONE SHRAPNEL!',
     deathTransformByKiller: {
       [CellMat.HolyLight]: {
         burstMat: CellMat.CinderAsh,
@@ -1310,15 +2091,15 @@ export const DRAGON_SAND_PROFILES: Record<ColorSlotId, DragonSandProfile> = {
     colorId: 'Y-M02',
     sandMat: CellMat.DragonSandStarVoid,
     label: 'Star-Void Cosmic Sand',
-    immuneMats: [CellMat.ArcaneAether, CellMat.DarkShadow],
+    immuneMats: [CellMat.VoidMotes, CellMat.ArcaneAether, CellMat.DarkShadow],
     resistantMats: [CellMat.Frost, CellMat.GhostMist],
-    weakMats: [CellMat.HolyLight, CellMat.Lightning],
-    defaultDeathMat: CellMat.ArcaneAether,
+    weakMats: [CellMat.HolyLight, CellMat.CelestialLight, CellMat.Lightning],
+    defaultDeathMat: CellMat.VoidMotes,
     defaultDeathLabel: 'STARFALL COLLAPSE!',
     deathTransformByKiller: {
       [CellMat.HolyLight]: {
         burstMat: CellMat.Obsidian,
-        secondaryMat: CellMat.ArcaneAether,
+        secondaryMat: CellMat.VoidMotes,
         fxEvent: 'SHATTER_SHARDS',
         popupLabel: 'COLLAPSED STAR!',
       },
@@ -1327,27 +2108,27 @@ export const DRAGON_SAND_PROFILES: Record<ColorSlotId, DragonSandProfile> = {
   'Y-M03': {
     colorId: 'Y-M03',
     sandMat: CellMat.DragonSandMetal,
-    label: 'Forged Metal-Scale Sand',
-    immuneMats: [CellMat.Fire, CellMat.CinderAsh, CellMat.Lava],
+    label: 'Metal Forged-Alloy Sand',
+    immuneMats: [CellMat.MoltenSlag, CellMat.Fire, CellMat.CinderAsh, CellMat.Lava],
     resistantMats: [CellMat.Frost, CellMat.IcicleShard],
     weakMats: [CellMat.Lightning, CellMat.VenomAcid],
-    defaultDeathMat: CellMat.CinderAsh,
-    defaultDeathLabel: 'SHATTERED IRON!',
+    defaultDeathMat: CellMat.MoltenSlag,
+    defaultDeathLabel: 'SHATTERED MOLTEN SLAG!',
     deathTransformByKiller: {
       [CellMat.VenomAcid]: {
         burstMat: CellMat.VenomAcid,
-        secondaryMat: CellMat.CinderAsh,
+        secondaryMat: CellMat.MoltenSlag,
         fxEvent: 'STEAM_CLOUD',
         popupLabel: 'DISSOLVED METAL!',
       },
       [CellMat.Lightning]: {
-        burstMat: CellMat.Lava,
+        burstMat: CellMat.MoltenSlag,
         secondaryMat: CellMat.CinderAsh,
         fxEvent: 'SPARK_BURST',
         popupLabel: 'ARC-MELTED SLAG!',
       },
       [CellMat.Hellfire]: {
-        burstMat: CellMat.Lava,
+        burstMat: CellMat.MoltenSlag,
         secondaryMat: CellMat.CinderAsh,
         fxEvent: 'SPARK_BURST',
         popupLabel: 'SMELTED TO SLAG!',
@@ -1357,7 +2138,7 @@ export const DRAGON_SAND_PROFILES: Record<ColorSlotId, DragonSandProfile> = {
   'Y-M04': {
     colorId: 'Y-M04',
     sandMat: CellMat.DragonSandTiger,
-    label: 'Tiger-Stripe Hybrid Sand',
+    label: 'Dual-Element Tiger-Stripe Sand',
     immuneMats: [CellMat.Fire, CellMat.CinderAsh],
     resistantMats: [],
     weakMats: [CellMat.DarkShadow, CellMat.ArcaneAether],
@@ -1381,22 +2162,22 @@ export const DRAGON_SAND_PROFILES: Record<ColorSlotId, DragonSandProfile> = {
   'Y-P01': {
     colorId: 'Y-P01',
     sandMat: CellMat.DragonSandAngel,
-    label: 'Seraphic Halo-Scale Sand',
-    immuneMats: [CellMat.HolyLight, CellMat.CloudMist],
+    label: 'Angel Seraphic-Light Sand',
+    immuneMats: [CellMat.CelestialLight, CellMat.HolyLight, CellMat.CloudMist],
     resistantMats: [CellMat.Fire, CellMat.Lightning],
     weakMats: [CellMat.DarkShadow, CellMat.Hellfire],
-    defaultDeathMat: CellMat.HolyLight,
-    defaultDeathLabel: 'ASCENDED LIGHT!',
+    defaultDeathMat: CellMat.CelestialLight,
+    defaultDeathLabel: 'ASCENDED CELESTIAL LIGHT!',
     deathTransformByKiller: {
       [CellMat.DarkShadow]: {
         burstMat: CellMat.CinderAsh,
-        secondaryMat: CellMat.CloudMist,
+        secondaryMat: CellMat.CelestialLight,
         fxEvent: 'HOLY_PURGE',
         popupLabel: 'FALLEN FEATHERS!',
       },
       [CellMat.Hellfire]: {
         burstMat: CellMat.CinderAsh,
-        secondaryMat: CellMat.CloudMist,
+        secondaryMat: CellMat.CelestialLight,
         fxEvent: 'HOLY_PURGE',
         popupLabel: 'FALLEN FEATHERS!',
       },
@@ -1405,11 +2186,11 @@ export const DRAGON_SAND_PROFILES: Record<ColorSlotId, DragonSandProfile> = {
   'Y-P02': {
     colorId: 'Y-P02',
     sandMat: CellMat.DragonSandDemon,
-    label: 'Brimstone Infernal-Scale Sand',
-    immuneMats: [CellMat.Hellfire, CellMat.Fire, CellMat.Lava, CellMat.CinderAsh],
+    label: 'Demon Abyssal-Hellfire Sand',
+    immuneMats: [CellMat.Hellfire, CellMat.Fire, CellMat.Lava, CellMat.CinderAsh, CellMat.MoltenSlag],
     resistantMats: [CellMat.DarkShadow, CellMat.VenomAcid],
-    weakMats: [CellMat.HolyLight, CellMat.Frost, CellMat.SeaWater],
-    defaultDeathMat: CellMat.Hellfire,
+    weakMats: [CellMat.HolyLight, CellMat.CelestialLight, CellMat.Frost, CellMat.SeaWater],
+    defaultDeathMat: CellMat.Lava,
     defaultDeathLabel: 'RETURNED TO BRIMSTONE!',
     deathTransformByKiller: {
       [CellMat.HolyLight]: {
@@ -1465,8 +2246,10 @@ export function cellMatToStatusEvent(mat: CellMat): ReactionStatusEvent | undefi
     case CellMat.Lava:
     case CellMat.Hellfire:
     case CellMat.CinderAsh:
+    case CellMat.MoltenSlag:
       return 'BURN';
     case CellMat.Frost:
+    case CellMat.PackedSnow:
     case CellMat.RimeIce:
     case CellMat.IcicleShard:
     case CellMat.GhostMist:
@@ -1476,10 +2259,14 @@ export function cellMatToStatusEvent(mat: CellMat): ReactionStatusEvent | undefi
     case CellMat.ArcaneAether:
       return 'STUN';
     case CellMat.VenomAcid:
+    case CellMat.ToxicVapor:
+    case CellMat.BoneShrapnel:
       return 'CORRODE';
     case CellMat.HolyLight:
+    case CellMat.CelestialLight:
       return 'SILVER_BANE';
     case CellMat.DarkShadow:
+    case CellMat.VoidMotes:
       return 'DRAIN_FOCUS';
     default:
       return undefined;
@@ -1606,17 +2393,17 @@ export function dragonColorToCellMat(colorId: ColorSlotId): CellMat {
     case 'Y-R04':
       return CellMat.GhostMist;
     case 'Y-M01':
-      return CellMat.CinderAsh;
+      return CellMat.BoneShrapnel;
     case 'Y-M02':
-      return CellMat.ArcaneAether;
+      return CellMat.VoidMotes;
     case 'Y-M03':
-      return CellMat.Fire;
+      return CellMat.MoltenSlag;
     case 'Y-M04':
       return CellMat.Fire;
     case 'Y-P01':
-      return CellMat.HolyLight;
+      return CellMat.CelestialLight;
     case 'Y-P02':
-      return CellMat.Hellfire;
+      return CellMat.Lava;
     default:
       return CellMat.Fire;
   }
@@ -1627,19 +2414,23 @@ export function gemElementToCellMat(elem: GemElement | string): CellMat {
     case 'Fire':
       return CellMat.Fire;
     case 'Frost':
+    case 'Ice':
       return CellMat.Frost;
     case 'Lightning':
       return CellMat.Lightning;
     case 'Venom':
+    case 'Acid':
       return CellMat.VenomAcid;
     case 'Holy':
       return CellMat.HolyLight;
     case 'Dark':
-    case 'Bone':
       return CellMat.DarkShadow;
+    case 'Bone':
+      return CellMat.BoneShrapnel;
     case 'Arcane':
-    case 'Void':
       return CellMat.ArcaneAether;
+    case 'Void':
+      return CellMat.VoidMotes;
     case 'Ghost':
       return CellMat.GhostMist;
     default:
@@ -1766,6 +2557,13 @@ export interface CellularExplosionTrigger {
   label?: string;
 }
 
+export interface CellularReactionBurstTrigger {
+  kind: ReactionBurstKind;
+  x: number;
+  y: number;
+  owner: number;
+}
+
 // ============================================================================
 // MAIN WORKBOOK SAND MATRIX SIMULATION CLASS (300 x 170 CELLULAR GRID)
 // ============================================================================
@@ -1788,6 +2586,7 @@ export class WorkbookSandMatrix {
   public readonly fxTriggers: CellularFxTrigger[] = [];
   public readonly roastTriggers: CellularRoastTrigger[] = [];
   public readonly explosionTriggers: CellularExplosionTrigger[] = [];
+  public readonly reactionBurstTriggers: CellularReactionBurstTrigger[] = [];
   private readonly ownerDragonProfiles = new Map<
     number,
     { primary: ColorSlotId; secondary?: ColorSlotId }
@@ -1828,6 +2627,12 @@ export class WorkbookSandMatrix {
     return unpackMat(this.cells[Math.floor(y) * this.width + wx]);
   }
 
+  public getRaw(x: number, y: number): number {
+    if (y < 0 || y >= this.height) return 0;
+    const wx = ((Math.floor(x) % this.width) + this.width) % this.width;
+    return this.cells[Math.floor(y) * this.width + wx];
+  }
+
   public isSolidTerrain(x: number, y: number): boolean {
     return isSolidTerrainMat(this.getMat(x, y), this.cloudPhaseSolid);
   }
@@ -1838,7 +2643,8 @@ export class WorkbookSandMatrix {
     mat: CellMat,
     owner = CELL_OWNER_NEUTRAL,
     life = 140,
-    customColor = 0
+    customColor = 0,
+    flags = 0
   ): void {
     if (y < 0 || y >= this.height) return;
     const wx = ((Math.floor(x) % this.width) + this.width) % this.width;
@@ -1856,7 +2662,7 @@ export class WorkbookSandMatrix {
     ) {
       return;
     }
-    this.cells[idx] = packCell(mat, owner, life, this.clockBit);
+    this.cells[idx] = packCell(mat, owner, life, this.clockBit, flags);
     this.spriteColors[idx] = customColor >>> 0;
   }
 
@@ -1870,6 +2676,7 @@ export class WorkbookSandMatrix {
     this.fxTriggers.length = 0;
     this.roastTriggers.length = 0;
     this.explosionTriggers.length = 0;
+    this.reactionBurstTriggers.length = 0;
     const len = this.cells.length;
     for (let i = 0; i < len; i++) {
       const mat = unpackMat(this.cells[i]);
@@ -2198,7 +3005,7 @@ export class WorkbookSandMatrix {
 
   public initBiomeArena(
     envId: EnvironmentId,
-    ledges: { x: number; y: number; w: number; h: number; cracked: boolean }[]
+    ledges: { x: number; y: number; w: number; h: number; cracked: boolean }[] = []
   ): void {
     this.environmentId = envId;
     this.cells.fill(0);
@@ -2345,6 +3152,15 @@ export class WorkbookSandMatrix {
         }
       }
 
+      // Water Hub Micro-Source: ENV-03 Storm Peaks shallow rainwater puddles pooled on ledge basins
+      if (envId === 'ENV-03' && gw >= 14 && y0 >= 3) {
+        const puddleLeft = x0 + Math.floor(gw * 0.28);
+        const puddleRight = x0 + Math.floor(gw * 0.72);
+        for (let px = puddleLeft; px < puddleRight; px++) {
+          this.setCell(px, y0 - 1, CellMat.SeaWater, CELL_OWNER_NEUTRAL, 240, 0);
+        }
+      }
+
       // Sculpted rocky underside keel / biome stalactites so platforms look like real floating islands!
       for (let px = x0 + 2; px < x0 + gw - 2; px++) {
         const lx = px - x0;
@@ -2467,6 +3283,21 @@ export class WorkbookSandMatrix {
             255,
             heavenCol
           );
+        }
+      }
+    }
+
+    // Water Hub Micro-Source: ENV-05 Pastoral Heartland central stone water trough / fountain basin
+    if (envId === 'ENV-05') {
+      const cx = Math.floor(this.width / 2);
+      const troughHalfW = 14;
+      for (let py = floorTop; py < floorTop + 4; py++) {
+        for (let px = cx - troughHalfW; px <= cx + troughHalfW; px++) {
+          if (px === cx - troughHalfW || px === cx + troughHalfW || py === floorTop + 3) {
+            this.setCell(px, py, CellMat.Basalt, CELL_OWNER_NEUTRAL, 255, C.pStoneLight);
+          } else {
+            this.setCell(px, py, CellMat.SeaWater, CELL_OWNER_NEUTRAL, 255, 0);
+          }
         }
       }
     }
@@ -3308,16 +4139,58 @@ export class WorkbookSandMatrix {
 
           const owner = unpackOwner(cell);
           let life = unpackLife(cell);
+          const flags = unpackFlags(cell);
+
+          // Arcane Zero-G Suspension (FLAG_SUSPENDED): hold particle in place until life expires
+          if ((flags & FLAG_SUSPENDED) !== 0) {
+            life -= 3;
+            if (life <= 0) {
+              this.cells[idx] = packCell(mat, owner, 95, clock, flags & ~FLAG_SUSPENDED);
+            } else {
+              this.cells[idx] = packCell(mat, owner, life, clock, flags);
+            }
+            continue;
+          }
+
+          // Water Hub Micro-Source: Frost & PackedSnow slowly thaw into SeaWater droplets as life decays
+          if (mat === CellMat.Frost || mat === CellMat.PackedSnow) {
+            const thawRate =
+              this.environmentId === 'ENV-01' || this.environmentId === 'ENV-P02'
+                ? 2
+                : this.environmentId === 'ENV-02'
+                ? 0
+                : 1;
+            if (thawRate > 0) {
+              life -= thawRate;
+              if (life <= 0) {
+                const meltProb =
+                  this.environmentId === 'ENV-01' || this.environmentId === 'ENV-P02'
+                    ? 0.65
+                    : 0.35;
+                if (this.prng.nextFloat() < meltProb) {
+                  this.cells[idx] = packCell(CellMat.SeaWater, owner, 140, clock);
+                } else {
+                  this.cells[idx] = 0;
+                  this.spriteColors[idx] = 0;
+                }
+                continue;
+              }
+            }
+          }
 
           // Decay finite-lifetime gases/sparks
           if (
             mat === CellMat.Fire ||
             mat === CellMat.Lightning ||
             mat === CellMat.Steam ||
+            mat === CellMat.Smoke ||
+            mat === CellMat.ToxicVapor ||
             mat === CellMat.ThermalUpdraft ||
             mat === CellMat.WindPlume ||
             mat === CellMat.HolyLight ||
+            mat === CellMat.CelestialLight ||
             mat === CellMat.ArcaneAether ||
+            mat === CellMat.VoidMotes ||
             mat === CellMat.GhostMist ||
             mat === CellMat.CloudMist ||
             mat === CellMat.Hellfire
@@ -3354,15 +4227,18 @@ export class WorkbookSandMatrix {
           if (
             mat === CellMat.Fire ||
             mat === CellMat.Steam ||
+            mat === CellMat.Smoke ||
+            mat === CellMat.ToxicVapor ||
             mat === CellMat.ThermalUpdraft ||
             mat === CellMat.CloudMist ||
-            mat === CellMat.HolyLight
+            mat === CellMat.HolyLight ||
+            mat === CellMat.CelestialLight
           ) {
             // Buoyant rising gas/flame
             targetY = y - 1;
             targetX = ((x + (this.prng.nextBool() ? dir : 0) + windShift) % W + W) % W;
           } else if (isSinkingPowderOrLiquidMat(mat)) {
-            // Sinking powder / stratified liquid (DarkShadow Shadow-Oil, Frost, CinderAsh, SeaWater, VenomAcid, Hellfire, IcicleShard)
+            // Sinking powder / stratified liquid (Oil, DarkShadow Shadow-Oil, Frost, PackedSnow, CinderAsh, SeaWater, VenomAcid, Hellfire, IcicleShard, BoneShrapnel, MoltenSlag)
             const downY = y + 1;
             const belowMat = this.getMat(x, downY);
             const diagX1 = ((x + dir) % W + W) % W;
@@ -3417,17 +4293,21 @@ export class WorkbookSandMatrix {
           } else if (
             mat === CellMat.WindPlume ||
             mat === CellMat.GhostMist ||
-            mat === CellMat.ArcaneAether
+            mat === CellMat.ArcaneAether ||
+            mat === CellMat.VoidMotes
           ) {
-            // Lateral drifting slipstream / aether cloud
+            // Lateral drifting slipstream / aether cloud / zero-G void motes
             targetX = ((x + dir + windShift) % W + W) % W;
-            if (mat === CellMat.ArcaneAether && this.prng.nextFloat() < 0.35) {
+            if (
+              (mat === CellMat.ArcaneAether || mat === CellMat.VoidMotes) &&
+              this.prng.nextFloat() < 0.35
+            ) {
               targetY = y + (this.prng.nextBool() ? -1 : 1);
             }
           }
 
           if (targetY < 1 || targetY >= H - 1) {
-            this.cells[idx] = packCell(mat, owner, life, clock);
+            this.cells[idx] = packCell(mat, owner, life, clock, flags);
             continue;
           }
 
@@ -3463,7 +4343,7 @@ export class WorkbookSandMatrix {
               ) {
                 this.fxTriggers.push({ fx: 'SPARK_BURST', x: targetX, y: targetY });
               }
-              this.cells[idx] = packCell(mat, owner, life, clock);
+              this.cells[idx] = packCell(mat, owner, life, clock, flags);
               continue;
             } else if (isDragonSandMat(targetMat)) {
               // Never self-damage or chemically transmute living Dragon Sand!
@@ -3547,12 +4427,15 @@ export class WorkbookSandMatrix {
                 (owner !== CELL_OWNER_NEUTRAL ||
                   mat === CellMat.Lava ||
                   mat === CellMat.IcicleShard ||
-                  roastMatCause !== null)
+                  roastMatCause !== null ||
+                  (flags & FLAG_ELECTRIFIED) !== 0)
               ) {
                 if (nMat === CellMat.InvulnMetal) continue;
                 if (isDragonSandMat(nMat)) {
+                  const effectiveMat =
+                    (flags & FLAG_ELECTRIFIED) !== 0 ? CellMat.Lightning : mat;
                   const dsRes = this.handleDragonSandContact(
-                    mat,
+                    effectiveMat,
                     owner,
                     nMat,
                     nOwner,
@@ -3566,7 +4449,9 @@ export class WorkbookSandMatrix {
                     break;
                   }
                 } else {
-                  const rule = WORKBOOK_REACTIONS.get(reactionKey(mat, nMat));
+                  const effectiveMat =
+                    (flags & FLAG_ELECTRIFIED) !== 0 ? CellMat.Lightning : mat;
+                  const rule = WORKBOOK_REACTIONS.get(reactionKey(effectiveMat, nMat));
                   if (rule) {
                     this.applyCellularReactionRule(
                       rule,
@@ -3574,7 +4459,7 @@ export class WorkbookSandMatrix {
                       nIdx,
                       nx,
                       ny,
-                      mat,
+                      effectiveMat,
                       nMat,
                       owner,
                       nOwner,
@@ -3612,20 +4497,21 @@ export class WorkbookSandMatrix {
 
           // Execute movement into empty cell OR density stratification swap (water sinking through oil!)
           if (targetMat === CellMat.Empty && tIdx !== idx) {
-            this.cells[tIdx] = packCell(mat, owner, life, clock);
+            this.cells[tIdx] = packCell(mat, owner, life, clock, flags);
             this.spriteColors[tIdx] = this.spriteColors[idx];
             this.cells[idx] = 0;
             this.spriteColors[idx] = 0;
           } else if (tIdx !== idx && canDensitySwap(mat, targetMat)) {
             const targetLife = unpackLife(targetCell);
+            const targetFlags = unpackFlags(targetCell);
             const targetCol = this.spriteColors[tIdx];
             const srcCol = this.spriteColors[idx];
-            this.cells[tIdx] = packCell(mat, owner, life, clock);
+            this.cells[tIdx] = packCell(mat, owner, life, clock, flags);
             this.spriteColors[tIdx] = srcCol;
-            this.cells[idx] = packCell(targetMat, targetOwner, targetLife, clock);
+            this.cells[idx] = packCell(targetMat, targetOwner, targetLife, clock, targetFlags);
             this.spriteColors[idx] = targetCol;
           } else {
-            this.cells[idx] = packCell(mat, owner, life, clock);
+            this.cells[idx] = packCell(mat, owner, life, clock, flags);
           }
         }
       }
@@ -3638,6 +4524,65 @@ export class WorkbookSandMatrix {
         if (this.ballisticPool[i].active) liveCount++;
       }
       this.activeCellCount = liveCount;
+    }
+
+    /**
+     * Conductive BFS flood-fill: electrifies up to `maxCells` contiguous conductive cells
+     * (SeaWater or MoltenSlag) with `FLAG_ELECTRIFIED` when struck by Lightning.
+     */
+    public electrifyConductivePool(startX: number, startY: number, maxCells = 64): number {
+      const W = this.width;
+      const H = this.height;
+      const sx = ((Math.floor(startX) % W) + W) % W;
+      const sy = Math.max(0, Math.min(H - 1, Math.floor(startY)));
+      const queueX = new Int16Array(maxCells + 4);
+      const queueY = new Int16Array(maxCells + 4);
+      const visited = new Set<number>();
+      let head = 0;
+      let tail = 0;
+      let electrifiedCount = 0;
+
+      queueX[tail] = sx;
+      queueY[tail] = sy;
+      tail++;
+      visited.add(sy * W + sx);
+
+      while (head < tail && electrifiedCount < maxCells) {
+        const cx = queueX[head];
+        const cy = queueY[head];
+        head++;
+        const idx = cy * W + cx;
+        const cell = this.cells[idx];
+        const mat = unpackMat(cell);
+        const props = MAT_PROPS[mat];
+        if (props?.conductive || mat === CellMat.SeaWater || mat === CellMat.MoltenSlag) {
+          this.cells[idx] = (cell | FLAG_ELECTRIFIED) >>> 0;
+          electrifiedCount++;
+        }
+
+        const dirs = [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ];
+        for (let d = 0; d < 4; d++) {
+          if (tail >= maxCells) break;
+          const nx = ((cx + dirs[d][0]) % W + W) % W;
+          const ny = cy + dirs[d][1];
+          if (ny < 1 || ny >= H - 1) continue;
+          const nIdx = ny * W + nx;
+          if (visited.has(nIdx)) continue;
+          const nMat = unpackMat(this.cells[nIdx]);
+          if (MAT_PROPS[nMat]?.conductive) {
+            visited.add(nIdx);
+            queueX[tail] = nx;
+            queueY[tail] = ny;
+            tail++;
+          }
+        }
+      }
+      return electrifiedCount;
     }
 
     /**
@@ -3676,6 +4621,24 @@ export class WorkbookSandMatrix {
       const activeOwner =
         srcOwner !== CELL_OWNER_NEUTRAL ? srcOwner : dstOwner;
 
+      if (rule.burstFx && this.reactionBurstTriggers.length < 16) {
+        this.reactionBurstTriggers.push({
+          kind: rule.burstFx,
+          x: gx,
+          y: gy,
+          owner: activeOwner,
+        });
+      }
+
+      const nextTargetFlags =
+        rule.specialFx === 'SUSPEND_CELL'
+          ? FLAG_SUSPENDED
+          : rule.specialFx === 'ELECTRIFY_POOL'
+          ? FLAG_ELECTRIFIED
+          : 0;
+      const nextTargetLife =
+        rule.specialFx === 'SUSPEND_CELL' ? 90 : 155;
+
       this.cells[srcIdx] =
         rule.nextSource === CellMat.Empty
           ? 0
@@ -3688,8 +4651,21 @@ export class WorkbookSandMatrix {
         this.cells[dstIdx] =
           rule.nextTarget === CellMat.Empty
             ? 0
-            : packCell(rule.nextTarget, activeOwner, 155, clock);
+            : packCell(rule.nextTarget, activeOwner, nextTargetLife, clock, nextTargetFlags);
         this.spriteColors[dstIdx] = 0;
+      }
+
+      if (rule.specialFx === 'ELECTRIFY_POOL') {
+        this.electrifyConductivePool(gx, gy, 64);
+      } else if (rule.specialFx === 'REFRACT_ARC') {
+        const leftX = (gx - 1 + this.width) % this.width;
+        const rightX = (gx + 1) % this.width;
+        if (gy > 2 && this.getMat(leftX, gy - 1) === CellMat.Empty) {
+          this.setCell(leftX, gy - 1, CellMat.Lightning, activeOwner, 32);
+        }
+        if (gy < this.height - 3 && this.getMat(rightX, gy + 1) === CellMat.Empty) {
+          this.setCell(rightX, gy + 1, CellMat.Lightning, activeOwner, 32);
+        }
       }
 
       // Volatile Falling-Sand Chemistry Detonation!
@@ -3944,6 +4920,22 @@ export class WorkbookSandMatrix {
           col = pal ? pal[hash] : 0xffffffff;
         }
 
+        // 1px Top-Boundary Liquid Surface Glint (Zero Extra Memory: Section 8)
+        const props = MAT_PROPS[mat];
+        if (
+          props?.surfaceGlint &&
+          y > 0 &&
+          unpackMat(this.cells[(y - 1) * this.width + x]) === CellMat.Empty
+        ) {
+          col = props.surfaceGlint;
+        }
+
+        // Electrified conductive liquid/slag spark highlight (FLAG_ELECTRIFIED)
+        if ((cell & FLAG_ELECTRIFIED) !== 0) {
+          col = ((x + y + t) & 1) === 0 ? (hex('#D4F7FF') >>> 0) : (hex('#FFFFB8') >>> 0);
+          emitLight = true;
+        }
+
         colorBuf[frameOffset + x] = col;
 
         // Emissive cells write selective additive glow into the PixelFX light buffer!
@@ -3952,6 +4944,8 @@ export class WorkbookSandMatrix {
           mat === CellMat.Fire ||
           mat === CellMat.Lightning ||
           mat === CellMat.HolyLight ||
+          mat === CellMat.CelestialLight ||
+          mat === CellMat.MoltenSlag ||
           mat === CellMat.Hellfire ||
           mat === CellMat.ArcaneAether ||
           mat === CellMat.RelicWard ||

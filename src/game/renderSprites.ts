@@ -10,15 +10,23 @@ export {
   createSerpentineHistory,
   drawModularDragonAndRider,
   drawModularMonsterRigged as drawModularMonster,
+  evaluateRampantClawAttack,
+  evaluateWyvernStingerAttack,
+  getCommonDragonAnatomySpec,
+  inspectCommonDragonRigParts,
   NOBLE_SPINE_JOINT_COUNT,
   sampleSerpentineSpine,
   shiftSerpentineHistory,
   solveIk3D,
 } from './dragonRig';
 export type {
+  CommonDragonAnatomySpec,
+  CommonDragonRigInspection,
+  RampantClawAttackEvaluation,
   SerpentineBreadcrumb,
   SerpentineJoint,
   SerpentinePathHistory,
+  WyvernStingerAttackEvaluation,
 } from './dragonRig';
 
 class SoundEngine {

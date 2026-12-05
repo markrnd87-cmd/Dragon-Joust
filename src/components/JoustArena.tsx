@@ -30,12 +30,17 @@ import {
   WEAPON_PIXELFX,
 } from '../game/pixelfxMaps';
 import {
+  ActiveReactionBurst,
   BREATH_HITBOX_SPEC,
   calculateElementalCombatDamage,
   CombatStatusKind,
   computeMortarLaunchVelocity,
+  drawActiveReactionBursts,
   evaluateBreathWeaponHitbox,
+  evaluateReactionBurstHit,
   evaluateRelicAbilityHitbox,
+  REACTION_PIXELFX_CONFIGS,
+  ReactionBurstCoalescer,
   RELIC_HITBOX_SPEC,
   wrapDeltaX,
 } from '../game/customJoustPixelFx';
@@ -72,6 +77,8 @@ import {
   createSerpentineHistory,
   drawModularDragonAndRider,
   drawModularMonster,
+  evaluateRampantClawAttack,
+  evaluateWyvernStingerAttack,
   SerpentinePathHistory,
   shiftSerpentineHistory,
   soundEngine,
@@ -400,6 +407,10 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
       gulpTimer: 0,
       hitFlashTimer: 0,
       clashCooldown: 0,
+      clawCooldown: 0,
+      clawSlashTimer: 0,
+      stingerCooldown: 0,
+      stingerStrikeTimer: 0,
       spawnInvulnTimer: 3.5,
       squashX: 1,
       squashY: 1,
@@ -430,6 +441,10 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
       breathCooldown: number;
       jawGlow: number;
       hitFlashTimer: number;
+      clawCooldown: number;
+      clawSlashTimer: number;
+      stingerCooldown: number;
+      stingerStrikeTimer: number;
       lastHitMat?: CellMat;
       bow: BowState;
       warhammer: WarhammerState;
@@ -453,6 +468,8 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
     combatZones: [] as ArenaCombatZone[],
     damagePopups: [] as ArenaDamagePopup[],
     enemyRemainsList: [] as IntactRemains[],
+    reactionBurstCoalescer: new ReactionBurstCoalescer(),
+    activeReactionBursts: [] as ActiveReactionBurst[],
     keysHeld: new Set<string>(),
     justPressed: new Set<string>(),
     pendingHookPointer: null as { x: number; y: number } | null,
@@ -634,6 +651,10 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
         breathCooldown: 2.2,
         jawGlow: 0,
         hitFlashTimer: 0,
+        clawCooldown: 0,
+        clawSlashTimer: 0,
+        stingerCooldown: 0,
+        stingerStrikeTimer: 0,
         lastHitMat: undefined,
         bow: createBowState(),
         warhammer: createWarhammerState(),
@@ -1030,6 +1051,10 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           const p = sim.player;
           p.hitFlashTimer = Math.max(0, p.hitFlashTimer - dt);
           p.clashCooldown = Math.max(0, p.clashCooldown - dt);
+          p.clawCooldown = Math.max(0, p.clawCooldown - dt);
+          p.clawSlashTimer = Math.max(0, p.clawSlashTimer - dt);
+          p.stingerCooldown = Math.max(0, p.stingerCooldown - dt);
+          p.stingerStrikeTimer = Math.max(0, p.stingerStrikeTimer - dt);
           p.spawnInvulnTimer = Math.max(0, p.spawnInvulnTimer - dt);
           p.staggerTimer = Math.max(0, p.staggerTimer - dt);
           p.parryTimer = Math.max(0, p.parryTimer - dt);
@@ -1825,6 +1850,12 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               if (shiftCols > 0) {
                 sim.eggScrollSandAccum -= shiftCols * 4;
                 sandMatrix.scrollArenaSandLeft(shiftCols);
+                for (let bIdx = sim.activeReactionBursts.length - 1; bIdx >= 0; bIdx--) {
+                  sim.activeReactionBursts[bIdx].sandX -= shiftCols;
+                  if (sim.activeReactionBursts[bIdx].sandX < -16) {
+                    sim.activeReactionBursts.splice(bIdx, 1);
+                  }
+                }
               }
               shiftSerpentineHistory(p.serpentineHistory, -escRes.deltaScrollPx * 0.55, 0);
 
@@ -2613,6 +2644,157 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
             }
           }
 
+          // --- BODY-SPECIFIC ANATOMICAL ATTACKS: RAMPANT (X-C04) FRONT CLAW & WYVERN (X-C03) REAR STINGER ---
+          // 1. Player Rampant (X-C04): 4 legs standing on 2 hind legs -> Front-Leg Claw Attack on enemies ahead!
+          if (sim.playerDragon.body === 'X-C04' && p.clawCooldown <= 0 && p.staggerTimer <= 0) {
+            let struckWithClaws = false;
+            if (ed && ed.hp > 0) {
+              const clawRes = evaluateRampantClawAttack({
+                attackerX: p.x,
+                attackerY: p.y,
+                attackerFacing: p.facing,
+                attackerDragon: sim.playerDragon,
+                targetX: ed.x,
+                targetY: ed.y,
+                targetRadius: 26 * calculateDragonScale(ed.entity.level),
+                arenaW: W,
+                disableHorizontalWrap: isEggEscaping,
+              });
+              if (clawRes.hit) {
+                struckWithClaws = true;
+                p.clawCooldown = clawRes.cooldownSec;
+                p.clawSlashTimer = 0.36;
+                ed.vx = clawRes.knockbackVx;
+                ed.vy = clawRes.knockbackVy;
+                soundEngine.playClash(true);
+                sim.shakeTrauma = Math.max(sim.shakeTrauma, 0.35);
+                spawnArenaPixelFx('impacts/hit-spark', clawRes.clawOriginX, clawRes.clawOriginY, {
+                  flip: p.facing < 0,
+                  owner: CELL_OWNER_PLAYER,
+                });
+                sandMatrix.spawnPhysicalSpriteDebris(
+                  clawRes.clawOriginX,
+                  clawRes.clawOriginY,
+                  dragonColorToCellMat(sim.playerDragon.color),
+                  hex(COLOR_CATALOG[sim.playerDragon.color].highlightHex),
+                  8,
+                  145,
+                  CELL_OWNER_PLAYER
+                );
+                applyCombatHitToEnemyDragon(
+                  clawRes.damage,
+                  clawRes.poiseDamage,
+                  undefined,
+                  false,
+                  'RAMPANT CLAW',
+                  '#fbbf24',
+                  COLOR_CATALOG[sim.playerDragon.color].element
+                );
+              }
+            }
+            if (!struckWithClaws) {
+              for (const mon of sim.monsters) {
+                if (mon.isStunnedEgg || mon.hp <= 0) continue;
+                const clawMonRes = evaluateRampantClawAttack({
+                  attackerX: p.x,
+                  attackerY: p.y,
+                  attackerFacing: p.facing,
+                  attackerDragon: sim.playerDragon,
+                  targetX: mon.x,
+                  targetY: mon.y,
+                  targetRadius: 20,
+                  arenaW: W,
+                  disableHorizontalWrap: isEggEscaping,
+                });
+                if (clawMonRes.hit) {
+                  p.clawCooldown = clawMonRes.cooldownSec;
+                  p.clawSlashTimer = 0.36;
+                  mon.vx = clawMonRes.knockbackVx;
+                  mon.vy = clawMonRes.knockbackVy;
+                  soundEngine.playClash(true);
+                  spawnArenaPixelFx('impacts/hit-spark', clawMonRes.clawOriginX, clawMonRes.clawOriginY);
+                  applyCombatHitToMonster(mon, clawMonRes.damage, false, 'RAMPANT CLAW', '#fbbf24');
+                  break;
+                }
+              }
+            }
+          }
+
+          // 2. Player Wyvern (X-C03): 2 legs + long trailing tail -> Rear Tail-Stinger Attack on opponents behind!
+          if (sim.playerDragon.body === 'X-C03' && p.stingerCooldown <= 0 && p.staggerTimer <= 0) {
+            let struckWithStinger = false;
+            if (ed && ed.hp > 0) {
+              const stingerRes = evaluateWyvernStingerAttack({
+                attackerX: p.x,
+                attackerY: p.y,
+                attackerFacing: p.facing,
+                attackerDragon: sim.playerDragon,
+                targetX: ed.x,
+                targetY: ed.y,
+                targetRadius: 26 * calculateDragonScale(ed.entity.level),
+                arenaW: W,
+                disableHorizontalWrap: isEggEscaping,
+              });
+              if (stingerRes.hit) {
+                struckWithStinger = true;
+                p.stingerCooldown = stingerRes.cooldownSec;
+                p.stingerStrikeTimer = 0.36;
+                ed.vx = stingerRes.knockbackVx;
+                ed.vy = stingerRes.knockbackVy;
+                soundEngine.playClash(true);
+                sim.shakeTrauma = Math.max(sim.shakeTrauma, 0.32);
+                spawnArenaPixelFx('impacts/hit-spark', stingerRes.stingerOriginX, stingerRes.stingerOriginY, {
+                  flip: p.facing > 0,
+                  owner: CELL_OWNER_PLAYER,
+                });
+                sandMatrix.spawnPhysicalSpriteDebris(
+                  stingerRes.stingerOriginX,
+                  stingerRes.stingerOriginY,
+                  CellMat.VenomAcid,
+                  hex('#a3e635'),
+                  8,
+                  140,
+                  CELL_OWNER_PLAYER
+                );
+                applyCombatHitToEnemyDragon(
+                  stingerRes.damage,
+                  stingerRes.poiseDamage,
+                  stingerRes.status,
+                  false,
+                  'WYVERN STINGER',
+                  '#a3e635',
+                  COLOR_CATALOG[sim.playerDragon.color].element
+                );
+              }
+            }
+            if (!struckWithStinger) {
+              for (const mon of sim.monsters) {
+                if (mon.isStunnedEgg || mon.hp <= 0) continue;
+                const stingerMonRes = evaluateWyvernStingerAttack({
+                  attackerX: p.x,
+                  attackerY: p.y,
+                  attackerFacing: p.facing,
+                  attackerDragon: sim.playerDragon,
+                  targetX: mon.x,
+                  targetY: mon.y,
+                  targetRadius: 20,
+                  arenaW: W,
+                  disableHorizontalWrap: isEggEscaping,
+                });
+                if (stingerMonRes.hit) {
+                  p.stingerCooldown = stingerMonRes.cooldownSec;
+                  p.stingerStrikeTimer = 0.36;
+                  mon.vx = stingerMonRes.knockbackVx;
+                  mon.vy = stingerMonRes.knockbackVy;
+                  soundEngine.playClash(true);
+                  spawnArenaPixelFx('impacts/hit-spark', stingerMonRes.stingerOriginX, stingerMonRes.stingerOriginY);
+                  applyCombatHitToMonster(mon, stingerMonRes.damage, false, 'WYVERN STINGER', '#a3e635');
+                  break;
+                }
+              }
+            }
+          }
+
           // Smart Target-Assisted Aim helper for Common Flap Dragons (tracks targets in front within ±0.45 rad)
           const computeBreathAimAngle = (
             shooterX: number,
@@ -2812,6 +2994,10 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
             ed.chillTimer = Math.max(0, ed.chillTimer - dt);
             ed.sandDmgCooldown = Math.max(0, ed.sandDmgCooldown - dt);
             ed.auraFxTimer = Math.max(0, ed.auraFxTimer - dt);
+            ed.clawCooldown = Math.max(0, ed.clawCooldown - dt);
+            ed.clawSlashTimer = Math.max(0, ed.clawSlashTimer - dt);
+            ed.stingerCooldown = Math.max(0, ed.stingerCooldown - dt);
+            ed.stingerStrikeTimer = Math.max(0, ed.stingerStrikeTimer - dt);
             ed.flapPhase += 6 * dt;
 
             const edChillMult = ed.chillTimer > 0 ? 0.72 : 1.0;
@@ -2982,6 +3168,70 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                 ed.facing,
                 false
               );
+            }
+
+            // Enemy Rampant (X-C04) Front-Leg Claw Attack & Enemy Wyvern (X-C03) Rear Tail-Stinger Attack
+            if (
+              !isEscapeFinished &&
+              !isMotherChasingEscape &&
+              ed.staggerTimer <= 0 &&
+              p.spawnInvulnTimer <= 0
+            ) {
+              if (ed.entity.body === 'X-C04' && ed.clawCooldown <= 0) {
+                const edClawRes = evaluateRampantClawAttack({
+                  attackerX: ed.x,
+                  attackerY: ed.y,
+                  attackerFacing: ed.facing,
+                  attackerDragon: ed.entity,
+                  targetX: p.x,
+                  targetY: p.y,
+                  targetRadius: 24 * calculateDragonScale(sim.playerDragon.level),
+                  arenaW: W,
+                });
+                if (edClawRes.hit) {
+                  ed.clawCooldown = edClawRes.cooldownSec + 0.35;
+                  ed.clawSlashTimer = 0.36;
+                  p.vx = edClawRes.knockbackVx * 0.75;
+                  p.vy = edClawRes.knockbackVy * 0.75;
+                  soundEngine.playClash(false);
+                  spawnArenaPixelFx('impacts/hit-spark', edClawRes.clawOriginX, edClawRes.clawOriginY);
+                  applyCombatHitToPlayer(
+                    Math.max(8, Math.round(edClawRes.damage * 0.65)),
+                    18,
+                    0,
+                    undefined,
+                    'RAMPANT CLAW',
+                    '#fb923c'
+                  );
+                }
+              } else if (ed.entity.body === 'X-C03' && ed.stingerCooldown <= 0) {
+                const edStingerRes = evaluateWyvernStingerAttack({
+                  attackerX: ed.x,
+                  attackerY: ed.y,
+                  attackerFacing: ed.facing,
+                  attackerDragon: ed.entity,
+                  targetX: p.x,
+                  targetY: p.y,
+                  targetRadius: 24 * calculateDragonScale(sim.playerDragon.level),
+                  arenaW: W,
+                });
+                if (edStingerRes.hit) {
+                  ed.stingerCooldown = edStingerRes.cooldownSec + 0.35;
+                  ed.stingerStrikeTimer = 0.36;
+                  p.vx = edStingerRes.knockbackVx * 0.75;
+                  p.vy = edStingerRes.knockbackVy * 0.75;
+                  soundEngine.playClash(false);
+                  spawnArenaPixelFx('impacts/hit-spark', edStingerRes.stingerOriginX, edStingerRes.stingerOriginY);
+                  applyCombatHitToPlayer(
+                    Math.max(7, Math.round(edStingerRes.damage * 0.65)),
+                    16,
+                    0,
+                    edStingerRes.status,
+                    'WYVERN STINGER',
+                    '#a3e635'
+                  );
+                }
+              }
             }
 
             // Dragon-to-Dragon Joust Collision
@@ -4326,6 +4576,8 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               : undefined,
           weaponThrownOutOfHand:
             ed.warhammer.phase === 'THROWN' || ed.warhammer.phase === 'RETURNING',
+          clawSlashPhase: ed.clawSlashTimer > 0 ? ed.clawSlashTimer / 0.36 : 0,
+          stingerStrikePhase: ed.stingerStrikeTimer > 0 ? ed.stingerStrikeTimer / 0.36 : 0,
         });
       }
 
@@ -4352,6 +4604,8 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
           p.warhammer.phase === 'SPINNING_360' ? p.warhammer.spinAngle : undefined,
         weaponThrownOutOfHand:
           p.warhammer.phase === 'THROWN' || p.warhammer.phase === 'RETURNING',
+        clawSlashPhase: p.clawSlashTimer > 0 ? p.clawSlashTimer / 0.36 : 0,
+        stingerStrikePhase: p.stingerStrikeTimer > 0 ? p.stingerStrikeTimer / 0.36 : 0,
       });
 
       // Step Cellular Falling-Sand Automaton & Process Physical Sand Particle Contact Damage!
@@ -4604,6 +4858,83 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
             }
           }
         }
+
+        // Hitbox-Locked Reaction PixelFX Coalescer & Combat Hit Evaluation (Section 11)
+        const nowSimMs = Math.round(sim.animTime * 1000);
+        if (sandMatrix.reactionBurstTriggers.length > 0) {
+          const spawnedBursts = sim.reactionBurstCoalescer.trySpawnBursts(
+            sandMatrix.reactionBurstTriggers,
+            nowSimMs
+          );
+          let maxShakePx = 0;
+          for (const sb of spawnedBursts) {
+            sim.activeReactionBursts.push(sb);
+            const cfg = REACTION_PIXELFX_CONFIGS[sb.kind];
+            maxShakePx = Math.max(maxShakePx, cfg.cameraShakePx);
+          }
+          if (maxShakePx > 0) {
+            sim.shakeTrauma = Math.max(sim.shakeTrauma, Math.min(0.55, maxShakePx * 0.08));
+          }
+        }
+
+        // Step active reaction bursts & evaluate exact hitbox collisions against combatants
+        for (let bIdx = sim.activeReactionBursts.length - 1; bIdx >= 0; bIdx--) {
+          const burst = sim.activeReactionBursts[bIdx];
+          const cfg = REACTION_PIXELFX_CONFIGS[burst.kind];
+          if (nowSimMs - burst.spawnedAtMs >= cfg.durationMs) {
+            sim.activeReactionBursts.splice(bIdx, 1);
+            continue;
+          }
+
+          if (sim.enemyDragon && sim.enemyDragon.hp > 0) {
+            const eHit = evaluateReactionBurstHit(
+              burst,
+              sim.enemyDragon.entity.id,
+              sim.enemyDragon.x,
+              sim.enemyDragon.y,
+              28,
+              W
+            );
+            if (eHit.hit) {
+              sim.enemyDragon.hp = Math.max(0, sim.enemyDragon.hp - eHit.damage);
+              sim.enemyDragon.poise = Math.max(0, sim.enemyDragon.poise - eHit.poiseDamage);
+              sim.enemyDragon.vx += eHit.impulseX * 0.55;
+              sim.enemyDragon.vy += eHit.impulseY * 0.55;
+            }
+          }
+
+          for (const mon of sim.monsters) {
+            if (mon.hp <= 0 || mon.isStunnedEgg) continue;
+            const mHit = evaluateReactionBurstHit(
+              burst,
+              mon.entity.id,
+              mon.x,
+              mon.y,
+              20,
+              W
+            );
+            if (mHit.hit) {
+              mon.hp = Math.max(0, mon.hp - mHit.damage);
+              mon.vx += mHit.impulseX * 0.65;
+              mon.vy += mHit.impulseY * 0.65;
+            }
+          }
+
+          if (sim.player.hp > 0 && sim.player.spawnInvulnTimer <= 0) {
+            const pHit = evaluateReactionBurstHit(
+              burst,
+              sim.playerDragon.id,
+              sim.player.x,
+              sim.player.y,
+              26,
+              W
+            );
+            if (pHit.hit) {
+              sim.player.vx += pHit.impulseX * 0.4;
+              sim.player.vy += pHit.impulseY * 0.4;
+            }
+          }
+        }
       }
 
       // Composite Unified 300x170 Cellular Falling-Sand Matrix + Live PixelFX Framebuffer onto 1200x680 Arena Canvas (4x nearest-neighbor)
@@ -4620,6 +4951,13 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
         ctx.drawImage(fxOffscreen, 0, 0, W, H);
         ctx.imageSmoothingEnabled = prevSmoothing;
       }
+
+      // Render Hitbox-Locked Reaction Burst rings & Celestial Eclipse coronae (Section 11)
+      drawActiveReactionBursts(
+        ctx,
+        sim.activeReactionBursts,
+        Math.round(sim.animTime * 1000)
+      );
 
       // Crisp Pickup, Magic Royal Shield Bubble Overlay & Stunned Egg Labels above the 4x Pixel Canvas
       for (const pk of sim.pickups) {

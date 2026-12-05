@@ -25,6 +25,8 @@ import {
   BODY_CATALOG,
   COLOR_CATALOG,
   GEM_CATALOG,
+  getDualComboTag,
+  getElementDisplayName,
   MATERIAL_CATALOG,
 } from '../game/catalogs';
 import {
@@ -74,6 +76,7 @@ export interface BreedingGeneticsReport {
   colorOdds: GeneticTraitProbability[];
   headOdds: GeneticTraitProbability[];
   propulsionOdds: GeneticTraitProbability[];
+  dualComboTag: string | null;
   mutationCatalysts: {
     metalDragonPct: number;
     starVoidPct: number;
@@ -149,6 +152,8 @@ export function computeBreedingGeneticsOdds(
         : 15
       : 0;
 
+  const dualCombo = getDualComboTag(sire.color, dam.color);
+  const dualComboTag = dualCombo ? `${dualCombo.comboName} (${dualCombo.chemistrySummary})` : null;
   const catalystGem = sire.catalystGemDigested || dam.catalystGemDigested;
   const gemCatalystColor = catalystGem ? GEM_CATALOG[catalystGem].colorLink : null;
   const remainAfterSpecial = Math.max(0, 100 - metalDragonPct - starVoidPct - tigerStripePct);
@@ -158,7 +163,14 @@ export function computeBreedingGeneticsOdds(
   const colorMap = new Map<string, { pct: number; note?: string }>();
   if (metalDragonPct > 0) addPct(colorMap, 'Y-M03', metalDragonPct, 'Dual Ingot Catalyst');
   if (starVoidPct > 0) addPct(colorMap, 'Y-M02', starVoidPct, 'Rare x Rare Cosmic Mutation');
-  if (tigerStripePct > 0) addPct(colorMap, 'Y-M04', tigerStripePct, 'Dual-Element Tiger Hybrid');
+  if (tigerStripePct > 0) {
+    addPct(
+      colorMap,
+      'Y-M04',
+      tigerStripePct,
+      dualCombo ? `Dual-Element (${dualCombo.comboName})` : 'Dual-Element Tiger Hybrid'
+    );
+  }
   if (gemCatalystColor && gemCatalystPct > 0) {
     addPct(colorMap, gemCatalystColor, gemCatalystPct, 'Digested Gem Catalyst');
   }
@@ -170,7 +182,10 @@ export function computeBreedingGeneticsOdds(
   const colorOdds: GeneticTraitProbability[] = Array.from(colorMap.entries())
     .map(([id, v]) => ({
       id,
-      label: `${id} (${COLOR_CATALOG[id as ColorSlotId]?.name ?? id})`,
+      label:
+        id === 'Y-M04'
+          ? `${id} (${getElementDisplayName('Y-M04', sire.color !== dam.color ? dam.color : sire.secondaryColor)})`
+          : `${id} (${COLOR_CATALOG[id as ColorSlotId]?.name ?? id})`,
       pct: Math.max(1, Math.round(v.pct)),
       note: v.note,
     }))
@@ -209,6 +224,7 @@ export function computeBreedingGeneticsOdds(
     colorOdds,
     headOdds,
     propulsionOdds,
+    dualComboTag,
     mutationCatalysts: {
       metalDragonPct,
       starVoidPct,
@@ -377,6 +393,11 @@ export const SandDragonSpriteStage: React.FC<SandDragonSpriteStageProps> = ({
         ctx.imageSmoothingEnabled = prev;
       }
 
+      const previewClawSlash =
+        dragon.body === 'X-C04' ? Math.max(0, Math.sin(t * 2.6) - 0.35) / 0.65 : 0;
+      const previewStingerStrike =
+        dragon.body === 'X-C03' ? Math.max(0, Math.sin(t * 2.8) - 0.35) / 0.65 : 0;
+
       drawModularDragonAndRider({
         ctx,
         x: drawX,
@@ -392,6 +413,8 @@ export const SandDragonSpriteStage: React.FC<SandDragonSpriteStageProps> = ({
         parryShieldActive: false,
         hitFlash: false,
         serpentineHistory: isNoble ? serp : undefined,
+        clawSlashPhase: previewClawSlash,
+        stingerStrikePhase: previewStingerStrike,
       });
 
       animId = requestAnimationFrame(tick);

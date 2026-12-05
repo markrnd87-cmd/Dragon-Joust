@@ -1,0 +1,1608 @@
+﻿Dragon Joust — Element & Falling-Sand Chemistry Specification (AI Studio Handoff)
+Document Purpose: Authoritative design and implementation patch for revising Dragon Joust's Axis Y (formerly "Color", now Element), syncing all 14 element palettes to the WorkbookSandMatrix cellular falling-sand grid, adding cross-material alchemy & Rare catalyst reactions, and wiring hitbox-locked PixelFX reaction bursts.
+
+
+Baseline Compatibility: Systems & Semantics Design Workbook v3.1 (LOCKED) · 300×170 Uint32Array WorkbookSandMatrix upscaled 4× to 1200×680 JoustArena canvas.
+
+
+Hard Constraints (Zero Breaking Changes):
+
+
+* Keep all locked Slot IDs untouched (Y-C01..Y-P02, ENV-01..ENV-P02, GEM-01..GEM-08, LH-01..LH-04, FAC-01..FAC-07).
+* Preserve all Prism verification invariants (P1–P13), deterministic auto-battle replay (P12), and true permadeath / zero bone drop rules for Skeleton, Angel, and Demon (P1, P6).
+* Do not mass-rename internal dragon.color save/state keys unless desired; alias UI/display copy and catalogs.ts fields first to avoid unnecessary test churn.
+1. Design Rationale: Why This Revision Improves Game Flow
+Previously, Axis Y used heraldic color names for Common dragons while WorkbookSandMatrix simulated physical state-of-matter chemistry, creating four friction points during fast 60fps jousts:
+
+
+* The "Gold" Collision (Primary Contradiction): Y-C03 Gold was a Lightning dragon (resistant to electricity), yet MAT-03 Gold armour is weak to Lightning (SUPER_STUN). Meanwhile Y-R01 Holy, Y-P01 Angel, Y-M03 Metal, Coins, Ingots, Crowns, and Magic Royal Shields also shared warm yellow-gold hues—giving one color six conflicting meanings.
+* The Blue / Teal Pile-Up: Y-C02 Cobalt used deep navy blues that visually read as liquid SeaWater, colliding with W-A02 water wakes, Y-R03 Arcane (indigo/cyan), and Y-R04 Ghost (spectral teal).
+* Value & Palette Twins: Y-M01 Skeleton, Y-R01 Holy, and Y-P01 Angel shared warm ivory-white values; Y-R02 Dark, Y-M02 Star Void, and Y-P02 Demon sat in near-black; Y-C04 Emerald blended into ENV-04 Acid Marsh and ENV-05 Pastoral Heartland foliage.
+* Disconnected Sand Loop & Naming Translation: Only the 4 Common dragons used color names instead of element names (forcing players to remember a Gold dragon bonds with a Lightning Gem). Meanwhile, WorkbookSandMatrix already simulated buoyant Oil floating on SeaWater, yet no dragon produced Oil, and the 4 Rare breaths acted like abstract RPG debuffs that bypassed cellular chemistry.
+Core Decisions Locked
+* Rename Axis Y to Element: Player-facing labels are literal element names; color ramps are stored as each element's linked visual Coat Color (coatColorName + palette + swatchHex).
+* Common Quartet Locked: Fire, Ice, Lightning, and Acid (syncing Frost → Ice and Venom → Acid across dragons, gems, and relics for instant sand-physics intuition).
+* Dark = Cursed Pitch (Oil): Y-R02 Dark breathes buoyant combustible ShadowPitch (DarkShadow), closing the missing Oil producer gap while remaining weak to HolyLight rather than Fire so the dragon isn't unfairly fragile.
+* Demon = Molten Lava: Y-P02 Demon breathes heavy sinking Lava instead of light rising Fire, permanently crusting SeaWater into Obsidian.
+* Rare Tier = Alchemical Catalysts: Every Rare element actively transforms Common sand pixels rather than ignoring the grid.
+2. Visual Readability Rules & Solving the "Water Hub"
+300×170 Grid Readability Rules
+* Density = Visual Weight & Motion:
+   * Rising gases (Fire, Steam, ToxicVapor, SolarLight): bright, sparse, high horizontal jitter.
+   * Floating surface fluids (Oil, DarkShadow, CloudMist): high-contrast top 1px surface-glint highlight so stratification lines over SeaWater pop immediately.
+   * Heavy sinking fluids (SeaWater, VenomAcid, Lava): cohesive, saturated pixels with slow lateral spread.
+   * Solids (Basalt, Obsidian, RimeIce, Bone): matte, dithered, zero flicker.
+* Surface-Glint Render Trick: When writing WorkbookSandMatrix into the ImageData Uint32Array, check the single cell directly above Oil, DarkShadow, SeaWater, VenomAcid, and Lava. If matAbove === Mat.Empty, draw surfaceGlint (#8E54CC for Dark Pitch, #91C8FF for Water). Players immediately distinguish floating violet pitch from deep blue water.
+* Reserve Pure Gold (#FFD700) for "Valuable / Conductive": Now that Lightning is Storm Slate + sharp lemon-yellow arcs, shiny bullion gold cleanly signals high value and electrical conductivity (Coins, Ingots, Crowns, MAT-03 Gold gear, Gold-fed Metal dragons). Add subtle yellow static crackle pixels onto MAT-03 Gold armour whenever the rider flies through rain, Steam, or near a Lightning dragon to telegraph SUPER_STUN.
+* Reaction Micro-Flashes: Trigger distinct, silhouette-differentiated PixelFX pops whenever cross-material reactions fire (NAPALM_POP, SPARK_OIL_BLAST, FUME_BURST, ECLIPSE_FLASH, OBSIDIAN_CRUST).
+Early-Game "Water Hub" Micro-Sources
+Because SeaWater anchors almost every reaction (conducts Lightning, freezes into RimeIce, fizzes with Acid into ToxicVapor, turns Lava into Obsidian, floats Oil/DarkShadow), ensure players encounter water before unlocking the South Noble realm (W-A02):
+
+
+1. Glacier Meltwater: When Frost expires or hits warm surfaces (Fire, Basalt, ENV-01/ENV-P02), convert it into SeaWater (+ a puff of Steam on flame contact) instead of vanishing.
+2. Condensation / Precipitation: CloudMist (W-A01, ENV-03, ENV-P01 weather) touched by Frost spawns falling SeaWater droplets.
+3. Arena Micro-Pools: Add shallow rainwater puddles on ENV-03 Storm Peaks ledges and a small stone fountain/trough in ENV-05 Pastoral Heartland.
+3. Unified Axis Y — Element Matrix (14 Slots)
+Slot
+	Tier
+	Element Name
+	Linked Coat Color
+	Palette (Outline / Primary / Highlight / Accent)
+	Shader Mask
+	Primary Sand & Alchemy Role
+	Y-C01
+	Common
+	Fire
+	Crimson
+	#3B0A0D / #C92424 / #FF6B1A / #FFD2A6
+	solid
+	Rising Fire + falling CinderAsh. Melts ice/snow, ignites oil/pitch/vapor, cooks sheep. (Gold accent removed.)
+	Y-C02
+	Common
+	Ice
+	Glacier Cyan
+	#1E4E6E / #5EC8F2 / #C9F4FF / #FFFFFF
+	solid
+	Sinking Frost. Freezes dark blue SeaWater into crystalline RimeIce; melts into SeaWater.
+	Y-C03
+	Common
+	Lightning
+	Storm Slate
+	#1E2438 / #4A5C82 / #FFE838 / #FFFFF0
+	arcVeins
+	Fast Lightning arcs. Chains across SeaWater, Steam, MoltenSlag, and conductive metal gear.
+	Y-C04
+	Common
+	Acid
+	Blight Lime
+	#162614 / #2B7A3D / #8EFF1A / #E8FF99
+	solid
+	Dense VenomAcid + rising ToxicVapor. Sinks under water, dissolves TimberBough, corrodes poise.
+	Y-R01
+	Rare
+	Holy
+	Sun-Gold
+	#7A5214 / #F5C542 / #FFF4C2 / #FFFFFF
+	haloGlow
+	HolyLight (Solar Light). Owns warm sunlit gold. Purifies Pitch/Oil, ToxicVapor, and GhostMist; gently boils water.
+	Y-R02
+	Rare
+	Dark
+	Umbral Pitch
+	#07070C / #181326 / #3A284F / #6E4499
+	oilGlint
+	DarkShadow (Shadow Pitch). Buoyant combustible oil; floats on SeaWater, drains Focus, detonates on Fire/Lava/Lightning.
+	Y-R03
+	Rare
+	Arcane
+	Aether Magenta
+	#2E0B47 / #8A2BE2 / #FF4FD8 / #FFD1F7
+	solid
+	ArcaneAether. Zero-G rune-dust; sets FLAG_SUSPENDED on liquids/powders to create floating mid-air traps; refracts Lightning.
+	Y-R04
+	Rare
+	Ghost
+	Spectral Mint
+	#1C4F4A / #47B8A6 / #9BFFEA / #E0FFF9 (50% α)
+	alphaDither
+	GhostMist. Ignores solid terrain masks. Snuffs Fire into CinderAsh; condenses Steam into dense CloudMist.
+	Y-M01
+	Mythic
+	Skeleton
+	Ash-Ivory
+	#262320 / #8C8375 / #CFC6B4 / #141210
+	ribMask
+	CinderAsh (Ossuary Ash). Dry matte bone (distinct from sunlit Holy). Insulated like Dragon Bone; ash smothers Fire & absorbs Oil/Pitch. Sterile; 0 bones dropped.
+	Y-M02
+	Mythic
+	Star Void
+	Starfield
+	#B8B5FF / #09091A / #6D68B8 / #FFFFFF
+	starfield
+	VoidMotes. Crisp 1px silver-violet rim prevents merging with Dark. Slowly erases loose hazard sand pixels (matches weightless pocket stomach).
+	Y-M03
+	Mythic
+	Metal
+	Chrome-Steel
+	#3A424D / #7C8A99 / #C4D1DE / #FFFFFF
+	specularSweep
+	MoltenSlag. Dynamically tints Bronze / Silver / Gold based on last Ingot eaten (Gold-fed triggers Lightning SUPER_STUN).
+	Y-M04
+	Mythic
+	Dual-Element
+	Tiger Stripe
+	1-bit diagonal mask (Coat A + Coat B)
+	tigerStripe
+	Alternates sand packets of Element A + Element B inside Z-01..Z-04 emitter shape—walking chemical reaction hybrids.
+	Y-P01
+	Planar
+	Angel
+	Alabaster
+	#4B86B4 / #CFE6F7 / #EBF6FF / #FFD95A
+	haloGlow
+	CelestialLight. Sky-blue alabaster + gold halo ring. Stronger purifying flash + slight upward thermal lift. Sterile; 0 bones dropped.
+	Y-P02
+	Planar
+	Demon
+	Obsidian Magma
+	#140A0A / #2E1616 / #FF4500 / #FFEE66
+	magmaCracks
+	Lava (Brimstone Lava). Heavy sinking liquid; turns SeaWater into permanent Obsidian crust + Steam, ignites Pitch. Sterile; 0 bones dropped.
+	4. Closed Falling-Sand Reaction Loop & Dual-Element Hybrids
+  [FIRE: Fire] ──melts──▶ [ICE: Frost] ──creates──▶ [SeaWater & Steam]
+       │                                               │    │    │
+    ignites                                  freezes ◀─┘    │    └─▶ chains
+       ▼                                      (Ice)         ▼      (Lightning)
+  [DARK: Pitch / Oil]                       [RimeIce]   [ACID: VenomAcid]
+       │                                                 (sinks + fizzes)
+       └──────────▶ HUGE DETONATION ◀────ignites─── [ToxicVapor] ◀┘
+Signature Y-M04 Dual-Element (Tiger Stripe) Combos
+Display the active element pair directly in the HUD (e.g., Fire / Dark Drake with a diagonal split swatch and (Striped) badge) instead of hiding the elements behind "Tiger Stripe Drake". In Lair Tab 2 (computeBreedingGeneticsOdds), display a 1-line combo tag whenever a pairing can roll Y-M04 so players learn the chemistry while breeding:
+
+
+* Fire + Dark → Volatile Napalm: Fire ignites Shadow Pitch on contact (NAPALM_POP).
+* Fire + Ice → Scalding Steam: Melts Ice into blinding conductive Steam.
+* Fire + Acid → Fume Burst: Fire pops rising Acid vapor clouds (FUME_BURST).
+* Ice + Lightning → Freeze-Shock: Meltwater chains arc Lightning while chilling enemy lift.
+* Ice + Acid → Rime Blight: Freezes ledges while Acid pools underneath.
+* Lightning + Dark → Spark-Oil: Lightning detonates floating Pitch slicks (SPARK_OIL_BLAST).
+* Acid + Arcane → Aether Mines: Suspends corrosive Acid drops in mid-air flight lanes.
+* Holy + Dark → Eclipse Flash: Solar Light purifies Pitch into poise-breaking stun sparks (ECLIPSE_FLASH).
+* Fire + Ghost → Cold Ash Cloud: Ghost Mist snuffs Flame into dense ash cover.
+5. Copy & UI Sync Checklist
+Update player-facing labels across catalogs.ts, tooltips, LairDashboard.tsx, MatrixInspector.tsx, and the Workbook:
+
+
+* Magic Gems (GEM-01..08): Rename GEM-02 Frost Gem → Ice Gem and GEM-04 Venom Gem → Acid Gem. Remove indirect color phrasing in catalyst tooltips (e.g., "Steers egg toward Gold/Lightning" → "Steers egg toward Lightning").
+* Left-Hand Relics (LH-01..04): Rename the Frost row → Ice and Venom row → Acid (e.g., Ice Shield, Acid Javelin). Keep projectile flavor copy (Icicle Spire, Acid Plume).
+* Monster Matrix (M-T04): Rename M-T04 Angel → Seraph so rolled prefixes never produce "Angel Angel" (Fire Seraph, Celestial Seraph). Rename Primary Color → Element (keep Secondary Color as Faction Banner).
+* Biome Boss Default Elements (M-B01..08): M-B01 Fire · M-B02 Ice · M-B03 Lightning · M-B04 Acid · M-B05 Holy · M-B06 Dark · M-B07 Holy · M-B08 Dark / Fire.
+* NPC Faction Preferences (FAC-01..05):
+   * FAC-01 Sun-Crown Order: Holy & Metal (gold-fed theme; replaces Holy & Gold)
+   * FAC-02 Ember-Forge Barony: Fire & Metal
+   * FAC-03 Gale-Talon Freeholders: Lightning & Arcane (replaces Gold & Arcane)
+   * FAC-04 Frost-Fang Jarldom: Ice
+   * FAC-05 Blight-Canopy Syndicate: Acid & Dual-Element (Tiger Stripe)
+* UI & Allele Pills: Rename Color / Dormant Color → Element / Dormant Element. Always render swatchHex (or a split diagonal swatch for Y-M04) beside every element label.
+6. Drop-In TypeScript: src/game/catalogs.ts
+export type ElementId =
+  | 'Y-C01' | 'Y-C02' | 'Y-C03' | 'Y-C04'
+  | 'Y-R01' | 'Y-R02' | 'Y-R03' | 'Y-R04'
+  | 'Y-M01' | 'Y-M02' | 'Y-M03' | 'Y-M04'
+  | 'Y-P01' | 'Y-P02';
+
+
+export type ElementTier = 'common' | 'rare' | 'mythic' | 'planar';
+
+
+export type ScaleShader =
+  | 'solid'
+  | 'arcVeins'      // Jagged animated static lines (Lightning)
+  | 'haloGlow'      // Soft radiant rim particles (Holy / Angel)
+  | 'oilGlint'      // Glossy wet specular pixel shimmer (Dark Pitch)
+  | 'alphaDither'   // 1-bit checkerboard flicker (Ghost)
+  | 'ribMask'       // Hollow dark rib gaps (Skeleton)
+  | 'starfield'     // Parallax starfield + 1px rim outline (Star Void)
+  | 'specularSweep' // Metallic sheen, tinted by last eaten ingot (Metal)
+  | 'tigerStripe'   // 1-bit diagonal mask blending Coat A + Coat B
+  | 'magmaCracks';  // Cracked obsidian with glowing veins (Demon)
+
+
+export interface DragonElementDef {
+  id: ElementId;
+  tier: ElementTier;
+  name: string;             // Primary UI label: "Ice", "Acid", "Lightning"
+  monsterPrefix: string;    // Prefix for Monster Matrix (avoids "Angel Angel")
+  coatColorName: string;    // Flavor / visual scale description
+  swatchHex: string;        // High-contrast UI dot for badges & allele pills
+  shader: ScaleShader;
+  palette: {
+    outline: string;
+    primary: string;
+    highlight: string;
+    accent: string;
+  };
+  linkedGemId?: 'GEM-01' | 'GEM-02' | 'GEM-03' | 'GEM-04' | 'GEM-05' | 'GEM-06' | 'GEM-07' | 'GEM-08';
+  breathSand: string;       // Matches WorkbookSandMatrix MaterialID
+  breathDisplayName: string;
+  secondarySand?: string;   // Fallout / residue material
+  resistances: string[];
+  weaknesses: string[];
+  bonusVsElements?: ElementId[];
+  sterile?: boolean;
+  dropsBones: boolean;
+}
+
+
+export const DRAGON_ELEMENTS: Record<ElementId, DragonElementDef> = {
+  // --- COMMON TIER (Physical Core) ---
+  'Y-C01': {
+    id: 'Y-C01',
+    tier: 'common',
+    name: 'Fire',
+    monsterPrefix: 'Fire',
+    coatColorName: 'Crimson',
+    swatchHex: '#E03E24',
+    shader: 'solid',
+    palette: { outline: '#3B0A0D', primary: '#C92424', highlight: '#FF6B1A', accent: '#FFD2A6' },
+    linkedGemId: 'GEM-01',
+    breathSand: 'Fire',
+    breathDisplayName: 'Flame',
+    secondarySand: 'CinderAsh',
+    resistances: ['Fire', 'Lava', 'CinderAsh'],
+    weaknesses: ['Frost', 'SeaWater'],
+    dropsBones: true,
+  },
+  'Y-C02': {
+    id: 'Y-C02',
+    tier: 'common',
+    name: 'Ice',
+    monsterPrefix: 'Ice',
+    coatColorName: 'Glacier Cyan',
+    swatchHex: '#5EC8F2',
+    shader: 'solid',
+    palette: { outline: '#1E4E6E', primary: '#5EC8F2', highlight: '#C9F4FF', accent: '#FFFFFF' },
+    linkedGemId: 'GEM-02',
+    breathSand: 'Frost',
+    breathDisplayName: 'Rime Frost',
+    resistances: ['Frost', 'RimeIce', 'PackedSnow'],
+    weaknesses: ['Fire', 'Lava'],
+    dropsBones: true,
+  },
+  'Y-C03': {
+    id: 'Y-C03',
+    tier: 'common',
+    name: 'Lightning',
+    monsterPrefix: 'Storm',
+    coatColorName: 'Storm Slate',
+    swatchHex: '#FFE838',
+    shader: 'arcVeins',
+    palette: { outline: '#1E2438', primary: '#4A5C82', highlight: '#FFE838', accent: '#FFFFF0' },
+    linkedGemId: 'GEM-03',
+    breathSand: 'Lightning',
+    breathDisplayName: 'Arc Lightning',
+    resistances: ['Lightning'],
+    weaknesses: ['VenomAcid'],
+    dropsBones: true,
+  },
+  'Y-C04': {
+    id: 'Y-C04',
+    tier: 'common',
+    name: 'Acid',
+    monsterPrefix: 'Acid',
+    coatColorName: 'Blight Lime',
+    swatchHex: '#8EFF1A',
+    shader: 'solid',
+    palette: { outline: '#162614', primary: '#2B7A3D', highlight: '#8EFF1A', accent: '#E8FF99' },
+    linkedGemId: 'GEM-04',
+    breathSand: 'VenomAcid',
+    breathDisplayName: 'Corrosive Acid',
+    secondarySand: 'ToxicVapor',
+    resistances: ['VenomAcid', 'ToxicVapor'],
+    weaknesses: ['Fire'],
+    dropsBones: true,
+  },
+
+
+  // --- RARE TIER (Alchemical Catalysts) ---
+  'Y-R01': {
+    id: 'Y-R01',
+    tier: 'rare',
+    name: 'Holy',
+    monsterPrefix: 'Holy',
+    coatColorName: 'Sun-Gold',
+    swatchHex: '#F5C542',
+    shader: 'haloGlow',
+    palette: { outline: '#7A5214', primary: '#F5C542', highlight: '#FFF4C2', accent: '#FFFFFF' },
+    linkedGemId: 'GEM-05',
+    breathSand: 'HolyLight',
+    breathDisplayName: 'Solar Light',
+    resistances: ['HolyLight'],
+    weaknesses: ['DarkShadow'],
+    bonusVsElements: ['Y-R02', 'Y-R04', 'Y-M01', 'Y-P02'],
+    dropsBones: true,
+  },
+  'Y-R02': {
+    id: 'Y-R02',
+    tier: 'rare',
+    name: 'Dark',
+    monsterPrefix: 'Dark',
+    coatColorName: 'Umbral Pitch',
+    swatchHex: '#5B3687',
+    shader: 'oilGlint',
+    palette: { outline: '#07070C', primary: '#181326', highlight: '#3A284F', accent: '#6E4499' },
+    linkedGemId: 'GEM-06',
+    breathSand: 'DarkShadow', // Physically buoyant combustible pitch/oil
+    breathDisplayName: 'Shadow Pitch',
+    resistances: ['DarkShadow', 'Oil'],
+    weaknesses: ['HolyLight'],
+    bonusVsElements: ['Y-R01', 'Y-P01'],
+    dropsBones: true,
+  },
+  'Y-R03': {
+    id: 'Y-R03',
+    tier: 'rare',
+    name: 'Arcane',
+    monsterPrefix: 'Arcane',
+    coatColorName: 'Aether Magenta',
+    swatchHex: '#D946EF',
+    shader: 'solid',
+    palette: { outline: '#2E0B47', primary: '#8A2BE2', highlight: '#FF4FD8', accent: '#FFD1F7' },
+    linkedGemId: 'GEM-07',
+    breathSand: 'ArcaneAether',
+    breathDisplayName: 'Zero-G Aether',
+    resistances: ['ArcaneAether'],
+    weaknesses: ['DarkShadow'],
+    dropsBones: true,
+  },
+  'Y-R04': {
+    id: 'Y-R04',
+    tier: 'rare',
+    name: 'Ghost',
+    monsterPrefix: 'Spectral',
+    coatColorName: 'Spectral Mint',
+    swatchHex: '#47B8A6',
+    shader: 'alphaDither',
+    palette: { outline: '#1C4F4A', primary: '#47B8A6', highlight: '#9BFFEA', accent: '#E0FFF9' },
+    linkedGemId: 'GEM-08',
+    breathSand: 'GhostMist',
+    breathDisplayName: 'Grave Mist',
+    resistances: ['GhostMist', 'VenomAcid'],
+    weaknesses: ['HolyLight', 'ArcaneAether'],
+    dropsBones: true,
+  },
+
+
+  // --- MYTHIC TIER (Material & Hybrid Breakers) ---
+  'Y-M01': {
+    id: 'Y-M01',
+    tier: 'mythic',
+    name: 'Skeleton',
+    monsterPrefix: 'Skeletal',
+    coatColorName: 'Ash-Ivory',
+    swatchHex: '#CFC6B4',
+    shader: 'ribMask',
+    palette: { outline: '#262320', primary: '#8C8375', highlight: '#CFC6B4', accent: '#141210' },
+    breathSand: 'CinderAsh',
+    breathDisplayName: 'Ossuary Ash',
+    resistances: ['VenomAcid', 'Lava', 'Fire', 'Lightning'],
+    weaknesses: ['HolyLight'],
+    sterile: true,
+    dropsBones: false,
+  },
+  'Y-M02': {
+    id: 'Y-M02',
+    tier: 'mythic',
+    name: 'Star Void',
+    monsterPrefix: 'Void',
+    coatColorName: 'Starfield',
+    swatchHex: '#3B2F63',
+    shader: 'starfield',
+    palette: { outline: '#B8B5FF', primary: '#09091A', highlight: '#6D68B8', accent: '#FFFFFF' },
+    breathSand: 'VoidMotes',
+    breathDisplayName: 'Void Motes',
+    resistances: ['ArcaneAether', 'DarkShadow'],
+    weaknesses: ['HolyLight', 'Lightning'],
+    dropsBones: true,
+  },
+  'Y-M03': {
+    id: 'Y-M03',
+    tier: 'mythic',
+    name: 'Metal',
+    monsterPrefix: 'Iron',
+    coatColorName: 'Chrome-Steel',
+    swatchHex: '#9AA8B8',
+    shader: 'specularSweep',
+    palette: { outline: '#3A424D', primary: '#7C8A99', highlight: '#C4D1DE', accent: '#FFFFFF' },
+    breathSand: 'MoltenSlag',
+    breathDisplayName: 'Molten Slag',
+    resistances: ['Fire', 'Frost', 'CinderAsh'],
+    weaknesses: ['Lightning', 'VenomAcid'], // Triggers SUPER_STUN if Gold-tinted
+    dropsBones: true,
+  },
+  'Y-M04': {
+    id: 'Y-M04',
+    tier: 'mythic',
+    name: 'Dual-Element',
+    monsterPrefix: 'Striped',
+    coatColorName: 'Tiger Stripe',
+    swatchHex: '#FF8A3D', // Render diagonal split swatch (Coat A / Coat B) in UI
+    shader: 'tigerStripe',
+    palette: { outline: '#1A1A1A', primary: '#FFFFFF', highlight: '#CCCCCC', accent: '#888888' },
+    breathSand: 'DYNAMIC_DUAL', // Alternates packets of Element A + Element B
+    breathDisplayName: 'Hybrid Breath',
+    resistances: [],            // Dynamic: union(A.resistances, B.resistances)
+    weaknesses: [],             // Dynamic: union(weak) minus union(resist)
+    dropsBones: true,
+  },
+
+
+  // --- PLANAR TIER (Afterlife Overrides) ---
+  'Y-P01': {
+    id: 'Y-P01',
+    tier: 'planar',
+    name: 'Angel',
+    monsterPrefix: 'Celestial',
+    coatColorName: 'Alabaster',
+    swatchHex: '#EBF6FF',
+    shader: 'haloGlow',
+    palette: { outline: '#4B86B4', primary: '#CFE6F7', highlight: '#EBF6FF', accent: '#FFD95A' },
+    breathSand: 'CelestialLight',
+    breathDisplayName: 'Celestial Light',
+    resistances: ['HolyLight', 'CelestialLight', 'Fire'],
+    weaknesses: ['DarkShadow', 'Lava'],
+    bonusVsElements: ['Y-R02', 'Y-R04', 'Y-M01', 'Y-P02'],
+    sterile: true,
+    dropsBones: false,
+  },
+  'Y-P02': {
+    id: 'Y-P02',
+    tier: 'planar',
+    name: 'Demon',
+    monsterPrefix: 'Infernal',
+    coatColorName: 'Obsidian Magma',
+    swatchHex: '#FF4500',
+    shader: 'magmaCracks',
+    palette: { outline: '#140A0A', primary: '#2E1616', highlight: '#FF4500', accent: '#FFEE66' },
+    breathSand: 'Lava',
+    breathDisplayName: 'Brimstone Lava',
+    secondarySand: 'Fire',
+    resistances: ['Fire', 'Lava', 'DarkShadow'],
+    weaknesses: ['HolyLight', 'CelestialLight', 'Frost', 'SeaWater'],
+    bonusVsElements: ['Y-R01', 'Y-P01'],
+    sterile: true,
+    dropsBones: false,
+  },
+};
+
+
+export const METAL_INGOT_TINTS = {
+  default: { label: 'Steel',  outline: '#3A424D', primary: '#7C8A99', highlight: '#C4D1DE', accent: '#FFFFFF' },
+  bronze:  { label: 'Bronze', outline: '#452815', primary: '#9C5E31', highlight: '#D48F55', accent: '#FFE0BD' },
+  silver:  { label: 'Silver', outline: '#3B4654', primary: '#A8B8C8', highlight: '#E2ECF5', accent: '#FFFFFF' },
+  gold:    { label: 'Gold',   outline: '#5C3C08', primary: '#D9A01E', highlight: '#FFD84D', accent: '#FFF8C4' },
+} as const;
+
+
+export function getElementDisplayName(
+  id: ElementId,
+  dualPair?: [ElementId, ElementId],
+  metalTint?: keyof typeof METAL_INGOT_TINTS
+): string {
+  if (id === 'Y-M04' && dualPair) {
+    return `${DRAGON_ELEMENTS[dualPair[0]].name} / ${DRAGON_ELEMENTS[dualPair[1]].name}`;
+  }
+  if (id === 'Y-M03' && metalTint && metalTint !== 'default') {
+    return `${METAL_INGOT_TINTS[metalTint].label} Metal`;
+  }
+  return DRAGON_ELEMENTS[id].name;
+}
+
+
+export const DUAL_ELEMENT_COMBOS: Record<string, { title: string; effect: string }> = {
+  'Y-C01+Y-R02': { title: 'Volatile Napalm', effect: 'Fire ignites Shadow Pitch on contact.' },
+  'Y-C01+Y-C02': { title: 'Scalding Steam',  effect: 'Melts Ice into blinding conductive Steam.' },
+  'Y-C01+Y-C04': { title: 'Fume Burst',      effect: 'Fire pops rising Acid vapor clouds.' },
+  'Y-C02+Y-C03': { title: 'Freeze-Shock',    effect: 'Meltwater chains arc Lightning + chills lift.' },
+  'Y-C02+Y-C04': { title: 'Rime Blight',     effect: 'Freezes ledges while Acid pools underneath.' },
+  'Y-C03+Y-R02': { title: 'Spark-Oil',       effect: 'Lightning detonates floating Pitch slicks.' },
+  'Y-C04+Y-R03': { title: 'Aether Mines',    effect: 'Suspends corrosive Acid drops in mid-air.' },
+  'Y-R01+Y-R02': { title: 'Eclipse Flash',   effect: 'Solar Light purifies Pitch into stun sparks.' },
+  'Y-C01+Y-R04': { title: 'Cold Ash Cloud',  effect: 'Ghost Mist snuffs Flame into dense ash cover.' },
+};
+
+
+export function getDualComboTag(a: ElementId, b: ElementId) {
+  const key = [a, b].sort().join('+');
+  return DUAL_ELEMENT_COMBOS[key] ?? null;
+}
+7. WorkbookSandMatrix Bit Layout, Density Stack & Color LUT
+The existing Uint32Array cell layout uses 25 of 32 bits ([8-bit MaterialID | 8-bit Owner | 8-bit Life | 1-bit Clock]). Utilize 4 of the 7 free upper bits with zero extra memory allocation:
+
+
+// Existing 25 bits (unchanged)
+export const MAT_MASK    = 0x000000ff; // bits 0–7   (0..255 MaterialID)
+export const OWNER_SHIFT = 8;          // bits 8–15  (0..255 Owner / Faction ID)
+export const LIFE_SHIFT  = 16;         // bits 16–23 (0..255 Remaining ticks)
+export const CLOCK_BIT   = 1 << 24;    // bit 24     (1-bit parity tick toggle)
+
+
+// Newly utilized spare bits (bits 29–31 remain free)
+export const FLAG_SUSPENDED   = 1 << 25; // Held in zero-G by ArcaneAether
+export const FLAG_ELECTRIFIED = 1 << 26; // Conducting live Lightning pulse
+export const SHADE_SHIFT      = 27;      // bits 27–28 (0..3 deterministic color variant)
+export const SHADE_MASK       = 0x3 << SHADE_SHIFT;
+Material Density Stack (Lightest → Heaviest)
+Phase
+	Material
+	Density
+	4-Shade Palette (Synced to Axis Y)
+	Render / Physics Note
+	Energy
+	Lightning
+	-100
+	#7FA2E0 #FFE838 #FFF68F #FFFFFF
+	Branching DDA arc; life 2–4 ticks.
+	Gas
+	Fire
+	-50
+	#C92424 #FF6B1A #FFA94D #FFD2A6
+	Rises fast with jitter; reddens as life drops.
+	Gas
+	Steam
+	-35
+	#BFD0DC #DCE8F0 #EDF4F8 #FFFFFF
+	Conductive rising cloud; spreads under ledges.
+	Gas
+	ToxicVapor
+	-25
+	#4A6B22 #72A82C #A8E043 #D9FF80
+	Slow buoyant fume; flammable.
+	Gas
+	WindPlume
+	-20
+	#CBDCE8 #E2EEF5 #F2F8FC #FFFFFF
+	Noble W-A03 wake; pushes light sand & arrows.
+	Gas
+	CloudMist
+	-12
+	#A4C2DB #C9DFEE #E6F2FA #F5FAFF
+	Soft billowing concealment (W-A01).
+	Gas
+	GhostMist
+	-5
+	#1C4F4A #3A9B8B #47B8A6 #9BFFEA
+	Ignores solid masks; 1-bit checkerboard α flicker.
+	Zero-G
+	Empty
+	0
+	—
+	Air baseline.
+	Zero-G
+	ArcaneAether
+	0
+	#8A2BE2 #C738F5 #FF4FD8 #FFD1F7
+	Stationary rune-dust; sets FLAG_SUSPENDED.
+	Zero-G
+	VoidMotes
+	0
+	#09091A #171433 #6D68B8 #B8B5FF
+	Star Void breath; erases loose hazard sand.
+	Energy
+	CelestialLight
+	8
+	#9FD0F2 #CFE6F7 #EBF6FF #FFD95A
+	Angel breath; drifts down + upward lift.
+	Energy
+	HolyLight
+	10
+	#D9A31E #F5C542 #FFF4C2 #FFFFFF
+	Holy breath; soft solar motes settling down.
+	Liquid
+	Oil
+	30
+	#1A1510 #292118 #3D3124 #4E3E2E
+	Neutral biome oil; top-surface glint #78634A.
+	Liquid
+	DarkShadow
+	32
+	#0B0814 #181326 #2B1D40 #3A284F
+	Cursed buoyant pitch; surface glint #8E54CC.
+	Powder
+	Frost
+	48
+	#5EC8F2 #94E0FF #C9F4FF #FFFFFF
+	Slushy ice powder; hits top of SeaWater & freezes it.
+	Liquid
+	SeaWater
+	50
+	#0E3A7A #1858B8 #2474DB #4C96F0
+	Central hub; surface glint #91C8FF.
+	Liquid
+	VenomAcid
+	70
+	#2B7A3D #52C41A #8EFF1A #E8FF99
+	Heavy corrosive fluid; surface glint #C8FF66.
+	Liquid
+	Lava
+	90
+	#7A1208 #C92E0B #FF4500 #FFEE66
+	Heaviest fluid (Demon); surface glint #FF9433.
+	Powder
+	CinderAsh
+	105
+	#4A4540 #6B635B #8C8375 #B0A798
+	Skeleton/Fire fallout; smothers fire & absorbs oil.
+	Powder
+	PackedSnow
+	115
+	#BFD4E3 #D9E8F2 #EDF5FA #FFFFFF
+	Accumulates on ledges; melts to SeaWater.
+	Powder
+	MoltenSlag
+	125
+	#3A424D #6B7888 #9AA8B8 #FF9E44
+	Metal breath; heavy conductive metallic grit.
+	Solid
+	TimberBough
+	200
+	#3B2618 #543722 #6E4A2F #2A522C
+	Dark mossy wood (contrasts sharply with Acid).
+	Solid
+	RimeIce
+	210
+	#3596C4 #5EC8F2 #A8E8FF #E6FAFF
+	Diagonal crystalline highlight; slippery.
+	Solid
+	CloudLedge
+	215
+	#B2C9DB #D6E6F2 #F0F7FC #FFFFFF
+	Phasing platform (ENV-P01).
+	Solid
+	CrackedBasalt
+	220
+	#23272E #333942 #464E59 #1A1D22
+	Shatters on heavy dives; slowly etched by Acid.
+	Solid
+	Basalt
+	230
+	#262A30 #343A42 #434A54 #4F5763
+	Immovable matte bedrock.
+	Solid
+	Obsidian
+	240
+	#100C17 #1C1529 #2B203D #4A3866
+	Formed by Lava + SeaWater; immune to Acid & Fire.
+	Protected
+	CrownToken / InvulnMetal
+	255
+	#A67200 #E0A800 #FFD700 #FFF7BD
+	Short-circuits all reactions; never overwritten.
+	8. Complete Cross-Material Reaction Matrix
+All reactions compile symmetrically into a flat O(1) Int16Array(256 * 256) lookup table. Igniting another player's puddle credits the igniter to reward counterplay.
+Thermal & Water Hub
+Pair (A + B)
+	Prob / Tick
+	Outputs (outA, outB)
+	Owner Credit
+	FX / Event
+	Fire + Frost
+	0.85
+	Steam, SeaWater
+	A
+	STEAM_HISS (meltwater)
+	Fire + RimeIce
+	0.18
+	Steam, SeaWater
+	A
+	STEAM_HISS
+	Fire + PackedSnow
+	0.45
+	Empty, SeaWater
+	A
+	Fast melt
+	Fire + SeaWater
+	0.75
+	Steam, Empty
+	B
+	STEAM_HISS (quench)
+	Fire + TimberBough
+	0.06
+	Fire, CinderAsh
+	A
+	Slow canopy burn
+	Lava + SeaWater
+	0.90
+	Obsidian, Steam
+	A
+	OBSIDIAN_CRUST
+	Lava + Frost
+	0.95
+	CrackedBasalt, Steam
+	A
+	OBSIDIAN_CRUST
+	Lava + RimeIce
+	0.55
+	CrackedBasalt, Steam
+	A
+	STEAM_HISS
+	Lava + TimberBough
+	0.28
+	Lava, Fire
+	A
+	Canopy ignition
+	Frost + SeaWater
+	0.65
+	RimeIce, RimeIce
+	A
+	Freezes pool solid
+	Frost + Steam
+	0.40
+	PackedSnow, Empty
+	A
+	Snow condensation
+	Frost + CloudMist
+	0.22
+	SeaWater, Empty
+	A
+	Precipitation (spawns water)
+	Pitch, Oil & Volatile Detonations
+Pair (A + B)
+	Prob / Tick
+	Outputs (outA, outB)
+	Owner Credit
+	FX / Event
+	Fire + DarkShadow
+	0.90
+	Fire, Fire
+	A
+	NAPALM_POP (radius 4)
+	Fire + Oil
+	0.85
+	Fire, Fire
+	A
+	OIL_IGNITE (radius 3)
+	Lava + DarkShadow
+	0.95
+	Lava, Fire
+	A
+	NAPALM_POP (radius 5)
+	Lava + Oil
+	0.90
+	Lava, Fire
+	A
+	OIL_IGNITE (radius 3)
+	Lightning + DarkShadow
+	1.00
+	Fire, Steam
+	A
+	SPARK_OIL_BLAST (radius 5)
+	Lightning + Oil
+	1.00
+	Fire, Empty
+	A
+	OIL_IGNITE (radius 3)
+	Fire + ToxicVapor
+	0.80
+	Fire, Empty
+	A
+	FUME_BURST (radius 4)
+	Lightning + ToxicVapor
+	0.95
+	Fire, Empty
+	A
+	FUME_BURST (radius 4)
+	CinderAsh + Fire
+	0.35
+	CinderAsh, Empty
+	A
+	Smothers flame
+	CinderAsh + DarkShadow
+	0.40
+	CinderAsh, CinderAsh
+	A
+	Absorbs pitch slick
+	CinderAsh + Oil
+	0.45
+	CinderAsh, CinderAsh
+	A
+	Absorbs oil pool
+	Acid & Corrosion
+Pair (A + B)
+	Prob / Tick
+	Outputs (outA, outB)
+	Owner Credit
+	FX / Event
+	VenomAcid + SeaWater
+	0.08
+	VenomAcid, ToxicVapor
+	A
+	Exothermic fizz
+	VenomAcid + TimberBough
+	0.22
+	ToxicVapor, Empty
+	A
+	Dissolves canopy roof
+	VenomAcid + RimeIce
+	0.14
+	SeaWater, ToxicVapor
+	A
+	Fuming slush
+	VenomAcid + CrackedBasalt
+	0.07
+	Empty, ToxicVapor
+	A
+	Etches cracked rock
+	VenomAcid + Lava
+	0.60
+	ToxicVapor, Obsidian
+	A
+	OBSIDIAN_CRUST
+	VenomAcid + GearBronze/Silver/Gold
+	0.20–0.25
+	ToxicVapor, keep
+	A
+	CORRODE_POISE (blocked by Bone)
+	Lightning & Conductivity
+Pair (A + B)
+	Prob / Tick
+	Outputs (outA, outB)
+	Owner Credit
+	FX / Event
+	Lightning + SeaWater
+	1.00
+	Empty, SeaWater
+	A
+	ELECTRIFY_POOL (64 cells/tick BFS)
+	Lightning + MoltenSlag
+	1.00
+	Empty, MoltenSlag
+	A
+	ELECTRIFY_POOL
+	Lightning + Steam
+	0.85
+	Lightning, Steam
+	A
+	Extends arc airborne
+	Lightning + GearGold
+	1.00
+	Empty, keep
+	A
+	SUPER_STUN
+	Lightning + GearBronze/Silver
+	1.00
+	Empty, keep
+	A
+	SHOCK_CHIP
+	Lightning + GearDragonBone
+	1.00
+	Empty, keep
+	B
+	Insulated (no stun)
+	Rare & Planar Catalysts + Pickups
+Pair (A + B)
+	Prob / Tick
+	Outputs (outA, outB)
+	Owner Credit
+	FX / Event
+	HolyLight / CelestialLight + DarkShadow
+	0.85 / 0.95
+	Empty, Empty
+	A
+	ECLIPSE_FLASH (radius 3)
+	HolyLight / CelestialLight + Oil
+	0.60 / 0.70
+	Steam, Empty
+	A
+	Purifies oil
+	HolyLight / CelestialLight + ToxicVapor
+	0.75 / 0.85
+	Empty, Empty
+	A
+	Clears toxic clouds
+	HolyLight / CelestialLight + GhostMist
+	0.80 / 0.90
+	Empty, Empty
+	A
+	Banishes spectral fog
+	HolyLight / CelestialLight + SeaWater
+	0.06
+	Steam, Empty
+	A
+	Gentle solar boil
+	ArcaneAether + [Liquid / Powder]
+	1.00
+	keep, keep
+	A
+	SUSPEND_CELL (FLAG_SUSPENDED)
+	ArcaneAether + Lightning
+	0.90
+	Empty, Lightning
+	A
+	REFRACT_ARC (±vx split)
+	GhostMist + Fire
+	0.70
+	Empty, CinderAsh
+	A
+	Cold snuff
+	GhostMist + Steam
+	0.50
+	CloudMist, CloudMist
+	A
+	Condenses into stealth fog
+	GhostMist + Lava
+	0.08
+	Empty, Basalt
+	A
+	Chills lava crust
+	VoidMotes + [Gas / Liquid / Powder]
+	0.45
+	VoidMotes, Empty
+	A
+	Pocket-dimension erase
+	Fire / Lava / Lightning + SheepWool
+	1.00
+	varies, RoastLamb
+	A
+	ROAST_SHEEP
+	9. Drop-In TypeScript: src/simulation/WorkbookSandMatrix.ts
+export enum Mat {
+  Empty = 0,
+  // Energies & Gases
+  Lightning, Fire, Steam, ToxicVapor, WindPlume, CloudMist, GhostMist,
+  ArcaneAether, VoidMotes, CelestialLight, HolyLight,
+  // Liquids
+  Oil, DarkShadow, SeaWater, VenomAcid, Lava,
+  // Powders
+  Frost, CinderAsh, PackedSnow, MoltenSlag,
+  // Solids
+  TimberBough, RimeIce, CloudLedge, CrackedBasalt, Basalt, Obsidian,
+  // Masks & Protected
+  GearBronze, GearSilver, GearGold, GearDragonBone,
+  SheepWool, RoastLamb, GemCrystal, CrownToken, BoneToken, InvulnMetal,
+  // DragonSandY* slots follow (e.g. 40..53)
+}
+
+
+export type Phase = 'empty' | 'energy' | 'gas' | 'liquid' | 'powder' | 'solid' | 'mask' | 'protected';
+
+
+export type FxEventKind =
+  | 'NONE'
+  | 'NAPALM_POP'
+  | 'OIL_IGNITE'
+  | 'SPARK_OIL_BLAST'
+  | 'FUME_BURST'
+  | 'ECLIPSE_FLASH'
+  | 'STEAM_HISS'
+  | 'OBSIDIAN_CRUST'
+  | 'ELECTRIFY_POOL'
+  | 'CORRODE_POISE'
+  | 'SUPER_STUN'
+  | 'SHOCK_CHIP'
+  | 'SUSPEND_CELL'
+  | 'REFRACT_ARC'
+  | 'ROAST_SHEEP';
+
+
+export function hexToAbgr(hex: string, alpha = 255): number {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 0xff;
+  const g = (n >> 8) & 0xff;
+  const b = n & 0xff;
+  return ((alpha << 24) | (b << 16) | (g << 8) | r) >>> 0;
+}
+
+
+export interface MatProps {
+  phase: Phase;
+  density: number;
+  baseLife: number;        // 0 = persistent
+  viscosity: number;       // horizontal liquid spread attempts (1..6)
+  shades: [number, number, number, number];
+  surfaceGlint?: number;   // ABGR color drawn when pixel directly above is Empty
+  conductive?: boolean;
+  suspendable?: boolean;   // Can be trapped in zero-G by ArcaneAether
+  voidErasable?: boolean;  // Can be eaten by Star Void motes
+}
+
+
+const s = (a: string, b: string, c: string, d: string, alpha = 255): [number, number, number, number] => [
+  hexToAbgr(a, alpha), hexToAbgr(b, alpha), hexToAbgr(c, alpha), hexToAbgr(d, alpha),
+];
+
+
+export const MAT_PROPS: Partial<Record<Mat, MatProps>> = {
+  [Mat.Lightning]:      { phase: 'energy', density: -100, baseLife: 4,   viscosity: 0, shades: s('#7FA2E0','#FFE838','#FFF68F','#FFFFFF') },
+  [Mat.Fire]:           { phase: 'gas',    density: -50,  baseLife: 28,  viscosity: 2, shades: s('#C92424','#FF6B1A','#FFA94D','#FFD2A6'), voidErasable: true },
+  [Mat.Steam]:          { phase: 'gas',    density: -35,  baseLife: 90,  viscosity: 3, shades: s('#BFD0DC','#DCE8F0','#EDF4F8','#FFFFFF', 215), conductive: true, voidErasable: true },
+  [Mat.ToxicVapor]:     { phase: 'gas',    density: -25,  baseLife: 110, viscosity: 2, shades: s('#4A6B22','#72A82C','#A8E043','#D9FF80', 210), voidErasable: true },
+  [Mat.WindPlume]:      { phase: 'gas',    density: -20,  baseLife: 32,  viscosity: 4, shades: s('#CBDCE8','#E2EEF5','#F2F8FC','#FFFFFF', 180) },
+  [Mat.CloudMist]:      { phase: 'gas',    density: -12,  baseLife: 140, viscosity: 2, shades: s('#A4C2DB','#C9DFEE','#E6F2FA','#F5FAFF', 200), voidErasable: true },
+  [Mat.GhostMist]:      { phase: 'gas',    density: -5,   baseLife: 95,  viscosity: 2, shades: s('#1C4F4A','#3A9B8B','#47B8A6','#9BFFEA', 165), voidErasable: true },
+  [Mat.ArcaneAether]:   { phase: 'energy', density: 0,    baseLife: 130, viscosity: 0, shades: s('#8A2BE2','#C738F5','#FF4FD8','#FFD1F7', 230) },
+  [Mat.VoidMotes]:      { phase: 'energy', density: 0,    baseLife: 90,  viscosity: 0, shades: s('#09091A','#171433','#6D68B8','#B8B5FF') },
+  [Mat.CelestialLight]: { phase: 'energy', density: 8,    baseLife: 45,  viscosity: 1, shades: s('#9FD0F2','#CFE6F7','#EBF6FF','#FFD95A') },
+  [Mat.HolyLight]:      { phase: 'energy', density: 10,   baseLife: 42,  viscosity: 1, shades: s('#D9A31E','#F5C542','#FFF4C2','#FFFFFF') },
+
+
+  [Mat.Oil]:            { phase: 'liquid', density: 30,   baseLife: 0,   viscosity: 4, shades: s('#1A1510','#292118','#3D3124','#4E3E2E'), surfaceGlint: hexToAbgr('#78634A'), suspendable: true, voidErasable: true },
+  [Mat.DarkShadow]:     { phase: 'liquid', density: 32,   baseLife: 220, viscosity: 4, shades: s('#0B0814','#181326','#2B1D40','#3A284F'), surfaceGlint: hexToAbgr('#8E54CC'), suspendable: true, voidErasable: true },
+  [Mat.Frost]:          { phase: 'powder', density: 48,   baseLife: 140, viscosity: 1, shades: s('#5EC8F2','#94E0FF','#C9F4FF','#FFFFFF'), suspendable: true, voidErasable: true },
+  [Mat.SeaWater]:       { phase: 'liquid', density: 50,   baseLife: 0,   viscosity: 5, shades: s('#0E3A7A','#1858B8','#2474DB','#4C96F0'), surfaceGlint: hexToAbgr('#91C8FF'), conductive: true, suspendable: true, voidErasable: true },
+  [Mat.VenomAcid]:      { phase: 'liquid', density: 70,   baseLife: 240, viscosity: 3, shades: s('#2B7A3D','#52C41A','#8EFF1A','#E8FF99'), surfaceGlint: hexToAbgr('#C8FF66'), suspendable: true, voidErasable: true },
+  [Mat.Lava]:           { phase: 'liquid', density: 90,   baseLife: 0,   viscosity: 1, shades: s('#7A1208','#C92E0B','#FF4500','#FFEE66'), surfaceGlint: hexToAbgr('#FF9433'), suspendable: true, voidErasable: true },
+
+
+  [Mat.CinderAsh]:      { phase: 'powder', density: 105,  baseLife: 180, viscosity: 0, shades: s('#4A4540','#6B635B','#8C8375','#B0A798'), suspendable: true, voidErasable: true },
+  [Mat.PackedSnow]:     { phase: 'powder', density: 115,  baseLife: 0,   viscosity: 0, shades: s('#BFD4E3','#D9E8F2','#EDF5FA','#FFFFFF'), suspendable: true, voidErasable: true },
+  [Mat.MoltenSlag]:     { phase: 'powder', density: 125,  baseLife: 190, viscosity: 0, shades: s('#3A424D','#6B7888','#9AA8B8','#FF9E44'), conductive: true, suspendable: true, voidErasable: true },
+
+
+  [Mat.TimberBough]:    { phase: 'solid',  density: 200,  baseLife: 0,   viscosity: 0, shades: s('#3B2618','#543722','#6E4A2F','#2A522C') },
+  [Mat.RimeIce]:        { phase: 'solid',  density: 210,  baseLife: 0,   viscosity: 0, shades: s('#3596C4','#5EC8F2','#A8E8FF','#E6FAFF') },
+  [Mat.CloudLedge]:     { phase: 'solid',  density: 215,  baseLife: 0,   viscosity: 0, shades: s('#B2C9DB','#D6E6F2','#F0F7FC','#FFFFFF', 225) },
+  [Mat.CrackedBasalt]:  { phase: 'solid',  density: 220,  baseLife: 0,   viscosity: 0, shades: s('#23272E','#333942','#464E59','#1A1D22') },
+  [Mat.Basalt]:         { phase: 'solid',  density: 230,  baseLife: 0,   viscosity: 0, shades: s('#262A30','#343A42','#434A54','#4F5763') },
+  [Mat.Obsidian]:       { phase: 'solid',  density: 240,  baseLife: 0,   viscosity: 0, shades: s('#100C17','#1C1529','#2B203D','#4A3866') },
+};
+
+
+export interface ReactionRule {
+  prob: number;            // 0..255 (fast integer check vs rng & 0xff)
+  outA: Mat | -1;          // -1 = keep current material unchanged
+  outB: Mat | -1;
+  owner: 'a' | 'b' | 'keep';
+  fx: FxEventKind;
+  blastRadius: number;
+}
+
+
+export const REACTION_RULES: ReactionRule[] = [];
+export const REACTION_LUT = new Int16Array(256 * 256).fill(-1);
+
+
+function addReaction(
+  a: Mat,
+  b: Mat,
+  probFloat: number,
+  outA: Mat | -1,
+  outB: Mat | -1,
+  owner: 'a' | 'b' | 'keep' = 'a',
+  fx: FxEventKind = 'NONE',
+  blastRadius = 0
+) {
+  const prob = Math.max(1, Math.min(255, Math.round(probFloat * 255)));
+  const fwdIdx = REACTION_RULES.length;
+  REACTION_RULES.push({ prob, outA, outB, owner, fx, blastRadius });
+  REACTION_LUT[(a << 8) | b] = fwdIdx;
+
+
+  if (a !== b) {
+    const revOwner = owner === 'a' ? 'b' : owner === 'b' ? 'a' : 'keep';
+    const revIdx = REACTION_RULES.length;
+    REACTION_RULES.push({ prob, outA: outB, outB: outA, owner: revOwner, fx, blastRadius });
+    REACTION_LUT[(b << 8) | a] = revIdx;
+  }
+}
+
+
+// Thermal & Water Hub
+addReaction(Mat.Fire, Mat.Frost,         0.85, Mat.Steam,         Mat.SeaWater, 'a', 'STEAM_HISS');
+addReaction(Mat.Fire, Mat.RimeIce,       0.18, Mat.Steam,         Mat.SeaWater, 'a', 'STEAM_HISS');
+addReaction(Mat.Fire, Mat.PackedSnow,    0.45, Mat.Empty,         Mat.SeaWater, 'a');
+addReaction(Mat.Fire, Mat.SeaWater,      0.75, Mat.Steam,         Mat.Empty,    'b', 'STEAM_HISS');
+addReaction(Mat.Fire, Mat.TimberBough,   0.06, Mat.Fire,          Mat.CinderAsh,'a');
+addReaction(Mat.Lava, Mat.SeaWater,      0.90, Mat.Obsidian,      Mat.Steam,    'a', 'OBSIDIAN_CRUST');
+addReaction(Mat.Lava, Mat.Frost,         0.95, Mat.CrackedBasalt, Mat.Steam,    'a', 'OBSIDIAN_CRUST');
+addReaction(Mat.Lava, Mat.RimeIce,       0.55, Mat.CrackedBasalt, Mat.Steam,    'a', 'STEAM_HISS');
+addReaction(Mat.Lava, Mat.TimberBough,   0.28, Mat.Lava,          Mat.Fire,     'a');
+addReaction(Mat.Frost, Mat.SeaWater,     0.65, Mat.RimeIce,       Mat.RimeIce,  'a');
+addReaction(Mat.Frost, Mat.Steam,        0.40, Mat.PackedSnow,    Mat.Empty,    'a');
+addReaction(Mat.Frost, Mat.CloudMist,    0.22, Mat.SeaWater,      Mat.Empty,    'a');
+
+
+// Pitch, Oil & Detonations
+addReaction(Mat.Fire,      Mat.DarkShadow, 0.90, Mat.Fire, Mat.Fire,  'a', 'NAPALM_POP',      4);
+addReaction(Mat.Fire,      Mat.Oil,        0.85, Mat.Fire, Mat.Fire,  'a', 'OIL_IGNITE',      3);
+addReaction(Mat.Lava,      Mat.DarkShadow, 0.95, Mat.Lava, Mat.Fire,  'a', 'NAPALM_POP',      5);
+addReaction(Mat.Lava,      Mat.Oil,        0.90, Mat.Lava, Mat.Fire,  'a', 'OIL_IGNITE',      3);
+addReaction(Mat.Lightning, Mat.DarkShadow, 1.00, Mat.Fire, Mat.Steam, 'a', 'SPARK_OIL_BLAST', 5);
+addReaction(Mat.Lightning, Mat.Oil,        1.00, Mat.Fire, Mat.Empty, 'a', 'OIL_IGNITE',      3);
+addReaction(Mat.Fire,      Mat.ToxicVapor, 0.80, Mat.Fire, Mat.Empty, 'a', 'FUME_BURST',      4);
+addReaction(Mat.Lightning, Mat.ToxicVapor, 0.95, Mat.Fire, Mat.Empty, 'a', 'FUME_BURST',      4);
+addReaction(Mat.CinderAsh, Mat.Fire,       0.35, Mat.CinderAsh, Mat.Empty,     'a');
+addReaction(Mat.CinderAsh, Mat.DarkShadow, 0.40, Mat.CinderAsh, Mat.CinderAsh, 'a');
+addReaction(Mat.CinderAsh, Mat.Oil,        0.45, Mat.CinderAsh, Mat.CinderAsh, 'a');
+
+
+// Acid & Corrosion
+addReaction(Mat.VenomAcid, Mat.SeaWater,      0.08, Mat.VenomAcid,  Mat.ToxicVapor, 'a');
+addReaction(Mat.VenomAcid, Mat.TimberBough,   0.22, Mat.ToxicVapor, Mat.Empty,      'a');
+addReaction(Mat.VenomAcid, Mat.RimeIce,       0.14, Mat.SeaWater,   Mat.ToxicVapor, 'a');
+addReaction(Mat.VenomAcid, Mat.CrackedBasalt, 0.07, Mat.Empty,      Mat.ToxicVapor, 'a');
+addReaction(Mat.VenomAcid, Mat.Lava,          0.60, Mat.ToxicVapor, Mat.Obsidian,   'a', 'OBSIDIAN_CRUST');
+addReaction(Mat.VenomAcid, Mat.GearBronze,    0.25, Mat.ToxicVapor, -1,             'a', 'CORRODE_POISE');
+addReaction(Mat.VenomAcid, Mat.GearSilver,    0.20, Mat.ToxicVapor, -1,             'a', 'CORRODE_POISE');
+addReaction(Mat.VenomAcid, Mat.GearGold,      0.20, Mat.ToxicVapor, -1,             'a', 'CORRODE_POISE');
+
+
+// Lightning & Conductivity
+addReaction(Mat.Lightning, Mat.SeaWater,       1.00, Mat.Empty,     Mat.SeaWater,   'a', 'ELECTRIFY_POOL');
+addReaction(Mat.Lightning, Mat.MoltenSlag,     1.00, Mat.Empty,     Mat.MoltenSlag, 'a', 'ELECTRIFY_POOL');
+addReaction(Mat.Lightning, Mat.Steam,          0.85, Mat.Lightning, Mat.Steam,      'a');
+addReaction(Mat.Lightning, Mat.GearGold,       1.00, Mat.Empty,     -1,             'a', 'SUPER_STUN');
+addReaction(Mat.Lightning, Mat.GearBronze,     1.00, Mat.Empty,     -1,             'a', 'SHOCK_CHIP');
+addReaction(Mat.Lightning, Mat.GearSilver,     1.00, Mat.Empty,     -1,             'a', 'SHOCK_CHIP');
+addReaction(Mat.Lightning, Mat.GearDragonBone, 1.00, Mat.Empty,     -1,             'b'); // Insulated
+
+
+// Rare & Planar Catalysts
+for (const light of [Mat.HolyLight, Mat.CelestialLight]) {
+  const boost = light === Mat.CelestialLight ? 0.1 : 0;
+  addReaction(light, Mat.DarkShadow, Math.min(1, 0.85 + boost), Mat.Empty, Mat.Empty, 'a', 'ECLIPSE_FLASH', 3);
+  addReaction(light, Mat.Oil,        Math.min(1, 0.60 + boost), Mat.Steam, Mat.Empty, 'a');
+  addReaction(light, Mat.ToxicVapor, Math.min(1, 0.75 + boost), Mat.Empty, Mat.Empty, 'a');
+  addReaction(light, Mat.GhostMist,  Math.min(1, 0.80 + boost), Mat.Empty, Mat.Empty, 'a');
+  addReaction(light, Mat.SeaWater,   0.06,                      Mat.Steam, Mat.Empty, 'a');
+}
+addReaction(Mat.ArcaneAether, Mat.Lightning, 0.90, Mat.Empty,     Mat.Lightning, 'a', 'REFRACT_ARC');
+addReaction(Mat.GhostMist,    Mat.Fire,      0.70, Mat.Empty,     Mat.CinderAsh, 'a');
+addReaction(Mat.GhostMist,    Mat.Steam,     0.50, Mat.CloudMist, Mat.CloudMist, 'a');
+addReaction(Mat.GhostMist,    Mat.Lava,      0.08, Mat.Empty,     Mat.Basalt,    'a');
+
+
+// Roastable Pickups
+addReaction(Mat.Fire,      Mat.SheepWool, 1.00, Mat.Empty, Mat.RoastLamb, 'a', 'ROAST_SHEEP');
+addReaction(Mat.Lava,      Mat.SheepWool, 1.00, Mat.Lava,  Mat.RoastLamb, 'a', 'ROAST_SHEEP');
+addReaction(Mat.Lightning, Mat.SheepWool, 1.00, Mat.Empty, Mat.RoastLamb, 'a', 'ROAST_SHEEP');
+
+
+// Auto-register Arcane suspension & Star Void vacuum against matching material flags
+for (const [key, props] of Object.entries(MAT_PROPS)) {
+  const mat = Number(key) as Mat;
+  if (props?.suspendable) {
+    addReaction(Mat.ArcaneAether, mat, 1.0, -1, -1, 'a', 'SUSPEND_CELL');
+  }
+  if (props?.voidErasable) {
+    addReaction(Mat.VoidMotes, mat, 0.45, Mat.VoidMotes, Mat.Empty, 'a');
+  }
+}
+Key Step-Loop Implementation Hooks
+* Arcane Zero-G Suspension (FLAG_SUSPENDED): On SUSPEND_CELL, set grid[idxB] |= FLAG_SUSPENDED. In the gravity pass, skip vertical movement for suspended cells. Once no ArcaneAether pixel touches its 4-neighborhood, clear the bit with a 1/45 probability per tick so hovering droplets eventually rain down.
+* Bounded Rolling Detonations & Electric Ripples: Cap blastQueue at 12 pops/tick and ELECTRIFY_POOL BFS at 64 cells/tick (clearing FLAG_ELECTRIFIED after 3 frames and tinting electrified cells #D4F7FF / #FFFFB8) for 60fps stability and rolling arcade explosions.
+* Warm-Biome Meltwater: When Frost life hits 0, convert it into SeaWater (25% chance in normal biomes, 60% in ENV-01 Volcanic Caldera / ENV-P02 Brimstone Abyss) instead of Empty.
+* Deterministic PRNG: Use xorshift32 for probability rolls ((rng & 0xff) < rule.prob) to keep tests and replays deterministic.
+10. Tuned Post-Mortem Death Novas (14 Elements)
+When a dragon reaches 0 HP, convert ~30–40% of its stamped DragonSand* pixels into a radial burst before clearing the body mask:
+
+
+Element (Y)
+	Death Nova Sand Burst
+	Radius
+	Drops Intact Remains?
+	Y-C01 Fire
+	Fire + trailing CinderAsh
+	Medium
+	Yes
+	Y-C02 Ice
+	Frost shards (freezes any pool below)
+	Medium
+	Yes
+	Y-C03 Lightning
+	4–6 radial Lightning arcs
+	Wide
+	Yes
+	Y-C04 Acid
+	VenomAcid splash + rising ToxicVapor
+	Medium
+	Yes
+	Y-R01 Holy
+	HolyLight purifying ring
+	Wide
+	Yes
+	Y-R02 Dark
+	DarkShadow pitch shower (volatile!)
+	Medium
+	Yes
+	Y-R03 Arcane
+	ArcaneAether zero-G suspension ring
+	Wide
+	Yes
+	Y-R04 Ghost
+	GhostMist snuffing fog
+	Medium
+	Yes
+	Y-M01 Skeleton
+	Dry CinderAsh puff (true permadeath)
+	Small
+	No (P1)
+	Y-M02 Star Void
+	VoidMotes implosion (clears nearby hazards)
+	Wide
+	Yes
+	Y-M03 Metal
+	Heavy MoltenSlag rain (conductive)
+	Small
+	Yes
+	Y-M04 Dual-Element
+	50/50 interleaved burst of Element A + Element B
+	Medium
+	Yes
+	Y-P01 Angel
+	CelestialLight radiant pillar (true permadeath)
+	Large
+	No (P1)
+	Y-P02 Demon
+	Lava + Fire eruption (true permadeath)
+	Large
+	No (P1)
+	11. Hitbox-Locked PixelFX Reaction Bursts (src/game/customJoustPixelFx.ts)
+Each burst is snapped to whole sand cells (4×4 screen pixels on the 1200×680 canvas) with a distinct silhouette so overlapping explosions remain readable:
+
+
+Event
+	Silhouette & Signature Read
+	Duration
+	Hitbox Radius (Sand / Screen)
+	Shake
+	Role
+	NAPALM_POP
+	Heavy billowing fireball ringed by falling black-violet pitch globs
+	360ms (22f)
+	4.5 cells (18px) · FX 34px
+	2.5px
+	High burn burst + rising heat
+	SPARK_OIL_BLAST
+	Crisp white-diamond flash with 4–6 jagged yellow-blue DDA lightning forks
+	260ms (16f)
+	5.0 cells (20px) · FX 44px
+	3.5px
+	Fast shock-fire blast + poise hit
+	FUME_BURST
+	Hollow expanding chartreuse-lime ring + rising amber bubble pops
+	310ms (19f)
+	4.0 cells (16px) · FX 34px
+	1.8px
+	Fuel-air acid cloud pop + poise shred
+	ECLIPSE_FLASH
+	Shrinking dark-plum void core inside a golden 4-point cross-star
+	290ms (17f)
+	3.0 cells (12px) · FX 38px
+	1.5px
+	Purifying flash + brief stagger
+	OBSIDIAN_CRUST
+	Low hot-to-plum edge flash, angular purple-black chips & rising steam jet
+	380ms (23f)
+	Visual only
+	1.0px
+	Solidification telegraph (no self-dmg)
+	Drop-In Configs, Spatial Coalescer & Hitbox Evaluator
+import type { FxEventKind } from '../simulation/WorkbookSandMatrix';
+
+
+export const SAND_TO_CANVAS_SCALE = 4; // 300×170 sand grid -> 1200×680 arena canvas
+
+
+export type ReactionBurstKind = Extract<
+  FxEventKind,
+  'NAPALM_POP' | 'SPARK_OIL_BLAST' | 'FUME_BURST' | 'ECLIPSE_FLASH' | 'OBSIDIAN_CRUST'
+>;
+
+
+export type BurstBlendMode = 'source-over' | 'lighter';
+
+
+export type BurstLayerConfig =
+  | {
+      type: 'flashCore';
+      shape: 'circle' | 'diamond' | 'voidCore';
+      startMs: number;
+      durationMs: number;
+      startRadiusCells: number;
+      endRadiusCells: number;
+      colors: string[];
+      rimColor?: string;
+      blend: BurstBlendMode;
+    }
+  | {
+      type: 'shockRing';
+      startMs: number;
+      durationMs: number;
+      startRadiusCells: number;
+      endRadiusCells: number;
+      thicknessCells: number;
+      jitterCells: number;
+      colors: string[];
+      blend: BurstBlendMode;
+    }
+  | {
+      type: 'particles';
+      emitter: 'radial' | 'coneUp' | 'ringEdge';
+      startMs: number;
+      count: [number, number];
+      lifeMs: [number, number];
+      speedCellsPerSec: [number, number];
+      gravityCellsPerSec2: number; // Negative = buoyant rising gas/bubbles
+      drag: number;
+      sizeCells: [number, number];
+      shape: 'pixel' | 'streak' | 'bubble' | 'shard';
+      colors: string[];
+      blend: BurstBlendMode;
+      trail?: boolean;
+    }
+  | {
+      type: 'lightningArcs';
+      startMs: number;
+      durationMs: number;
+      branchCount: [number, number];
+      lengthCells: [number, number];
+      segments: number;
+      jaggednessCells: number;
+      flickerHz: number;
+      coreColor: string;
+      midColor: string;
+      outerColor: string;
+      blend: BurstBlendMode;
+    }
+  | {
+      type: 'starFlare';
+      startMs: number;
+      durationMs: number;
+      points: 4 | 6;
+      armLengthCells: number;
+      armWidthCells: number;
+      rotate45Random?: boolean;
+      colors: string[];
+      blend: BurstBlendMode;
+    };
+
+
+export interface ReactionPixelFxConfig {
+  id: ReactionBurstKind;
+  moduleKey: string;
+  durationMs: number;
+  pixelSnap: number;
+  hitbox: {
+    activeStartMs: number;
+    activeEndMs: number;
+    radiusCells: number;
+    hpDamage: number;
+    poiseDamage: number;
+    knockback: number;
+    status?: 'burn' | 'shock' | 'corrode' | 'stagger';
+  } | null;
+  cameraShakePx: number;
+  coalesce: {
+    bucketCells: number;
+    cooldownMs: number;
+    maxIntensity: number;
+  };
+  layers: BurstLayerConfig[];
+}
+
+
+export const REACTION_PIXELFX_CONFIGS: Record<ReactionBurstKind, ReactionPixelFxConfig> = {
+  NAPALM_POP: {
+    id: 'NAPALM_POP',
+    moduleKey: 'joust-reaction/napalm-pop',
+    durationMs: 360,
+    pixelSnap: SAND_TO_CANVAS_SCALE,
+    hitbox: { activeStartMs: 0, activeEndMs: 140, radiusCells: 4.5, hpDamage: 14, poiseDamage: 10, knockback: 180, status: 'burn' },
+    cameraShakePx: 2.5,
+    coalesce: { bucketCells: 6, cooldownMs: 95, maxIntensity: 1.65 },
+    layers: [
+      { type: 'flashCore', shape: 'circle', startMs: 0, durationMs: 130, startRadiusCells: 1.5, endRadiusCells: 4.8, colors: ['#FFD2A6', '#FF6B1A', '#C92424', '#3B0A0D'], blend: 'lighter' },
+      { type: 'shockRing', startMs: 16, durationMs: 190, startRadiusCells: 2.0, endRadiusCells: 7.5, thicknessCells: 1.5, jitterCells: 1.0, colors: ['#FFA94D', '#FF6B1A', '#C92424', '#3A284F'], blend: 'source-over' },
+      { type: 'particles', emitter: 'radial', startMs: 0, count: [8, 13], lifeMs: [180, 340], speedCellsPerSec: [28, 62], gravityCellsPerSec2: 115, drag: 0.94, sizeCells: [1, 2], shape: 'streak', colors: ['#181326', '#2B1D40', '#6E4499', '#FF6B1A'], blend: 'source-over', trail: true },
+      { type: 'particles', emitter: 'coneUp', startMs: 30, count: [6, 10], lifeMs: [160, 320], speedCellsPerSec: [14, 34], gravityCellsPerSec2: -45, drag: 0.92, sizeCells: [1, 2], shape: 'pixel', colors: ['#FFD2A6', '#FF6B1A', '#3B0A0D', '#181326'], blend: 'source-over' },
+    ],
+  },
+
+
+  SPARK_OIL_BLAST: {
+    id: 'SPARK_OIL_BLAST',
+    moduleKey: 'joust-reaction/spark-oil-blast',
+    durationMs: 260,
+    pixelSnap: SAND_TO_CANVAS_SCALE,
+    hitbox: { activeStartMs: 0, activeEndMs: 110, radiusCells: 5.0, hpDamage: 16, poiseDamage: 18, knockback: 230, status: 'shock' },
+    cameraShakePx: 3.5,
+    coalesce: { bucketCells: 7, cooldownMs: 110, maxIntensity: 1.55 },
+    layers: [
+      { type: 'flashCore', shape: 'diamond', startMs: 0, durationMs: 85, startRadiusCells: 2.0, endRadiusCells: 5.2, colors: ['#FFFFFF', '#FFF68F', '#FFE838', '#8E54CC'], blend: 'lighter' },
+      { type: 'lightningArcs', startMs: 0, durationMs: 185, branchCount: [4, 6], lengthCells: [6.5, 11.0], segments: 5, jaggednessCells: 1.8, flickerHz: 30, coreColor: '#FFFFFF', midColor: '#FFE838', outerColor: '#7FA2E0', blend: 'lighter' },
+      { type: 'shockRing', startMs: 16, durationMs: 145, startRadiusCells: 2.0, endRadiusCells: 8.5, thicknessCells: 1.0, jitterCells: 0.5, colors: ['#FFFFFF', '#FFE838', '#6E4499', '#181326'], blend: 'lighter' },
+      { type: 'particles', emitter: 'radial', startMs: 0, count: [10, 15], lifeMs: [110, 230], speedCellsPerSec: [48, 92], gravityCellsPerSec2: 65, drag: 0.89, sizeCells: [1, 1], shape: 'streak', colors: ['#FFFFFF', '#FFE838', '#FF6B1A', '#8E54CC'], blend: 'lighter' },
+      { type: 'particles', emitter: 'ringEdge', startMs: 50, count: [4, 7], lifeMs: [120, 210], speedCellsPerSec: [8, 20], gravityCellsPerSec2: -32, drag: 0.91, sizeCells: [1, 2], shape: 'pixel', colors: ['#EDF4F8', '#BFD0DC', '#3A284F'], blend: 'source-over' },
+    ],
+  },
+
+
+  FUME_BURST: {
+    id: 'FUME_BURST',
+    moduleKey: 'joust-reaction/fume-burst',
+    durationMs: 310,
+    pixelSnap: SAND_TO_CANVAS_SCALE,
+    hitbox: { activeStartMs: 16, activeEndMs: 150, radiusCells: 4.0, hpDamage: 10, poiseDamage: 16, knockback: 140, status: 'corrode' },
+    cameraShakePx: 1.8,
+    coalesce: { bucketCells: 6, cooldownMs: 90, maxIntensity: 1.6 },
+    layers: [
+      { type: 'flashCore', shape: 'circle', startMs: 0, durationMs: 65, startRadiusCells: 0.8, endRadiusCells: 2.6, colors: ['#FFD2A6', '#E8FF99', '#8EFF1A'], blend: 'lighter' },
+      { type: 'shockRing', startMs: 0, durationMs: 220, startRadiusCells: 1.4, endRadiusCells: 8.2, thicknessCells: 1.4, jitterCells: 0.7, colors: ['#E8FF99', '#8EFF1A', '#52C41A', '#2B7A3D'], blend: 'lighter' },
+      { type: 'particles', emitter: 'ringEdge', startMs: 16, count: [6, 10], lifeMs: [90, 175], speedCellsPerSec: [22, 46], gravityCellsPerSec2: -25, drag: 0.9, sizeCells: [1, 1], shape: 'pixel', colors: ['#FFD2A6', '#FF6B1A', '#D9FF80'], blend: 'lighter' },
+      { type: 'particles', emitter: 'coneUp', startMs: 25, count: [6, 11], lifeMs: [150, 285], speedCellsPerSec: [12, 30], gravityCellsPerSec2: -55, drag: 0.93, sizeCells: [1, 2], shape: 'bubble', colors: ['#D9FF80', '#A8E043', '#72A82C', '#4A6B22'], blend: 'source-over' },
+    ],
+  },
+
+
+  ECLIPSE_FLASH: {
+    id: 'ECLIPSE_FLASH',
+    moduleKey: 'joust-reaction/eclipse-flash',
+    durationMs: 290,
+    pixelSnap: SAND_TO_CANVAS_SCALE,
+    hitbox: { activeStartMs: 0, activeEndMs: 120, radiusCells: 3.0, hpDamage: 9, poiseDamage: 20, knockback: 125, status: 'stagger' },
+    cameraShakePx: 1.5,
+    coalesce: { bucketCells: 6, cooldownMs: 120, maxIntensity: 1.45 },
+    layers: [
+      { type: 'flashCore', shape: 'voidCore', startMs: 0, durationMs: 210, startRadiusCells: 2.8, endRadiusCells: 0.4, colors: ['#07070C', '#181326'], rimColor: '#8E54CC', blend: 'source-over' },
+      { type: 'shockRing', startMs: 0, durationMs: 220, startRadiusCells: 2.2, endRadiusCells: 6.2, thicknessCells: 1.0, jitterCells: 0, colors: ['#FFFFFF', '#FFF4C2', '#F5C542', '#D9A31E'], blend: 'lighter' },
+      { type: 'starFlare', startMs: 0, durationMs: 230, points: 4, armLengthCells: 9.5, armWidthCells: 1.0, rotate45Random: true, colors: ['#FFFFFF', '#FFF4C2', '#F5C542'], blend: 'lighter' },
+      { type: 'particles', emitter: 'ringEdge', startMs: 20, count: [6, 9], lifeMs: [140, 265], speedCellsPerSec: [10, 24], gravityCellsPerSec2: -38, drag: 0.94, sizeCells: [1, 1], shape: 'pixel', colors: ['#FFFFFF', '#FFF4C2', '#F5C542', '#8E54CC'], blend: 'lighter' },
+    ],
+  },
+
+
+  OBSIDIAN_CRUST: {
+    id: 'OBSIDIAN_CRUST',
+    moduleKey: 'joust-reaction/obsidian-crust',
+    durationMs: 380,
+    pixelSnap: SAND_TO_CANVAS_SCALE,
+    hitbox: null,
+    cameraShakePx: 1.0,
+    coalesce: { bucketCells: 5, cooldownMs: 115, maxIntensity: 1.4 },
+    layers: [
+      { type: 'flashCore', shape: 'circle', startMs: 0, durationMs: 115, startRadiusCells: 2.2, endRadiusCells: 1.2, colors: ['#FFEE66', '#FF4500', '#4A3866', '#1C1529'], blend: 'source-over' },
+      { type: 'particles', emitter: 'coneUp', startMs: 0, count: [4, 7], lifeMs: [110, 200], speedCellsPerSec: [24, 52], gravityCellsPerSec2: 180, drag: 0.96, sizeCells: [1, 2], shape: 'shard', colors: ['#100C17', '#1C1529', '#2B203D', '#4A3866'], blend: 'source-over' },
+      { type: 'particles', emitter: 'coneUp', startMs: 16, count: [6, 11], lifeMs: [180, 360], speedCellsPerSec: [18, 40], gravityCellsPerSec2: -58, drag: 0.91, sizeCells: [1, 2], shape: 'pixel', colors: ['#FFFFFF', '#EDF4F8', '#DCE8F0', '#BFD0DC'], blend: 'source-over' },
+    ],
+  },
+};
+
+
+export const CELESTIAL_ECLIPSE_COLORS = ['#FFFFFF', '#EBF6FF', '#CFE6F7', '#FFD95A'] as const;
+
+
+export interface ActiveReactionBurst {
+  kind: ReactionBurstKind;
+  sandX: number;
+  sandY: number;
+  ownerId: number;
+  intensity: number;
+  spawnedAtMs: number;
+  seed: number;
+  isCelestial?: boolean;
+  hitEntityIds: Set<number>;
+}
+
+
+const KIND_CODE: Record<ReactionBurstKind, number> = {
+  NAPALM_POP: 1,
+  SPARK_OIL_BLAST: 2,
+  FUME_BURST: 3,
+  ECLIPSE_FLASH: 4,
+  OBSIDIAN_CRUST: 5,
+};
+
+
+export class ReactionBurstCoalescer {
+  private lastSpawnByBucket = new Map<number, number>();
+  private frameBuckets = new Map<
+    number,
+    { kind: ReactionBurstKind; sumX: number; sumY: number; count: number; ownerId: number; isCelestial: boolean }
+  >();
+  private seedCounter = 1;
+
+
+  enqueue(kind: ReactionBurstKind, sandX: number, sandY: number, ownerId: number, isCelestial = false) {
+    const cfg = REACTION_PIXELFX_CONFIGS[kind];
+    const bx = Math.floor(sandX / cfg.coalesce.bucketCells);
+    const by = Math.floor(sandY / cfg.coalesce.bucketCells);
+    const key = (KIND_CODE[kind] << 16) | ((by & 0xff) << 8) | (bx & 0xff);
+
+
+    const existing = this.frameBuckets.get(key);
+    if (existing) {
+      existing.sumX += sandX;
+      existing.sumY += sandY;
+      existing.count += 1;
+      existing.isCelestial ||= isCelestial;
+    } else {
+      this.frameBuckets.set(key, { kind, sumX: sandX, sumY: sandY, count: 1, ownerId, isCelestial });
+    }
+  }
+
+
+  flush(nowMs: number, out: ActiveReactionBurst[], maxPerFrame = 8): number {
+    let spawned = 0;
+    for (const [key, b] of this.frameBuckets) {
+      if (spawned >= maxPerFrame) break;
+      const cfg = REACTION_PIXELFX_CONFIGS[b.kind];
+      const prev = this.lastSpawnByBucket.get(key) ?? -Infinity;
+      if (nowMs - prev < cfg.coalesce.cooldownMs) continue;
+
+
+      this.lastSpawnByBucket.set(key, nowMs);
+      const intensity = Math.min(cfg.coalesce.maxIntensity, 1 + (b.count - 1) * 0.14);
+
+
+      out.push({
+        kind: b.kind,
+        sandX: Math.round(b.sumX / b.count),
+        sandY: Math.round(b.sumY / b.count),
+        ownerId: b.ownerId,
+        intensity,
+        spawnedAtMs: nowMs,
+        seed: (this.seedCounter++ * 2654435761) >>> 0,
+        isCelestial: b.isCelestial,
+        hitEntityIds: new Set(),
+      });
+      spawned++;
+    }
+    this.frameBuckets.clear();
+    return spawned;
+  }
+
+
+  reset() {
+    this.lastSpawnByBucket.clear();
+    this.frameBuckets.clear();
+  }
+}
+
+
+export function evaluateReactionBurstHit(
+  burst: ActiveReactionBurst,
+  nowMs: number,
+  targetCanvasX: number,
+  targetCanvasY: number,
+  targetRadiusCanvasPx: number
+): ReactionPixelFxConfig['hitbox'] | null {
+  const cfg = REACTION_PIXELFX_CONFIGS[burst.kind];
+  if (!cfg.hitbox) return null;
+
+
+  const age = nowMs - burst.spawnedAtMs;
+  if (age < cfg.hitbox.activeStartMs || age > cfg.hitbox.activeEndMs) return null;
+
+
+  const cx = burst.sandX * SAND_TO_CANVAS_SCALE;
+  const cy = burst.sandY * SAND_TO_CANVAS_SCALE;
+  const blastPx = cfg.hitbox.radiusCells * (1 + (burst.intensity - 1) * 0.35) * SAND_TO_CANVAS_SCALE;
+  const dx = targetCanvasX - cx;
+  const dy = targetCanvasY - cy;
+  const r = blastPx + targetRadiusCanvasPx;
+
+
+  return dx * dx + dy * dy <= r * r ? cfg.hitbox : null;
+}
+Arena Wiring Notes (JoustArena.tsx & POI-09 Egg Escape)
+* Side-Scroll Sync: When WorkbookSandMatrix scrolls sand columns leftward by dx cells during Phase 2 Egg Escape (eggStealing.ts), subtract dx from every ActiveReactionBurst.sandX so bursts stay pinned to their igniting puddles.
+* Self-Damage & Ownership: Use burst.ownerId matching breath rules (optionally apply reduced 0.25× self-damage on NAPALM_POP if a Fire / Dark hybrid detonates point-blank, while keeping Fire dragons resistant to the burn).
+* Camera Shake Pooling: Use Math.max across all bursts spawned in the same frame instead of summing, keeping huge oil-lake ignitions capped around ~3.5–4.5px.
+* Pixel Snap: When rendering BurstLayerConfig layers into the overlay pass, snap rects to Math.round(x) * 4, Math.round(y) * 4, size * 4, size * 4 so effects stay sharp against cellular sand.
+12. Two-Pass Implementation Plan & AI Studio Prompts
+Pass 1 — Palette, Element Renaming & Copy Clarity (Low Risk)
+1. Update src/game/catalogs.ts with DRAGON_ELEMENTS, METAL_INGOT_TINTS, getElementDisplayName, DUAL_ELEMENT_COMBOS, and getDualComboTag. Keep internal Slot IDs (Y-C01..Y-P02) locked.
+2. Update player-facing copy across LairDashboard.tsx, MatrixInspector.tsx, SandSpriteStage.tsx, gems (GEM-02 Ice Gem, GEM-04 Acid Gem), relics (LH-01..04), M-T04 Seraph, bosses (M-B01..08), and factions (FAC-01..05).
+3. Sync material RGB LUTs in src/simulation/WorkbookSandMatrix.ts and PixelFX recolor palettes in src/game/customJoustPixelFx.ts.
+4. Add 1px texture/shader signatures in src/game/renderSprites.ts (arcVeins on Lightning, oilGlint on Dark, alphaDither on Ghost, magmaCracks on Demon, crisp #B8B5FF rim on Star Void).
+5. Run the automated test suite and verify all P1–P13 invariants pass.
+Pass 2 — Sand Chemistry, Rare Catalysts & PixelFX Bursts
+1. Add spare-bit constants (FLAG_SUSPENDED, FLAG_ELECTRIFIED, SHADE_SHIFT) and flat O(1) REACTION_LUT to WorkbookSandMatrix.ts.
+2. Implement top-surface glint rendering (matAbove === Empty), Frost → SeaWater warm-biome meltwater, ArcaneAether zero-G suspension, bounded 12-pop/tick blast queue, and 64-cell/tick ELECTRIFY_POOL BFS.
+3. Map Y-R02 Dark to buoyant DarkShadow pitch, Y-P02 Demon to sinking Lava, Y-M02 Star Void to VoidMotes, Y-M03 Metal to MoltenSlag (+ ingot-fed tinting), and Y-M04 Dual-Element to alternating Sand A + Sand B packets.
+4. Wire REACTION_PIXELFX_CONFIGS, ReactionBurstCoalescer, and evaluateReactionBurstHit into customJoustPixelFx.ts and JoustArena.tsx (including POI-09 leftward scroll offset).
+5. Add shallow micro-pools to ENV-03 Storm Peaks and ENV-05 Pastoral Heartland, and surface getDualComboTag in Lair Tab 2 (computeBreedingGeneticsOdds).
+6. Update post-mortem Death Novas per Section 10 and re-run the automated test suite.
+Ready-to-Paste AI Studio Kickoff Prompt
+"Please implement Pass 1 of the attached Dragon Joust — Element & Falling-Sand Chemistry Specification. Keep all locked Slot IDs (Y-C01..Y-P02, GEM-01..08, ENV-01..ENV-P02), existing save keys, and Prism invariants (P1–P13) untouched. Start by inspecting src/game/catalogs.ts, src/simulation/WorkbookSandMatrix.ts, src/game/customJoustPixelFx.ts, and src/game/renderSprites.ts, apply the unified Element naming (Fire, Ice, Lightning, Acid) + updated hex ramps + copy sync checklist, and verify the automated test suite passes before we proceed to Pass 2 (reactions, spare bits, Death Novas, and REACTION_PIXELFX_CONFIGS)."
