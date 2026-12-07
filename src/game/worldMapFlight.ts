@@ -11,13 +11,21 @@
  * - 2x One-Way Ferry Rebasing (Origin Lair/Castle -> Destination Lair/Castle)
  */
 
-import { BODY_CATALOG } from './catalogs';
+import { BODY_CATALOG, FACTION_TEMPLATES } from './catalogs';
 import {
   advanceSerpentineHistory,
   createSerpentineHistory,
   SerpentinePathHistory,
 } from './renderSprites';
-import { DragonEntity, PlaneId, RiderLoadout } from './types';
+import {
+  DragonEntity,
+  FactionId,
+  FactionState,
+  LairOrCastle,
+  NpcTurnAction,
+  PlaneId,
+  RiderLoadout,
+} from './types';
 
 export type WorldFlightKind =
   | 'OUTBOUND_SORTIE'
@@ -54,6 +62,123 @@ export interface WorldMapFlightDescriptor {
   hasCargoGlint?: boolean;
   /** Total duration in seconds for single-leg flights, or per-leg for AUTO_ROUNDTRIP */
   durationSec: number;
+  factionId?: FactionId;
+  bannerHex?: string;
+  targetName?: string;
+}
+
+export interface StationedLairDragonEntry {
+  settlement: LairOrCastle;
+  dragon: DragonEntity;
+  loadout: RiderLoadout | null;
+  ownerFactionId: FactionId;
+  bannerHex: string;
+}
+
+/**
+ * Pure selector returning the first-slot dragon (`garrisonDragons[0]`) stationed at each
+ * visible settlement so every occupied lair or castle shows its lead dragon flying overhead
+ * on the World Map (excluding any dragon currently mid-flight on a cross-map sortie).
+ */
+export function getStationedFirstSlotDragonsForMap(params: {
+  visibleSettlements: LairOrCastle[];
+  factions?: Record<FactionId, FactionState>;
+  activeSettlementId?: string;
+  selectedDragon?: DragonEntity | null;
+  selectedDragonLoadout?: RiderLoadout | null;
+  activeFlights?: Array<Pick<WorldMapFlightDescriptor, 'dragon' | 'fromQ' | 'fromR'>>;
+}): StationedLairDragonEntry[] {
+  const {
+    visibleSettlements,
+    factions,
+    activeSettlementId,
+    selectedDragon,
+    selectedDragonLoadout,
+    activeFlights = [],
+  } = params;
+
+  const inFlightDragonIds = new Set<string>();
+  for (let i = 0; i < activeFlights.length; i++) {
+    inFlightDragonIds.add(activeFlights[i].dragon.id);
+  }
+
+  const result: StationedLairDragonEntry[] = [];
+  for (let i = 0; i < visibleSettlements.length; i++) {
+    const settlement = visibleSettlements[i];
+    if (!settlement.garrisonDragons || settlement.garrisonDragons.length === 0) {
+      continue;
+    }
+    const firstSlotDragon = settlement.garrisonDragons[0];
+    if (!firstSlotDragon || inFlightDragonIds.has(firstSlotDragon.id)) {
+      continue;
+    }
+
+    const ownerId = settlement.ownerFactionId;
+    const facState = factions?.[ownerId];
+    const bannerHex =
+      facState?.bannerHex ?? FACTION_TEMPLATES[ownerId]?.bannerHex ?? '#8C6216';
+
+    let loadout: RiderLoadout | null = null;
+    if (
+      settlement.id === activeSettlementId &&
+      selectedDragon?.id === firstSlotDragon.id &&
+      selectedDragonLoadout
+    ) {
+      loadout = selectedDragonLoadout;
+    } else if (facState?.knight?.loadout) {
+      loadout = facState.knight.loadout;
+    }
+
+    result.push({
+      settlement,
+      dragon: firstSlotDragon,
+      loadout,
+      ownerFactionId: ownerId,
+      bannerHex,
+    });
+  }
+
+  return result;
+}
+
+/**
+ * Converts NPC turn actions (`RAID_POI`, `CAPTURE_LAIR`, `SIEGE_SETTLEMENT`, `FERRY_REBASE`)
+ * into live back-and-forth (`AUTO_ROUNDTRIP`) world-map flight descriptors so rival NPC
+ * dragons visibly fly out from their lairs to their mission targets and back during NPC turns.
+ */
+export function buildNpcTurnFlightDescriptors(
+  actions: NpcTurnAction[],
+  plane: PlaneId = 'Mortal'
+): WorldMapFlightDescriptor[] {
+  if (plane !== 'Mortal' || !actions || actions.length === 0) {
+    return [];
+  }
+  const flights: WorldMapFlightDescriptor[] = [];
+  for (let i = 0; i < actions.length; i++) {
+    const act = actions[i];
+    if (!act.dragon) continue;
+    if (act.fromQ === act.toQ && act.fromR === act.toR) continue;
+    const bannerHex = FACTION_TEMPLATES[act.factionId]?.bannerHex ?? '#E06B3C';
+    const targetTag = act.targetName ?? 'Mission Target';
+    flights.push({
+      id: `npc-flight-${act.id}-${i}`,
+      kind: 'AUTO_ROUNDTRIP',
+      plane: 'Mortal',
+      dragon: act.dragon,
+      loadout: act.loadout ?? null,
+      fromQ: act.fromQ,
+      fromR: act.fromR,
+      toQ: act.toQ,
+      toR: act.toR,
+      label: `${act.knightName} (${act.dragon.name}) → ${targetTag}`,
+      hasCargoGlint: Boolean(act.victory),
+      durationSec: 0.95,
+      factionId: act.factionId,
+      bannerHex,
+      targetName: targetTag,
+    });
+  }
+  return flights;
 }
 
 export interface ActiveWorldMapFlight extends WorldMapFlightDescriptor {

@@ -18,6 +18,8 @@ export interface PixelFxStageProps {
   secondaryEffectId?: string;
   /** Custom dark-to-bright hex palette ramp override */
   palette?: string[];
+  /** Optional palette override for secondaryEffectId */
+  secondaryPalette?: string[];
   /** Mirror horizontally */
   flip?: boolean;
   /** Low-res internal pixel framebuffer width (default: 180) */
@@ -34,12 +36,15 @@ export interface PixelFxStageProps {
   bgHexNumber?: number | null;
   /** Optional extra parameters forwarded into createFx (e.g. rarity for POI-09) */
   effectOptions?: Record<string, unknown>;
+  /** Optional extra parameters forwarded into secondary createFx (e.g. relic element) */
+  secondaryEffectOptions?: Record<string, unknown>;
 }
 
 export const PixelFxStage: React.FC<PixelFxStageProps> = ({
   effectId,
   secondaryEffectId,
   palette,
+  secondaryPalette,
   flip = false,
   pixelWidth = 180,
   pixelHeight = 116,
@@ -48,9 +53,13 @@ export const PixelFxStage: React.FC<PixelFxStageProps> = ({
   className = 'w-full h-full pixelated',
   bgHexNumber = null,
   effectOptions,
+  secondaryEffectOptions,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const optionsKey = effectOptions ? JSON.stringify(effectOptions) : '';
+  const secondaryOptionsKey = secondaryEffectOptions ? JSON.stringify(secondaryEffectOptions) : '';
+  const paletteKey = palette ? palette.join(',') : '';
+  const secondaryPaletteKey = secondaryPalette ? secondaryPalette.join(',') : '';
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -95,10 +104,16 @@ export const PixelFxStage: React.FC<PixelFxStageProps> = ({
     const spawnSecondary = (): PixelFxInstance | null => {
       if (!secondaryEffectId) return null;
       const mod = getPixelFxModule(secondaryEffectId);
-      return createFx(mod, {
+      const opts: Record<string, any> = {
+        ...(secondaryEffectOptions || {}),
         x: Math.round(pixelWidth * 0.5),
-        y: Math.round(pixelHeight * 0.65),
-      });
+        y: Math.round(pixelHeight * 0.55),
+        flip,
+      };
+      if (secondaryPalette && secondaryPalette.length > 0) {
+        opts.palette = secondaryPalette;
+      }
+      return createFx(mod, opts);
     };
 
     let primaryFx = spawnPrimary();
@@ -146,10 +161,12 @@ export const PixelFxStage: React.FC<PixelFxStageProps> = ({
     effectId,
     flip,
     optionsKey,
-    palette,
+    paletteKey,
     pixelHeight,
     pixelWidth,
     secondaryEffectId,
+    secondaryOptionsKey,
+    secondaryPaletteKey,
     triggerKey,
   ]);
 

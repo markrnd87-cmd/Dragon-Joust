@@ -37,6 +37,7 @@ import {
   NOBLE_AURA_PIXELFX,
   WEAPON_PIXELFX,
 } from '../game/pixelfxMaps';
+import { getGemElementPalette } from '../game/customJoustPixelFx';
 import {
   advanceSerpentineHistory,
   createSerpentineHistory,
@@ -847,16 +848,27 @@ export const SandRoyalPortraitStage: React.FC<SandRoyalPortraitStageProps> = ({
     const fxImg = fxCtx ? fxCtx.createImageData(fxW, fxH) : null;
     const sand = new WorkbookSandMatrix(fxW, fxH, 905);
 
+    const relicElement = loadout.leftHandElement;
+    const relicPalette = getGemElementPalette(relicElement);
+    const relicHex =
+      Object.values(GEM_CATALOG).find((g) => g.element === relicElement)?.hex ?? '#38bdf8';
     const fxId = isHostage
       ? 'shadow/hex-sigil'
-      : loadout.equippedCrownId || royal?.rank === 'BIO-04'
-      ? 'holy/halo'
       : LEFT_HAND_PIXELFX[loadout.leftHandForm];
 
-    let bgFx = createFx(getPixelFxModule(fxId), {
-      x: Math.round(fxW * 0.5),
-      y: Math.round(fxH * 0.52),
-    });
+    const spawnBgFx = () =>
+      createFx(getPixelFxModule(fxId), {
+        x: Math.round(fxW * 0.5),
+        y: Math.round(fxH * 0.52),
+        ...(isHostage
+          ? {}
+          : {
+              element: relicElement,
+              palette: relicPalette,
+            }),
+      });
+
+    let bgFx = spawnBgFx();
 
     let animId = 0;
     let t = 0;
@@ -985,6 +997,73 @@ export const SandRoyalPortraitStage: React.FC<SandRoyalPortraitStageProps> = ({
         }
       }
 
+      // Left-Hand Elemental Relic sprite in selected element color
+      if (!isHostage) {
+        const lx = cx - 9;
+        const ly = cy - 2 + Math.round(Math.sin(t * 3.2) * 1.2);
+        const relicCol = hex(relicHex) >>> 0;
+        const relicRimHex =
+          loadout.leftHandMaterial === 'MAT-01'
+            ? '#d97706'
+            : loadout.leftHandMaterial === 'MAT-03'
+            ? '#facc15'
+            : loadout.leftHandMaterial === 'MAT-04'
+            ? '#e7e5e4'
+            : '#cbd5e1';
+        const relicRimCol = hex(relicRimHex) >>> 0;
+        const relicCoreCol = hex('#ffffff') >>> 0;
+
+        if (loadout.leftHandForm === 'LH-01') {
+          // Elemental Ward Shield
+          for (let sy = -3; sy <= 3; sy++) {
+            for (let sx = -2; sx <= 2; sx++) {
+              const isEdge = Math.abs(sx) === 2 || Math.abs(sy) === 3;
+              sand.stampSpritePixel(
+                lx + sx,
+                ly + sy,
+                CellMat.RelicWard,
+                isEdge ? relicRimCol : relicCol,
+                CELL_OWNER_PLAYER
+              );
+            }
+          }
+          sand.stampSpritePixel(lx, ly, CellMat.RelicWard, relicCoreCol, CELL_OWNER_PLAYER);
+        } else if (loadout.leftHandForm === 'LH-02') {
+          // Orbiting Elemental Focus Orbs
+          for (let k = 0; k < 3; k++) {
+            const ang = t * 3.4 + (k * Math.PI * 2) / 3;
+            const ox = lx + Math.round(Math.cos(ang) * 4);
+            const oy = ly - 2 + Math.round(Math.sin(ang) * 3);
+            sand.stampSpritePixel(ox, oy, CellMat.RelicWard, relicCol, CELL_OWNER_PLAYER);
+            sand.stampSpritePixel(ox + 1, oy, CellMat.RelicWard, relicCol, CELL_OWNER_PLAYER);
+            sand.stampSpritePixel(ox, oy - 1, CellMat.RelicWard, relicCoreCol, CELL_OWNER_PLAYER);
+          }
+        } else if (loadout.leftHandForm === 'LH-03') {
+          // Elemental Staff
+          for (let sy = -6; sy <= 5; sy++) {
+            sand.stampSpritePixel(lx, ly + sy, CellMat.GearGold, relicRimCol, CELL_OWNER_PLAYER);
+          }
+          for (let sy = -8; sy <= -6; sy++) {
+            for (let sx = -1; sx <= 1; sx++) {
+              sand.stampSpritePixel(lx + sx, ly + sy, CellMat.RelicWard, relicCol, CELL_OWNER_PLAYER);
+            }
+          }
+          sand.stampSpritePixel(lx, ly - 7, CellMat.RelicWard, relicCoreCol, CELL_OWNER_PLAYER);
+        } else {
+          // Elemental Javelin Bolt
+          for (let i = -4; i <= 5; i++) {
+            sand.stampSpritePixel(
+              lx + Math.round(i * 0.4),
+              ly - i,
+              CellMat.RelicWard,
+              i >= 1 ? relicCol : relicRimCol,
+              CELL_OWNER_PLAYER
+            );
+          }
+          sand.stampSpritePixel(lx + 2, ly - 5, CellMat.RelicWard, relicCoreCol, CELL_OWNER_PLAYER);
+        }
+      }
+
       // Hostage iron dungeon bars overlay if captive
       if (isHostage) {
         const barCol = hex('#475569') >>> 0;
@@ -1005,10 +1084,7 @@ export const SandRoyalPortraitStage: React.FC<SandRoyalPortraitStageProps> = ({
       sand.step(dt);
       bgFx.update(dt);
       if (bgFx.done()) {
-        bgFx = createFx(getPixelFxModule(fxId), {
-          x: Math.round(fxW * 0.5),
-          y: Math.round(fxH * 0.52),
-        });
+        bgFx = spawnBgFx();
       }
 
       if (fxCtx && fxImg) {

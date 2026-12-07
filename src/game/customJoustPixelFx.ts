@@ -1137,8 +1137,19 @@ export function createCustomBreathPixelFxModule(
 // 6. CUSTOM LEFT-HAND RELIC, NOBLE AURA & RIDER WEAPON PIXELFX MODULES
 // ============================================================================
 
-export function createCustomRelicPixelFxModule(form: LeftHandFormId): PixelFxModule {
-  const defaultPal = [
+export const GEM_ELEMENT_PALETTES: Record<GemElement, string[]> = {
+  Fire: [
+    '#450a0a',
+    '#7f1d1d',
+    '#b91c1c',
+    '#dc2626',
+    '#f97316',
+    '#fb923c',
+    '#facc15',
+    '#fef08a',
+    '#ffffff',
+  ],
+  Frost: [
     '#082f49',
     '#0c4a6e',
     '#0369a1',
@@ -1148,8 +1159,80 @@ export function createCustomRelicPixelFxModule(form: LeftHandFormId): PixelFxMod
     '#bae6fd',
     '#e0f2fe',
     '#ffffff',
-  ];
+  ],
+  Lightning: [
+    '#1e1b4b',
+    '#312e81',
+    '#854d0e',
+    '#ca8a04',
+    '#eab308',
+    '#facc15',
+    '#fde047',
+    '#fef9c3',
+    '#ffffff',
+  ],
+  Venom: [
+    '#052e16',
+    '#14532d',
+    '#166534',
+    '#15803d',
+    '#22c55e',
+    '#84cc16',
+    '#bef264',
+    '#ecfccb',
+    '#ffffff',
+  ],
+  Holy: [
+    '#451a03',
+    '#78350f',
+    '#b45309',
+    '#d97706',
+    '#f59e0b',
+    '#fcd34d',
+    '#fde68a',
+    '#fef3c7',
+    '#ffffff',
+  ],
+  Dark: [
+    '#090512',
+    '#2e1065',
+    '#4c1d95',
+    '#6b21a8',
+    '#9333ea',
+    '#a855f7',
+    '#c084fc',
+    '#e9d5ff',
+    '#ffffff',
+  ],
+  Arcane: [
+    '#172554',
+    '#1e3a8a',
+    '#1d4ed8',
+    '#2563eb',
+    '#3b82f6',
+    '#60a5fa',
+    '#93c5fd',
+    '#dbeafe',
+    '#ffffff',
+  ],
+  Ghost: [
+    '#0f172a',
+    '#1e293b',
+    '#334155',
+    '#475569',
+    '#64748b',
+    '#94a3b8',
+    '#cbd5e1',
+    '#e2e8f0',
+    '#ffffff',
+  ],
+};
 
+export function getGemElementPalette(element: GemElement): string[] {
+  return GEM_ELEMENT_PALETTES[element] ?? GEM_ELEMENT_PALETTES.Arcane;
+}
+
+export function createCustomRelicPixelFxModule(form: LeftHandFormId): PixelFxModule {
   return {
     meta: {
       name: `Dragon Joust Relic (${form})`,
@@ -1162,15 +1245,19 @@ export function createCustomRelicPixelFxModule(form: LeftHandFormId): PixelFxMod
       fps: 30,
       bg: 'dark',
       options: {
-        palette: defaultPal,
         element: 'Arcane' as GemElement,
         seed: 29,
       },
     },
 
     create(o: Record<string, any>) {
-      const C = fit(o.palette ?? defaultPal, 9);
       const element: GemElement = o.element ?? 'Arcane';
+      const C = fit(
+        Array.isArray(o.palette) && o.palette.length > 0
+          ? o.palette
+          : getGemElementPalette(element),
+        9
+      );
       const elemMat = gemElementToCellMat(element);
       let t = 0;
       let sandTick = 0.04;

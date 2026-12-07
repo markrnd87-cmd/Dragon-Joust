@@ -12,6 +12,7 @@ import {
 import { LairDashboard, LairDashboardTabId } from './components/LairDashboard';
 import { MatrixInspector } from './components/MatrixInspector';
 import { TitleScreen } from './components/TitleScreen';
+import { VsCampaignSetupModal } from './components/VsCampaignSetupModal';
 import { WorldHexMap } from './components/WorldHexMap';
 import {
   ARMOUR_CATALOG,
@@ -28,6 +29,8 @@ import {
   buildDynamicPlanarGarrison,
   buildOrderedGauntletWaves,
   calculateDragonMaxHp,
+  calculateHexDistance,
+  calculateReturnHexRange,
   createDeterministicRng,
   grantDragonXp,
   regurgitateMonsterIntoSettlement,
@@ -66,7 +69,10 @@ import {
   generateInfiniteArenaStage,
   generateRandomDragonAndRider,
 } from './game/infiniteDragons';
-import { WorldMapFlightDescriptor } from './game/worldMapFlight';
+import {
+  buildNpcTurnFlightDescriptors,
+  WorldMapFlightDescriptor,
+} from './game/worldMapFlight';
 import {
   BIOME_EGG_LAIR_SETUPS,
   createBiomeEggPoiConfig,
@@ -86,6 +92,7 @@ export default function App() {
     return 'TITLE';
   });
   const [isPaused, setIsPaused] = useState(false);
+  const [showVsSetup, setShowVsSetup] = useState(false);
   const [arenaSession, setArenaSession] = useState<ArenaSessionConfig | null>(null);
   const [arenaTargetRef, setArenaTargetRef] = useState<
     | { kind: 'POI'; poiId: string }
@@ -110,6 +117,7 @@ export default function App() {
     onMidpoint?: () => void;
     onComplete: () => void;
   } | null>(null);
+  const [activeNpcFlights, setActiveNpcFlights] = useState<WorldMapFlightDescriptor[]>([]);
   const flightIdSeqRef = useRef(0);
 
   const launchMapFlight = (
@@ -135,17 +143,36 @@ export default function App() {
   };
 
   const handleFlightComplete = (flightId: string) => {
-    if (!activeMapFlight || activeMapFlight.descriptor.id !== flightId) return;
-    const finish = activeMapFlight.onComplete;
-    setActiveMapFlight(null);
-    finish();
+    if (activeMapFlight && activeMapFlight.descriptor.id === flightId) {
+      const finish = activeMapFlight.onComplete;
+      setActiveMapFlight(null);
+      finish();
+      return;
+    }
+    setActiveNpcFlights((prev) =>
+      prev.some((f) => f.id === flightId) ? prev.filter((f) => f.id !== flightId) : prev
+    );
   };
 
   const handleSkipMapFlight = () => {
-    if (!activeMapFlight) return;
-    const finish = activeMapFlight.onComplete;
-    setActiveMapFlight(null);
-    finish();
+    if (activeMapFlight) {
+      const finish = activeMapFlight.onComplete;
+      setActiveMapFlight(null);
+      finish();
+    }
+    if (activeNpcFlights.length > 0) {
+      setActiveNpcFlights([]);
+    }
+  };
+
+  const handleEndTurnDay = () => {
+    const nextWorld = advanceWorldTurn(world);
+    setWorld(nextWorld);
+    const npcFlights = buildNpcTurnFlightDescriptors(
+      nextWorld.lastNpcActions ?? [],
+      nextWorld.activePlaneView
+    );
+    setActiveNpcFlights(npcFlights);
   };
 
   // Sync document.body.dataset.state with Game Shell state machine
@@ -181,6 +208,25 @@ export default function App() {
   const handleStartCampaign = () => {
     setIsPaused(false);
     setLastOutcomeSummary(null);
+    setShowVsSetup(false);
+    if (world.campaignMode === 'VS_CAMPAIGN') {
+      setWorld(createInitialWorldState());
+    }
+    setActiveLayer('WORLD_MAP');
+  };
+
+  const handleOpenVsCampaignSetup = () => {
+    setIsPaused(false);
+    setShowVsSetup(true);
+  };
+
+  const handleLaunchVsCampaign = (generatedWorld: WorldState) => {
+    setWorld(generatedWorld);
+    setShowVsSetup(false);
+    setIsPaused(false);
+    setLastOutcomeSummary(null);
+    setActiveMapFlight(null);
+    setActiveNpcFlights([]);
     setActiveLayer('WORLD_MAP');
   };
 
@@ -765,42 +811,119 @@ export default function App() {
   // 2x Ferry One-Way Rebasing between owned Lairs/Castles (Section 6.2 & P8)
   const handleFerryRebaseDragon = (targetSettlement: LairOrCastle, dragonId: string) => {
     if (activeMapFlight) return;
+    if (targetSettlement.ownerFactionId !== 'PLAYER') return;
+    const originSettlement = activeSettlement;
+    if (targetSettlement.id === originSettlement.id) return;
+    if (targetSettlement.plane !== originSettlement.plane) return;
+
     const cap = LAIR_ARCHETYPE_CATALOG[targetSettlement.archetypeId].maxDragons;
     if (targetSettlement.garrisonDragons.length >= cap) return;
-    const dragon = activeSettlement.garrisonDragons.find((d) => d.id === dragonId);
-    if (!dragon) return;
-    const originSettlement = activeSettlement;
-    const bondedRoyal = originSettlement.royalCourt.find((r) => r.id === dragon.bondedRoyalId);
-    const ferryLoadout = bondedRoyal ? bondedRoyal.loadout : world.factions.PLAYER.knight.loadout;
+    const dragon = originSettlement.garrisonDragons.find((d) => d.id === dragonId);
+    if (!dragon || dragon.hasFlownThisTurn) return;
+
+    const bondedRoyal = originSettlement.royalCourt.find((r) => r.id === dragon.bondedRoyalId) ?? null;
+    const isKnightSlot =
+      !bondedRoyal &&
+      originSettlement.garrisonDragons[originSettlement.garrisonDragons.length - 1]?.id === dragon.id &&
+      world.factions.PLAYER.knight.stationedSettlementId === originSettlement.id;
+    const ferryLoadout = bondedRoyal
+      ? bondedRoyal.loadout
+      : isKnightSlot
+      ? world.factions.PLAYER.knight.loadout
+      : null;
+
+    const hasCrownOfWest = world.crowns.some(
+      (c) =>
+        c.id === 'crown-west' &&
+        (c.location.type === 'WORN' || c.location.type === 'VAULT') &&
+        c.location.factionId === 'PLAYER'
+    );
+    const hasCrownOfSouth = world.crowns.some(
+      (c) =>
+        c.id === 'crown-south' &&
+        (c.location.type === 'WORN' || c.location.type === 'VAULT') &&
+        c.location.factionId === 'PLAYER'
+    );
+    const ferryRange =
+      calculateReturnHexRange(dragon, ferryLoadout, hasCrownOfWest, hasCrownOfSouth) * 2;
+    const dist = calculateHexDistance(
+      originSettlement.hexQ,
+      originSettlement.hexR,
+      targetSettlement.hexQ,
+      targetSettlement.hexR
+    );
+    if (dist > ferryRange) return;
+
+    const stayAtOriginInDashboard =
+      activeLayer === 'LAIR_DASHBOARD' && originSettlement.garrisonDragons.length > 1;
 
     const commitFerryRebase = () => {
-      setWorld((prev) => ({
-        ...prev,
-        selectedSettlementId: targetSettlement.id,
-        selectedDragonId: dragon.id,
-        settlements: prev.settlements.map((s) => {
-          if (s.id === originSettlement.id) {
-            return {
-              ...s,
-              garrisonDragons: s.garrisonDragons.filter((d) => d.id !== dragonId),
-            };
-          }
-          if (s.id === targetSettlement.id) {
-            return {
-              ...s,
-              garrisonDragons: [
-                ...s.garrisonDragons,
-                { ...dragon, hasFlownThisTurn: true },
-              ],
-            };
-          }
-          return s;
-        }),
-        combatLog: [
-          `Day ${prev.day} 2x Ferry Rebase: ${dragon.name} rebased from ${originSettlement.name} to ${targetSettlement.name}.`,
-          ...prev.combatLog,
-        ],
-      }));
+      setWorld((prev) => {
+        const originNow = prev.settlements.find((s) => s.id === originSettlement.id);
+        const remainingOriginDragons = originNow
+          ? originNow.garrisonDragons.filter((d) => d.id !== dragonId)
+          : [];
+        const moveKnightToTarget =
+          prev.factions.PLAYER.knight.stationedSettlementId === originSettlement.id &&
+          (isKnightSlot || remainingOriginDragons.length === 0);
+
+        const nextSelectedSettlementId =
+          stayAtOriginInDashboard && remainingOriginDragons.length > 0
+            ? originSettlement.id
+            : targetSettlement.id;
+        const nextSelectedDragonId =
+          nextSelectedSettlementId === originSettlement.id
+            ? remainingOriginDragons[0]?.id ?? dragon.id
+            : dragon.id;
+
+        return {
+          ...prev,
+          selectedSettlementId: nextSelectedSettlementId,
+          selectedDragonId: nextSelectedDragonId,
+          factions: moveKnightToTarget
+            ? {
+                ...prev.factions,
+                PLAYER: {
+                  ...prev.factions.PLAYER,
+                  knight: {
+                    ...prev.factions.PLAYER.knight,
+                    stationedSettlementId: targetSettlement.id,
+                  },
+                },
+              }
+            : prev.factions,
+          settlements: prev.settlements.map((s) => {
+            if (s.id === originSettlement.id) {
+              return {
+                ...s,
+                garrisonDragons: s.garrisonDragons.filter((d) => d.id !== dragonId),
+                royalCourt: bondedRoyal
+                  ? s.royalCourt.filter((r) => r.id !== bondedRoyal.id)
+                  : s.royalCourt,
+              };
+            }
+            if (s.id === targetSettlement.id) {
+              return {
+                ...s,
+                garrisonDragons: [
+                  ...s.garrisonDragons,
+                  { ...dragon, hasFlownThisTurn: true },
+                ],
+                royalCourt: bondedRoyal
+                  ? [...s.royalCourt, bondedRoyal]
+                  : s.royalCourt,
+              };
+            }
+            return s;
+          }),
+          combatLog: [
+            `Day ${prev.day} 2x Ferry Rebase: ${dragon.name}${
+              bondedRoyal ? ` & ${bondedRoyal.name}` : ''
+            } rebased from ${originSettlement.name} to ${targetSettlement.name} (${dist}h).`,
+            ...prev.combatLog,
+          ],
+        };
+      });
     };
 
     if (
@@ -818,7 +941,7 @@ export default function App() {
           toQ: targetSettlement.hexQ,
           toR: targetSettlement.hexR,
           dragon,
-          loadout: ferryLoadout,
+          loadout: ferryLoadout ?? world.factions.PLAYER.knight.loadout,
           durationSec: 1.15,
           label: `${dragon.name} ferrying to ${targetSettlement.name}`,
         },
@@ -1632,6 +1755,7 @@ export default function App() {
       {activeLayer === 'TITLE' && (
         <TitleScreen
           onStartGame={handleStartCampaign}
+          onStartVsCampaign={handleOpenVsCampaignSetup}
           onStartInfiniteMode={handleStartInfiniteMode}
         />
       )}
@@ -1643,9 +1767,11 @@ export default function App() {
           selectedDragon={selectedDragon}
           selectedDragonLoadout={selectedDragonLoadout}
           activeFlight={activeMapFlight?.descriptor ?? null}
-          onSelectPlane={(plane: PlaneId) =>
-            setWorld((prev) => ({ ...prev, activePlaneView: plane }))
-          }
+          activeFlights={activeNpcFlights}
+          onSelectPlane={(plane: PlaneId) => {
+            setActiveNpcFlights([]);
+            setWorld((prev) => ({ ...prev, activePlaneView: plane }));
+          }}
           onSelectSettlement={(settlementId: string) =>
             setWorld((prev) => {
               const target = prev.settlements.find((s) => s.id === settlementId);
@@ -1669,7 +1795,8 @@ export default function App() {
             setActiveLayer('LAIR_DASHBOARD');
           }}
           onOpenMatrixInspector={() => setActiveLayer('MATRIX_INSPECTOR')}
-          onEndTurnDay={() => setWorld((prev) => advanceWorldTurn(prev))}
+          onOpenVsSetup={handleOpenVsCampaignSetup}
+          onEndTurnDay={handleEndTurnDay}
           onFlightMidpoint={handleFlightMidpoint}
           onFlightComplete={handleFlightComplete}
           onSkipFlight={handleSkipMapFlight}
@@ -1855,6 +1982,58 @@ export default function App() {
                 className="dj-pennant-spear dj-pennant-brass text-xs"
               >
                 Continue
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* VS Campaign Procedural Map & Rival NPC Setup Chamber */}
+      {showVsSetup && (
+        <VsCampaignSetupModal
+          initialSeed={world.campaignMode === 'VS_CAMPAIGN' ? world.seed : undefined}
+          initialNpcFactions={world.activeNpcFactionIds}
+          onLaunch={handleLaunchVsCampaign}
+          onCancel={() => setShowVsSetup(false)}
+        />
+      )}
+
+      {/* VS Campaign Grand Victory / Defeat Modal */}
+      {world.victoryState && activeLayer === 'WORLD_MAP' && !showVsSetup && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(11, 9, 8, 0.9)' }}
+        >
+          <div className="w-full max-w-md p-6 dj-panel space-y-5 text-center">
+            <div>
+              <span className="dj-header-label text-xs block">
+                VS CAMPAIGN · DAY {world.day} · SEED #{world.seed}
+              </span>
+              <h2 className="dj-title-crest text-2xl text-[#FCE49C] mt-1">
+                {world.victoryState.won ? 'IMPERIAL VICTORY' : 'CAMPAIGN DEFEAT'}
+              </h2>
+            </div>
+
+            <p className="text-sm text-[#F4EDE0] leading-relaxed">
+              {world.victoryState.reason}
+            </p>
+
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={handleOpenVsCampaignSetup}
+                className="dj-pennant-spear dj-pennant-brass text-xs"
+              >
+                New VS Map
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setWorld((prev) => ({ ...prev, victoryState: null }));
+                  setActiveLayer('TITLE');
+                }}
+                className="dj-pennant-spear dj-pennant-slate text-xs"
+              >
+                Title Screen
               </button>
             </div>
           </div>

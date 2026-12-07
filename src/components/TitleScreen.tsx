@@ -30,11 +30,13 @@ import {
 
 interface TitleScreenProps {
   onStartGame: () => void;
+  onStartVsCampaign: () => void;
   onStartInfiniteMode: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   onStartGame,
+  onStartVsCampaign,
   onStartInfiniteMode,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -45,6 +47,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         onStartGame();
+      } else if (e.key === 'v' || e.key === 'V') {
+        e.preventDefault();
+        onStartVsCampaign();
       } else if (e.key === 'i' || e.key === 'I') {
         e.preventDefault();
         onStartInfiniteMode();
@@ -52,7 +57,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onStartGame, onStartInfiniteMode]);
+  }, [onStartGame, onStartVsCampaign, onStartInfiniteMode]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -362,6 +367,20 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             className="dj-pennant-spear dj-pennant-brass px-5 py-2 text-xs"
           >
             <span>1P Campaign [Enter]</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="start-vs-campaign-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              e.currentTarget.blur();
+              onStartVsCampaign();
+            }}
+            className="dj-pennant-spear dj-pennant-sky px-5 py-2 text-xs"
+            title="Procedural random hex world against 2 rival NPC Dragon Knights with dedicated mainlands, 4 cardinal Noble realms, and evenly scattered POIs"
+          >
+            <span>VS Campaign [V]</span>
           </button>
 
           <button

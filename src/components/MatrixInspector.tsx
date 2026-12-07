@@ -17,9 +17,11 @@ import {
   DRAGON_COLOR_PIXELFX,
   getDragonBreathPixelFxId,
   getPixelFxModule,
+  LEFT_HAND_PIXELFX,
   PIXELFX_CATEGORIES,
   PIXELFX_EFFECTS,
 } from '../game/pixelfxMaps';
+import { getGemElementPalette } from '../game/customJoustPixelFx';
 import {
   advanceSerpentineHistory,
   createSerpentineHistory,
@@ -363,7 +365,18 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
               <div className="h-28 w-full dj-inset overflow-hidden">
                 <PixelFxStage
                   effectId={activeSandboxFxId}
-                  palette={useDragonPalette ? dragonPfx.palette : undefined}
+                  palette={
+                    activeSandboxFxId.startsWith('joust-ability/lh0')
+                      ? getGemElementPalette(loadout.leftHandElement)
+                      : useDragonPalette
+                      ? dragonPfx.palette
+                      : undefined
+                  }
+                  effectOptions={
+                    activeSandboxFxId.startsWith('joust-ability/lh0')
+                      ? { element: loadout.leftHandElement }
+                      : undefined
+                  }
                   flip={flipPreview}
                   pixelWidth={activeSandboxFxId.startsWith('joust-poi/') ? 76 : 220}
                   pixelHeight={activeSandboxFxId.startsWith('joust-poi/') ? 48 : 116}
@@ -668,7 +681,14 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
                     <button
                       key={lh.id}
                       type="button"
-                      onClick={() => onUpdateRiderLoadout({ leftHandForm: lh.id as LeftHandFormId })}
+                      onClick={() => {
+                        const form = lh.id as LeftHandFormId;
+                        onUpdateRiderLoadout({ leftHandForm: form });
+                        setSelectedCategory('joust-ability');
+                        setSyncWithDragonElement(false);
+                        setCustomFxId(LEFT_HAND_PIXELFX[form]);
+                        setReplayTrigger((n) => n + 1);
+                      }}
                       className={`px-2 py-0.5 dj-plate-notched cursor-pointer ${
                         loadout.leftHandForm === lh.id
                           ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
@@ -685,7 +705,13 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
                       <button
                         key={el}
                         type="button"
-                        onClick={() => onUpdateRiderLoadout({ leftHandElement: el as GemElement })}
+                        onClick={() => {
+                          onUpdateRiderLoadout({ leftHandElement: el as GemElement });
+                          setSelectedCategory('joust-ability');
+                          setSyncWithDragonElement(false);
+                          setCustomFxId(LEFT_HAND_PIXELFX[loadout.leftHandForm]);
+                          setReplayTrigger((n) => n + 1);
+                        }}
                         className={`px-1.5 py-0.5 dj-plate-notched cursor-pointer ${
                           loadout.leftHandElement === el
                             ? 'border-[#FCE49C] text-[#FCE49C] font-bold'

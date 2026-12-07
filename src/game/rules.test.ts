@@ -3943,11 +3943,402 @@ test('Suite 31 — 4-Colour Grey Dragon Bodies (All 4 Common + All 4 Noble) & He
   }
 });
 
+test('VS Campaign Mode: Procedural World Map Generator (>=10 Hex Separation, Mainlands, Cardinal Realms, Even-Random POIs) & Symmetrical NPC AI', async () => {
+  const { createVsCampaignWorldState, VS_CAMPAIGN_MIN_START_SEPARATION } = await import('./worldGenerator');
+  const { advanceWorldTurn } = await import('./worldInit');
 
+  const testSeeds = [101, 20261207, 40409, 777123, 88842, 991991, 1337, 54321, 90001, 314159];
+  const poiSignatures = new Set<string>();
+  const biomeSignatures = new Set<string>();
 
+  for (const seed of testSeeds) {
+    const world = createVsCampaignWorldState({
+      seed,
+      npcFactions: ['FAC-01', 'FAC-04'],
+    });
 
+    assert.equal(world.campaignMode, 'VS_CAMPAIGN');
+    assert.deepEqual(world.activeNpcFactionIds, ['FAC-01', 'FAC-04']);
+    assert.ok(world.proceduralMap, `Seed ${seed} produces proceduralMap metadata`);
 
+    const contenders = ['PLAYER', 'FAC-01', 'FAC-04'] as const;
+    // Active vs eliminated factions
+    for (const fid of contenders) {
+      assert.equal(world.factions[fid].eliminated, false, `${fid} is active in VS Campaign`);
+    }
+    for (const inactive of ['FAC-02', 'FAC-03', 'FAC-05', 'FAC-06', 'FAC-07'] as const) {
+      assert.equal(world.factions[inactive].eliminated, true, `${inactive} is inactive in 2-NPC VS Campaign`);
+    }
 
+    // 1. All 3 starting lairs must be strictly >= 10 hexes apart pairwise
+    const starts = contenders.map((fid) => {
+      const pos = world.proceduralMap!.startingPositions[fid];
+      assert.ok(pos, `Starting position exists for ${fid} on seed ${seed}`);
+      return pos;
+    });
 
+    for (let i = 0; i < starts.length; i++) {
+      for (let j = i + 1; j < starts.length; j++) {
+        const dist = calculateHexDistance(starts[i].q, starts[i].r, starts[j].q, starts[j].r);
+        assert.ok(
+          dist >= VS_CAMPAIGN_MIN_START_SEPARATION,
+          `Seed ${seed}: Start separation between ${contenders[i]} and ${contenders[j]} is ${dist} (must be >= 10)`
+        );
+      }
+    }
+    assert.ok(
+      world.proceduralMap!.minStartSeparation >= 10,
+      `Seed ${seed}: recorded minStartSeparation (${world.proceduralMap!.minStartSeparation}) >= 10`
+    );
 
+    // 2. Dedicated mainland per player with semi-random biome diversity
+    const tiles = Object.values(world.proceduralMap!.tiles);
+    for (let mIdx = 0; mIdx < 3; mIdx++) {
+      const mainlandTiles = tiles.filter((t) => t.mainlandIndex === mIdx && !t.isSeaChannel);
+      assert.ok(
+        mainlandTiles.length >= 25,
+        `Seed ${seed}: Mainland ${mIdx} has ${mainlandTiles.length} organic land hexes (>= 25)`
+      );
+      const distinctBiomes = new Set(mainlandTiles.map((t) => t.environmentId));
+      assert.ok(
+        distinctBiomes.size >= 2,
+        `Seed ${seed}: Mainland ${mIdx} has semi-random multi-biome variety (${distinctBiomes.size} biomes)`
+      );
+    }
 
+    // 3. Cardinal Noble Realms placed in true North / East / South / West directions
+    const axialToXY = (q: number, r: number) => ({
+      x: Math.sqrt(3) * q + (Math.sqrt(3) / 2) * r,
+      y: 1.5 * r,
+    });
+    const cardinalCheck: Array<{ realm: 'North' | 'East' | 'South' | 'West'; check: (x: number, y: number) => boolean }> = [
+      { realm: 'North', check: (x, y) => y < -10 && Math.abs(x) < Math.abs(y) * 0.4 },
+      { realm: 'South', check: (x, y) => y > 10 && Math.abs(x) < Math.abs(y) * 0.4 },
+      { realm: 'East', check: (x, y) => x > 10 && Math.abs(y) < Math.abs(x) * 0.4 },
+      { realm: 'West', check: (x, y) => x < -10 && Math.abs(y) < Math.abs(x) * 0.4 },
+    ];
+    for (const { realm, check } of cardinalCheck) {
+      const nobleCastle = world.settlements.find(
+        (s) => s.plane === 'Mortal' && s.cardinalRealm === realm && s.archetypeId === 'LAIR-07'
+      );
+      const nobleLair = world.settlements.find(
+        (s) => s.plane === 'Mortal' && s.cardinalRealm === realm && s.archetypeId === 'LAIR-06'
+      );
+      assert.ok(nobleCastle, `Seed ${seed}: ${realm} Cardinal Noble Castle (LAIR-07) exists`);
+      assert.ok(nobleLair, `Seed ${seed}: ${realm} Cardinal Noble Breeding Lair (LAIR-06) exists`);
+      const xy = axialToXY(nobleCastle!.hexQ, nobleCastle!.hexR);
+      assert.ok(
+        check(xy.x, xy.y),
+        `Seed ${seed}: ${realm} Castle sits in true ${realm} cardinal direction (x=${xy.x.toFixed(1)}, y=${xy.y.toFixed(1)})`
+      );
+    }
+
+    // 4. Even-yet-random POI placement: balanced per mainland, zero overlap with settlements or other POIs
+    const mortalSettlementKeys = new Set(
+      world.settlements.filter((s) => s.plane === 'Mortal').map((s) => `${s.hexQ},${s.hexR}`)
+    );
+    const mortalPois = world.pois.filter((p) => p.plane === 'Mortal');
+    const seenPoiKeys = new Set<string>();
+    const poisPerMainland = [0, 0, 0];
+
+    for (const poi of mortalPois) {
+      const k = `${poi.hexQ},${poi.hexR}`;
+      assert.equal(seenPoiKeys.has(k), false, `Seed ${seed}: No duplicate POI at ${k}`);
+      assert.equal(mortalSettlementKeys.has(k), false, `Seed ${seed}: POI at ${k} does not overlap a settlement`);
+      seenPoiKeys.add(k);
+      const tile = world.proceduralMap!.tiles[k];
+      if (tile && tile.mainlandIndex !== undefined && tile.mainlandIndex >= 0 && tile.mainlandIndex < 3) {
+        poisPerMainland[tile.mainlandIndex]++;
+      }
+    }
+
+    for (let mIdx = 0; mIdx < 3; mIdx++) {
+      assert.ok(
+        poisPerMainland[mIdx] >= 5,
+        `Seed ${seed}: Mainland ${mIdx} received ${poisPerMainland[mIdx]} evenly distributed POIs (>= 5)`
+      );
+    }
+
+    // Verify P2 Crown uniqueness on generated map
+    assert.equal(verifyCrownUniqueness(world.crowns), true, `Seed ${seed}: P2 Crown uniqueness invariant holds`);
+
+    // Track procedural layout uniqueness across seeds
+    poiSignatures.add(
+      mortalPois
+        .slice(0, 12)
+        .map((p) => `${p.hexQ},${p.hexR}`)
+        .join('|')
+    );
+    biomeSignatures.add(
+      tiles
+        .filter((t) => !t.isSeaChannel)
+        .slice(0, 30)
+        .map((t) => `${t.q},${t.r}:${t.environmentId}`)
+        .join('|')
+    );
+  }
+
+  assert.ok(
+    poiSignatures.size >= 8,
+    `Different seeds produce randomized POI layouts (${poiSignatures.size}/10 unique)`
+  );
+  assert.ok(
+    biomeSignatures.size >= 8,
+    `Different seeds produce randomized semi-random biome layouts (${biomeSignatures.size}/10 unique)`
+  );
+
+  // 5. Symmetrical NPC Dragon Knight AI turns: active, rule-abiding, and deterministic
+  let simA = createVsCampaignWorldState({ seed: 20261207, npcFactions: ['FAC-01', 'FAC-02'] });
+  let simB = createVsCampaignWorldState({ seed: 20261207, npcFactions: ['FAC-01', 'FAC-02'] });
+
+  const actedFactions = new Set<string>();
+  let totalNpcActions = 0;
+  let totalNpcRaidsOrAttacks = 0;
+
+  for (let d = 0; d < 6; d++) {
+    simA = advanceWorldTurn(simA);
+    simB = advanceWorldTurn(simB);
+    assert.equal(verifyCrownUniqueness(simA.crowns), true, `Day ${d + 2}: P2 Crown uniqueness invariant holds`);
+
+    for (const act of simA.lastNpcActions ?? []) {
+      actedFactions.add(act.factionId);
+      totalNpcActions++;
+      if (
+        act.kind === 'RAID_POI' ||
+        act.kind === 'CAPTURE_LAIR' ||
+        act.kind === 'SIEGE_SETTLEMENT' ||
+        act.kind === 'FERRY_REBASE'
+      ) {
+        totalNpcRaidsOrAttacks++;
+      }
+      // Verify every NPC flight respected hex distance bounds (within dragon range or 2x ferry range)
+      const dist = calculateHexDistance(act.fromQ, act.fromR, act.toQ, act.toR);
+      assert.ok(dist <= 16, `NPC ${act.factionId} action ${act.kind} hex distance ${dist} is realistic & bounded`);
+    }
+  }
+
+  assert.equal(actedFactions.has('FAC-01'), true, 'NPC #1 (FAC-01) executed symmetrical campaign turns');
+  assert.equal(actedFactions.has('FAC-02'), true, 'NPC #2 (FAC-02) executed symmetrical campaign turns');
+  assert.ok(totalNpcActions >= 4, `Both NPC Dragon Knights took ${totalNpcActions} actions across 6 turns`);
+  assert.ok(
+    totalNpcRaidsOrAttacks >= 2,
+    `NPC Dragon Knights actively raided POIs or attacked/rebased across settlements (${totalNpcRaidsOrAttacks})`
+  );
+
+  // Deterministic replay verification
+  assert.deepEqual(
+    simA.lastNpcActions,
+    simB.lastNpcActions,
+    'VS Campaign NPC AI turns are 100% deterministic for identical seed & player inputs'
+  );
+  assert.equal(
+    simA.combatLog.length,
+    simB.combatLog.length,
+    'VS Campaign combat log length matches deterministically across runs'
+  );
+});
+
+test('Menu Regressions: Left-Hand Relics Render Selected Element Palettes (All 8 Elements × LH-01..LH-04) & Wingman Wave Ring Assignment', async () => {
+  const { composite, createFrame, createFx } = await import('pixelfx');
+  const {
+    createCustomRelicPixelFxModule,
+    getGemElementPalette,
+  } = await import('./customJoustPixelFx');
+  const { createInitialWorldState } = await import('./worldInit');
+
+  const elements = ['Fire', 'Frost', 'Lightning', 'Venom', 'Holy', 'Dark', 'Arcane', 'Ghost'] as const;
+  const forms = ['LH-01', 'LH-02', 'LH-03', 'LH-04'] as const;
+
+  // 1. All 8 GemElements return distinct 9-stop palettes
+  const midStops = new Set(elements.map((el) => getGemElementPalette(el)[4]));
+  assert.equal(midStops.size, 8, 'All 8 GemElements have distinct primary elemental colors');
+
+  // 2. Rendering each Left-Hand Relic form with only { element } produces elemental colors (NOT stuck on default cyan)
+  const sampleAvgRgb = (form: (typeof forms)[number], element: (typeof elements)[number]) => {
+    const mod = createCustomRelicPixelFxModule(form);
+    const frame = createFrame(140, 140);
+    const fx = createFx(mod, { x: 70, y: 70, element });
+    fx.update(0.25);
+    fx.draw(frame);
+    const out = new Uint8ClampedArray(140 * 140 * 4);
+    composite(frame, out, null);
+    let rSum = 0;
+    let gSum = 0;
+    let bSum = 0;
+    let count = 0;
+    for (let i = 0; i < out.length; i += 4) {
+      if (out[i + 3] > 20) {
+        rSum += out[i];
+        gSum += out[i + 1];
+        bSum += out[i + 2];
+        count++;
+      }
+    }
+    return { count, r: rSum / Math.max(1, count), g: gSum / Math.max(1, count), b: bSum / Math.max(1, count) };
+  };
+
+  for (const form of forms) {
+    const fire = sampleAvgRgb(form, 'Fire');
+    const venom = sampleAvgRgb(form, 'Venom');
+    const frost = sampleAvgRgb(form, 'Frost');
+    assert.ok(fire.count > 20 && venom.count > 20 && frost.count > 20, `${form} renders visible pixels`);
+    assert.ok(
+      fire.r > fire.b + 30,
+      `${form} Fire relic is red/orange dominant (r=${fire.r.toFixed(1)}, b=${fire.b.toFixed(1)})`
+    );
+    assert.ok(
+      venom.g > venom.b + 20,
+      `${form} Venom relic is green dominant (g=${venom.g.toFixed(1)}, b=${venom.b.toFixed(1)})`
+    );
+    assert.ok(
+      frost.b > frost.r + 20,
+      `${form} Frost relic is blue/frost dominant (b=${frost.b.toFixed(1)}, r=${frost.r.toFixed(1)})`
+    );
+  }
+
+  // 3. Wingman Garrison Ring wave reassignment moves monsters directly into target waves W1..W4
+  const world = createInitialWorldState(9001);
+  const roost = world.settlements.find((s) => s.id === 'set-player-roost')!;
+  assert.ok(roost.monsterDefenders.length >= 2);
+  const movedRoost = {
+    ...roost,
+    monsterDefenders: roost.monsterDefenders.map((m, idx) =>
+      idx === 0 ? { ...m, assignedWaveSlot: 3 as const } : m
+    ),
+  };
+  const waves = buildOrderedGauntletWaves(movedRoost, null);
+  assert.equal(
+    waves.find((w) => w.waveIndex === 1)?.wingmanMonsters.some((m) => m.id === roost.monsterDefenders[0].id),
+    false,
+    'Wingman moved out of Wave 1 ring no longer spawns in Wave 1'
+  );
+  assert.equal(
+    waves.find((w) => w.waveIndex === 3)?.wingmanMonsters.some((m) => m.id === roost.monsterDefenders[0].id),
+    true,
+    'Wingman moved to Wave 3 ring deploys directly with Wave 3 dragon'
+  );
+});
+
+test('VS Campaign World Map: Stationed First-Slot Dragons Over All Occupied Lairs, Back-and-Forth NPC Mission Flights & Team Conquest Pennants', async () => {
+  const { FACTION_TEMPLATES } = await import('./catalogs');
+  const { createVsCampaignWorldState } = await import('./worldGenerator');
+  const { advanceWorldTurn } = await import('./worldInit');
+  const {
+    buildNpcTurnFlightDescriptors,
+    createActiveWorldFlight,
+    getStationedFirstSlotDragonsForMap,
+    stepActiveWorldFlight,
+  } = await import('./worldMapFlight');
+
+  // 1. All 4 VS Campaign contender teams have unique, high-contrast team conquest pennant colors
+  const contenderFactions = ['PLAYER', 'FAC-01', 'FAC-02', 'FAC-03'] as const;
+  const pennantColors = new Set(contenderFactions.map((fid) => FACTION_TEMPLATES[fid].bannerHex));
+  assert.equal(
+    pennantColors.size,
+    contenderFactions.length,
+    'All VS Campaign contenders have distinct colored conquest pennants (bannerHex)'
+  );
+
+  // 2. Every lair/castle with stationed dragons exposes its Slot 1 dragon (garrisonDragons[0]) for overhead patrol
+  const vsWorld = createVsCampaignWorldState({
+    seed: 7742,
+    npcFactions: ['FAC-01', 'FAC-02'],
+  });
+  const mortalSettlements = vsWorld.settlements.filter((s) => s.plane === 'Mortal');
+  const occupiedSettlements = mortalSettlements.filter((s) => s.garrisonDragons.length > 0);
+  assert.ok(occupiedSettlements.length >= 6, 'Multiple player, NPC, and neutral lairs have stationed dragons');
+
+  const stationedOnMap = getStationedFirstSlotDragonsForMap({
+    visibleSettlements: mortalSettlements,
+    factions: vsWorld.factions,
+    activeSettlementId: vsWorld.selectedSettlementId,
+    selectedDragon: occupiedSettlements[0].garrisonDragons[0],
+    selectedDragonLoadout: vsWorld.factions.PLAYER.knight.loadout,
+    activeFlights: [],
+  });
+
+  assert.equal(
+    stationedOnMap.length,
+    occupiedSettlements.length,
+    'Every occupied lair on the World Map shows its first-slot dragon flying overhead'
+  );
+  for (let i = 0; i < stationedOnMap.length; i++) {
+    const entry = stationedOnMap[i];
+    assert.equal(
+      entry.dragon.id,
+      entry.settlement.garrisonDragons[0].id,
+      `Settlement ${entry.settlement.name} displays strictly its first-slot dragon (${entry.dragon.name})`
+    );
+    assert.equal(
+      entry.bannerHex,
+      FACTION_TEMPLATES[entry.ownerFactionId].bannerHex,
+      `Settlement ${entry.settlement.name} carries its owner team's conquest pennant color`
+    );
+  }
+
+  // Verify that when a lair's first-slot dragon is actively flying a mission, it leaves the idle lair orbit
+  const flyingDragon = stationedOnMap[0].dragon;
+  const whileInFlight = getStationedFirstSlotDragonsForMap({
+    visibleSettlements: mortalSettlements,
+    factions: vsWorld.factions,
+    activeFlights: [
+      {
+        dragon: flyingDragon,
+        fromQ: stationedOnMap[0].settlement.hexQ,
+        fromR: stationedOnMap[0].settlement.hexR,
+      },
+    ],
+  });
+  assert.equal(
+    whileInFlight.length,
+    occupiedSettlements.length - 1,
+    'Mid-flight dragon is excluded from idle lair hover while flying its mission'
+  );
+
+  // 3. Advancing NPC turns emits mission actions with dragon + loadout snapshots that animate back-and-forth (AUTO_ROUNDTRIP)
+  const afterDay1 = advanceWorldTurn(vsWorld);
+  const npcActions = afterDay1.lastNpcActions ?? [];
+  assert.ok(npcActions.length >= 2, 'Both rival NPC Dragon Knights executed turn missions');
+
+  const npcFlights = buildNpcTurnFlightDescriptors(npcActions, 'Mortal');
+  assert.ok(
+    npcFlights.length >= 2,
+    `NPC turn generated ${npcFlights.length} live back-and-forth dragon mission flights`
+  );
+
+  for (const desc of npcFlights) {
+    assert.equal(desc.kind, 'AUTO_ROUNDTRIP', 'NPC mission flight uses AUTO_ROUNDTRIP back-and-forth trajectory');
+    assert.ok(desc.dragon && desc.dragon.id, 'NPC flight descriptor carries actual NPC dragon entity');
+    assert.ok(desc.bannerHex, 'NPC flight descriptor carries team pennant color');
+
+    // Simulate stepping the flight from origin (100, 100) to mission target (320, 180) and back to (100, 100)
+    const active = createActiveWorldFlight(desc, 100, 100, 320, 180);
+    let sawOutbound = false;
+    let sawMidpoint = false;
+    let sawReturn = false;
+    let sawComplete = false;
+    let lastSample = stepActiveWorldFlight(active, 0.1, 100, 100, 320, 180).sample;
+    if (lastSample.leg === 'OUTBOUND') sawOutbound = true;
+
+    for (let step = 0; step < 30; step++) {
+      const res = stepActiveWorldFlight(active, 0.1, 100, 100, 320, 180);
+      lastSample = res.sample;
+      if (res.sample.leg === 'OUTBOUND') sawOutbound = true;
+      if (res.justHitMidpoint) sawMidpoint = true;
+      if (res.sample.leg === 'RETURN') sawReturn = true;
+      if (res.justCompleted) {
+        sawComplete = true;
+        break;
+      }
+    }
+
+    assert.equal(sawOutbound, true, 'NPC dragon flies outbound toward mission target');
+    assert.equal(sawMidpoint, true, 'NPC dragon clashes at mission target midpoint');
+    assert.equal(sawReturn, true, 'NPC dragon flies back to its home lair on return leg');
+    assert.equal(sawComplete, true, 'NPC dragon completes its back-and-forth mission flight');
+    assert.ok(
+      Math.hypot(lastSample.x - 100, lastSample.y - 100) < 2,
+      'NPC dragon lands back at its origin lair coordinates'
+    );
+  }
+});

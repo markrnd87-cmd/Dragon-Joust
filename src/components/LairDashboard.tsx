@@ -38,6 +38,7 @@ import {
   LEFT_HAND_PIXELFX,
   WEAPON_PIXELFX,
 } from '../game/pixelfxMaps';
+import { getGemElementPalette } from '../game/customJoustPixelFx';
 import {
   calculateCastleWeeklyTax,
   calculateDragonMaxHp,
@@ -65,6 +66,7 @@ import {
   LairOrCastle,
   LeftHandFormId,
   MaterialSlotId,
+  RiderLoadout,
   RoyalPerson,
   WeaponSlotId,
 } from '../game/types';
@@ -216,9 +218,15 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<LairDashboardTabId>(initialTab);
   const [selectedSlotIdx, setSelectedSlotIdx] = useState<number>(0);
-  const [selectedWingmanIdx, setSelectedWingmanIdx] = useState<number | null>(null);
+  const [selectedWingmanId, setSelectedWingmanId] = useState<string | null>(null);
+  const [ferryFeedback, setFerryFeedback] = useState<{
+    dragonName: string;
+    targetId: string;
+    targetName: string;
+  } | null>(null);
 
   const spec = LAIR_ARCHETYPE_CATALOG[settlement.archetypeId];
+  const maxActiveWave = Math.max(2, Math.min(4, spec.maxDragons)) as 2 | 3 | 4;
   const hoard = calculateSettlementHoardThreat(settlement, crowns);
   const weeklyTax = calculateCastleWeeklyTax(settlement, crowns);
   const playerFaction = factions.PLAYER;
@@ -237,11 +245,15 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
       c.location.factionId === 'PLAYER'
   );
 
-  // Active dragon on the Basalt Formation Dais
+  // Active dragon & selected wingman on the Basalt Formation Dais
   const effectiveSlotIdx =
     selectedSlotIdx < settlement.garrisonDragons.length ? selectedSlotIdx : 0;
   const activeDragon: DragonEntity | null =
     settlement.garrisonDragons[effectiveSlotIdx] ?? settlement.garrisonDragons[0] ?? null;
+  const selectedWingman =
+    (selectedWingmanId
+      ? settlement.monsterDefenders.find((m) => m.id === selectedWingmanId)
+      : null) ?? null;
 
   // Tab 2 State: Breeding & Necromancy
   const [sireId, setSireId] = useState<string>(settlement.garrisonDragons[0]?.id ?? '');
@@ -284,7 +296,32 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
   const [forgeHelmet, setForgeHelmet] = useState<HelmetSlotId>(
     playerFaction?.knight.loadout.helmet ?? 'H-01'
   );
+  const [forgePreviewFocus, setForgePreviewFocus] = useState<'RELIC' | 'WEAPON'>('RELIC');
   const [forgeReplayKey, setForgeReplayKey] = useState<number>(0);
+
+  // Sync local selection when switching settlements
+  useEffect(() => {
+    setSelectedSlotIdx(0);
+    setSelectedWingmanId(null);
+    setFerryFeedback(null);
+  }, [settlement.id]);
+
+  // Sync forge controls when switching recipient between Sovereign Knight & Royal Court
+  useEffect(() => {
+    const targetLoadout =
+      forgeRecipientId !== 'KNIGHT'
+        ? settlement.royalCourt.find((r) => r.id === forgeRecipientId)?.loadout ??
+          playerFaction.knight.loadout
+        : playerFaction.knight.loadout;
+    setForgeLeftForm(targetLoadout.leftHandForm);
+    setForgeLeftElement(targetLoadout.leftHandElement);
+    setForgeLeftMaterial(targetLoadout.leftHandMaterial);
+    setForgeRightWeapon(targetLoadout.weapon);
+    setForgeRightMaterial(targetLoadout.weaponMaterial);
+    setForgeArmour(targetLoadout.armour);
+    setForgeHelmet(targetLoadout.helmet);
+    setForgeReplayKey((k) => k + 1);
+  }, [forgeRecipientId, settlement.id]);
 
   // Keyboard shoulder bumper cycling (LB / RB via '[' and ']')
   const tabOrder: LairDashboardTabId[] = [
@@ -375,6 +412,38 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
     }
     return playerFaction.knight.loadout;
   }, [forgeRecipientId, playerFaction.knight.loadout, settlement.royalCourt]);
+
+  const previewRecipientLoadout: RiderLoadout = useMemo(
+    () => ({
+      ...activeRecipientLoadout,
+      helmet: forgeHelmet,
+      helmetMaterial: forgeRightMaterial,
+      armour: forgeArmour,
+      armourMaterial: forgeRightMaterial,
+      weapon: forgeRightWeapon,
+      weaponMaterial: forgeRightMaterial,
+      leftHandForm: forgeLeftForm,
+      leftHandElement: forgeLeftElement,
+      leftHandMaterial: forgeLeftMaterial,
+    }),
+    [
+      activeRecipientLoadout,
+      forgeArmour,
+      forgeHelmet,
+      forgeLeftElement,
+      forgeLeftForm,
+      forgeLeftMaterial,
+      forgeRightMaterial,
+      forgeRightWeapon,
+    ]
+  );
+
+  const forgeElementHex =
+    Object.values(GEM_CATALOG).find((g) => g.element === forgeLeftElement)?.hex ?? '#38bdf8';
+  const forgeElementPalette = useMemo(
+    () => getGemElementPalette(forgeLeftElement),
+    [forgeLeftElement]
+  );
 
   const getMaterialStock = (mat: MaterialSlotId): { count: number; label: string; needed: number } => {
     const needed = MATERIAL_CATALOG[mat].ingotCost;
@@ -666,7 +735,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                     const dragon = settlement.garrisonDragons[slotIdx];
                     const isAllowedSlot = slotIdx < spec.maxDragons;
                     const isSelected =
-                      selectedWingmanIdx === null && effectiveSlotIdx === slotIdx && Boolean(dragon);
+                      selectedWingmanId === null && effectiveSlotIdx === slotIdx && Boolean(dragon);
                     const bondedRoyal = dragon
                       ? settlement.royalCourt.find((r) => r.id === dragon.bondedRoyalId)
                       : null;
@@ -683,7 +752,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                         key={`dais-dragon-slot-${slotIdx}`}
                         onClick={() => {
                           if (dragon) {
-                            setSelectedWingmanIdx(null);
+                            setSelectedWingmanId(null);
                             setSelectedSlotIdx(slotIdx);
                           }
                         }}
@@ -691,7 +760,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                         tabIndex={0}
                         onKeyDown={(e) => {
                           if ((e.key === 'Enter' || e.key === ' ') && dragon) {
-                            setSelectedWingmanIdx(null);
+                            setSelectedWingmanId(null);
                             setSelectedSlotIdx(slotIdx);
                           }
                         }}
@@ -772,7 +841,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                 </div>
               </div>
 
-              {/* LOWER BASALT TIER: 4 Wingman Monster Perches */}
+              {/* LOWER BASALT TIER: 4 Wave-Paired Wingman Garrison Rings (W1–W4) */}
               <div className="relative pt-1 pb-3 px-5">
                 <div
                   className="pointer-events-none absolute inset-x-3 bottom-0 h-13"
@@ -787,52 +856,121 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                 />
 
                 <div className="relative z-10 grid grid-cols-4 gap-2.5">
-                  {Array.from({ length: 4 }).map((_, mIdx) => {
-                    const mon = settlement.monsterDefenders[mIdx];
-                    const isAllowedMon = mIdx < spec.maxMonsters;
-                    const isMonSelected = selectedWingmanIdx === mIdx && Boolean(mon);
+                  {([1, 2, 3, 4] as const).map((waveSlot) => {
+                    const isAllowedWave = waveSlot <= maxActiveWave && spec.maxMonsters > 0;
+                    const waveWingmen = settlement.monsterDefenders.filter(
+                      (m) => m.assignedWaveSlot === waveSlot
+                    );
+                    const ringHasSelected = waveWingmen.some((m) => m.id === selectedWingmanId);
+                    const isMoveTarget =
+                      Boolean(selectedWingman) &&
+                      isAllowedWave &&
+                      selectedWingman!.assignedWaveSlot !== waveSlot;
+                    const primaryMon =
+                      waveWingmen.find((m) => m.id === selectedWingmanId) ?? waveWingmen[0] ?? null;
+
+                    const handleRingClick = () => {
+                      if (!isAllowedWave) return;
+                      if (selectedWingman && selectedWingman.assignedWaveSlot !== waveSlot) {
+                        // Move selected wingman directly into this garrison wave ring
+                        onAssignMonsterWaveSlot(selectedWingman.id, waveSlot);
+                        return;
+                      }
+                      if (waveWingmen.length > 0) {
+                        if (ringHasSelected && waveWingmen.length > 1) {
+                          const curIdx = waveWingmen.findIndex((m) => m.id === selectedWingmanId);
+                          const nextMon = waveWingmen[(curIdx + 1) % waveWingmen.length];
+                          setSelectedWingmanId(nextMon.id);
+                        } else {
+                          setSelectedWingmanId(waveWingmen[0].id);
+                        }
+                      }
+                    };
 
                     return (
                       <div
-                        key={`dais-wingman-slot-${mIdx}`}
-                        onClick={() => {
-                          if (mon) {
-                            setSelectedWingmanIdx(mIdx);
-                          }
-                        }}
+                        key={`dais-wingman-wave-${waveSlot}`}
+                        onClick={handleRingClick}
                         role="button"
                         tabIndex={0}
                         onKeyDown={(e) => {
-                          if ((e.key === 'Enter' || e.key === ' ') && mon) {
-                            setSelectedWingmanIdx(mIdx);
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            handleRingClick();
                           }
                         }}
+                        title={
+                          isMoveTarget
+                            ? `Move ${selectedWingman?.name} to Wave ${waveSlot} ring`
+                            : primaryMon
+                            ? `${primaryMon.name} (Wave ${waveSlot}) — click to select, then click any W1–W${maxActiveWave} ring to move`
+                            : isAllowedWave
+                            ? `Wave ${waveSlot} Wingman Ring`
+                            : 'Locked Tier'
+                        }
                         className={`relative flex flex-col items-center justify-end h-28 pt-1 pb-1.5 cursor-pointer transition-transform ${
-                          isMonSelected ? '-translate-y-1' : 'hover:-translate-y-0.5'
+                          ringHasSelected ? '-translate-y-1' : 'hover:-translate-y-0.5'
                         }`}
                       >
                         <div className="relative z-20 flex items-center justify-between w-full px-1.5 mb-auto">
-                          <span className="px-1.5 py-0.5 text-[9px] dj-plate-notched text-[#9E927E]">
-                            WING {mIdx + 1}
+                          <span
+                            className={`px-1.5 py-0.5 text-[9px] dj-plate-notched font-bold ${
+                              ringHasSelected
+                                ? 'border-[#FCE49C] text-[#FCE49C]'
+                                : isMoveTarget
+                                ? 'border-[#87C4D8] text-[#87C4D8]'
+                                : 'text-[#9E927E]'
+                            }`}
+                          >
+                            W{waveSlot} RING
                           </span>
-                          {mon && (
-                            <span className="px-1.5 py-0.5 text-[9px] dj-plate-notched text-[#FCE49C]">
-                              W{mon.assignedWaveSlot}
+                          {waveWingmen.length > 0 && (
+                            <span className="px-1.5 py-0.5 text-[9px] dj-plate-notched text-[#FCE49C] tabular-nums">
+                              {waveWingmen.length > 1 ? `×${waveWingmen.length}` : 'READY'}
                             </span>
                           )}
                         </div>
 
-                        <div className="relative z-20 w-full h-16 flex items-center justify-center">
-                          {mon ? (
-                            <SandMonsterSpriteStage
-                              monster={mon}
-                              width={104}
-                              height={64}
-                              className="w-full h-full pixelated"
-                            />
+                        <div className="relative z-20 w-full h-16 flex items-center justify-center gap-0.5">
+                          {waveWingmen.length > 0 ? (
+                            waveWingmen.slice(0, 2).map((mon) => (
+                              <div
+                                key={mon.id}
+                                onClick={(e) => {
+                                  if (
+                                    !selectedWingman ||
+                                    selectedWingman.assignedWaveSlot === waveSlot
+                                  ) {
+                                    e.stopPropagation();
+                                    setSelectedWingmanId(mon.id);
+                                  }
+                                }}
+                                className={`h-16 flex items-center justify-center ${
+                                  waveWingmen.length > 1 ? 'w-1/2' : 'w-full'
+                                } ${
+                                  mon.id === selectedWingmanId
+                                    ? 'drop-shadow-[0_0_4px_rgba(252,228,156,0.7)]'
+                                    : ''
+                                }`}
+                              >
+                                <SandMonsterSpriteStage
+                                  monster={mon}
+                                  width={waveWingmen.length > 1 ? 64 : 104}
+                                  height={64}
+                                  className="w-full h-full pixelated"
+                                />
+                              </div>
+                            ))
                           ) : (
-                            <span className="dj-header-label text-[9px] text-[#9E927E]/55">
-                              {isAllowedMon ? 'WINGMAN RING' : 'LOCKED'}
+                            <span
+                              className={`dj-header-label text-[9px] text-center px-1 ${
+                                isMoveTarget ? 'text-[#87C4D8]' : 'text-[#9E927E]/55'
+                              }`}
+                            >
+                              {isMoveTarget
+                                ? `MOVE → W${waveSlot}`
+                                : isAllowedWave
+                                ? 'WINGMAN RING'
+                                : 'LOCKED'}
                             </span>
                           )}
                         </div>
@@ -841,17 +979,30 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                           className="relative z-10 w-11/12 h-5 -mt-1 flex items-center justify-center"
                           style={{
                             borderRadius: '50%',
-                            background:
-                              'radial-gradient(ellipse at center, rgba(11, 9, 8, 0.85) 0%, rgba(25, 22, 19, 0.45) 70%, transparent 100%)',
-                            border: isMonSelected
+                            background: ringHasSelected
+                              ? 'radial-gradient(ellipse at center, rgba(212, 155, 42, 0.42) 0%, rgba(11, 9, 8, 0.8) 72%, transparent 100%)'
+                              : isMoveTarget
+                              ? 'radial-gradient(ellipse at center, rgba(45, 111, 130, 0.42) 0%, rgba(11, 9, 8, 0.8) 72%, transparent 100%)'
+                              : 'radial-gradient(ellipse at center, rgba(11, 9, 8, 0.85) 0%, rgba(25, 22, 19, 0.45) 70%, transparent 100%)',
+                            border: ringHasSelected
                               ? '2px solid #FCE49C'
-                              : isAllowedMon
+                              : isMoveTarget
+                              ? '1.5px dashed #87C4D8'
+                              : isAllowedWave
                               ? '1.5px solid #6E4D14'
                               : '1px dashed #3A3530',
                           }}
                         >
                           <span className="text-[10px] text-[#E6C985] truncate px-1.5">
-                            {mon ? mon.name : isAllowedMon ? 'Unassigned' : '—'}
+                            {primaryMon
+                              ? waveWingmen.length > 1
+                                ? `${primaryMon.name} +${waveWingmen.length - 1}`
+                                : primaryMon.name
+                              : isMoveTarget
+                              ? `Drop in W${waveSlot}`
+                              : isAllowedWave
+                              ? 'Unassigned'
+                              : '—'}
                           </span>
                         </div>
                       </div>
@@ -1127,7 +1278,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                             ? settlement.royalCourt.find((r) => r.id === forgeRecipientId)
                             : undefined
                         }
-                        loadout={activeRecipientLoadout}
+                        loadout={previewRecipientLoadout}
                         bannerHex={playerFaction.bannerHex}
                         width={112}
                         height={92}
@@ -1161,7 +1312,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                       {activeDragon ? (
                         <SandDragonSpriteStage
                           dragon={activeDragon}
-                          loadout={activeRecipientLoadout}
+                          loadout={previewRecipientLoadout}
                           width={168}
                           height={98}
                           showBreathFx={true}
@@ -1186,32 +1337,70 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
 
                   {/* Forge Weapon & Relic Anvil Stage */}
                   <div className="relative flex flex-col items-center justify-end h-42 pb-2">
-                    <div className="flex items-center justify-between w-full px-2 mb-auto">
+                    <div className="flex items-center justify-between w-full px-2 mb-auto gap-1">
                       <span className="px-2 py-0.5 text-[10px] dj-plate-notched text-[#E6C985] font-bold">
-                        FORGE ANVIL
+                        {forgePreviewFocus === 'RELIC' ? 'RELIC ANVIL' : 'FORGE ANVIL'}
+                      </span>
+                      <span
+                        className="px-1.5 py-0.5 text-[9px] dj-plate-notched font-bold flex items-center gap-1"
+                        style={{ borderColor: forgeElementHex, color: forgeElementHex }}
+                      >
+                        <span
+                          className="inline-block w-2 h-2"
+                          style={{ backgroundColor: forgeElementHex }}
+                        />
+                        {formatGemElementLabel(forgeLeftElement)}
                       </span>
                     </div>
-                    <div className="w-32 h-24 dj-inset overflow-hidden">
-                      <PixelFxStage
-                        effectId={WEAPON_PIXELFX[forgeRightWeapon]}
-                        secondaryEffectId={LEFT_HAND_PIXELFX[forgeLeftForm]}
-                        pixelWidth={128}
-                        pixelHeight={92}
-                        triggerKey={forgeReplayKey}
-                      />
+                    <div
+                      className="w-32 h-24 dj-inset overflow-hidden"
+                      style={{
+                        borderColor: forgePreviewFocus === 'RELIC' ? forgeElementHex : undefined,
+                      }}
+                    >
+                      {forgePreviewFocus === 'RELIC' ? (
+                        <PixelFxStage
+                          effectId={LEFT_HAND_PIXELFX[forgeLeftForm]}
+                          palette={forgeElementPalette}
+                          effectOptions={{ element: forgeLeftElement }}
+                          secondaryEffectId={WEAPON_PIXELFX[forgeRightWeapon]}
+                          pixelWidth={128}
+                          pixelHeight={92}
+                          triggerKey={forgeReplayKey}
+                        />
+                      ) : (
+                        <PixelFxStage
+                          effectId={WEAPON_PIXELFX[forgeRightWeapon]}
+                          secondaryEffectId={LEFT_HAND_PIXELFX[forgeLeftForm]}
+                          secondaryPalette={forgeElementPalette}
+                          secondaryEffectOptions={{ element: forgeLeftElement }}
+                          pixelWidth={128}
+                          pixelHeight={92}
+                          triggerKey={forgeReplayKey}
+                        />
+                      )}
                     </div>
                     <div
                       className="w-11/12 h-6 mt-1 flex items-center justify-center"
                       style={{
                         borderRadius: '50%',
                         background:
-                          'radial-gradient(ellipse at center, rgba(217, 68, 38, 0.35) 0%, rgba(11, 9, 8, 0.85) 75%)',
-                        border: '1.5px solid #C85A49',
+                          forgePreviewFocus === 'RELIC'
+                            ? `radial-gradient(ellipse at center, ${forgeElementHex}55 0%, rgba(11, 9, 8, 0.88) 75%)`
+                            : 'radial-gradient(ellipse at center, rgba(217, 68, 38, 0.35) 0%, rgba(11, 9, 8, 0.85) 75%)',
+                        border: `1.5px solid ${
+                          forgePreviewFocus === 'RELIC' ? forgeElementHex : '#C85A49'
+                        }`,
                       }}
                     >
-                      <span className="text-xs font-bold text-[#F4EDE0] truncate px-2">
-                        {MATERIAL_CATALOG[forgeRightMaterial].name}{' '}
-                        {WEAPON_CATALOG[forgeRightWeapon].name}
+                      <span className="text-[11px] font-bold text-[#F4EDE0] truncate px-2">
+                        {forgePreviewFocus === 'RELIC'
+                          ? `${formatGemElementLabel(forgeLeftElement)} ${
+                              LEFT_HAND_CATALOG[forgeLeftForm].name
+                            }`
+                          : `${MATERIAL_CATALOG[forgeRightMaterial].name} ${
+                              WEAPON_CATALOG[forgeRightWeapon].name
+                            }`}
                       </span>
                     </div>
                   </div>
@@ -1319,7 +1508,45 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                 <span>Edit</span>
               </button>
 
-              {activeDragon && (
+              {activeTab === 'TAB_GARRISON_MONSTERS_FERRY' && selectedWingman ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={selectedWingman.assignedWaveSlot <= 1}
+                    onClick={() => {
+                      const prevSlot = Math.max(
+                        1,
+                        selectedWingman.assignedWaveSlot - 1
+                      ) as 1 | 2 | 3 | 4;
+                      onAssignMonsterWaveSlot(selectedWingman.id, prevSlot);
+                    }}
+                    className="dj-pennant-spear dj-pennant-sky text-xs"
+                  >
+                    <span>← Wing W{Math.max(1, selectedWingman.assignedWaveSlot - 1)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedWingman.assignedWaveSlot >= maxActiveWave}
+                    onClick={() => {
+                      const nextSlot = Math.min(
+                        maxActiveWave,
+                        selectedWingman.assignedWaveSlot + 1
+                      ) as 1 | 2 | 3 | 4;
+                      onAssignMonsterWaveSlot(selectedWingman.id, nextSlot);
+                    }}
+                    className="dj-pennant-spear dj-pennant-sky text-xs"
+                  >
+                    <span>Wing W{Math.min(maxActiveWave, selectedWingman.assignedWaveSlot + 1)} →</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedWingmanId(null)}
+                    className="dj-pennant-spear dj-pennant-slate text-xs"
+                  >
+                    <span>Back to Dragons</span>
+                  </button>
+                </>
+              ) : activeDragon ? (
                 <>
                   <button
                     type="button"
@@ -1346,17 +1573,23 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                     <span>↓ Reposition</span>
                   </button>
                 </>
-              )}
+              ) : null}
             </div>
 
             <button
               type="button"
-              disabled={settlement.garrisonDragons.length <= 1}
+              disabled={settlement.garrisonDragons.length <= 1 && settlement.monsterDefenders.length <= 1}
               onClick={() => {
-                setSelectedWingmanIdx(null);
-                setSelectedSlotIdx(
-                  (effectiveSlotIdx + 1) % Math.max(1, settlement.garrisonDragons.length)
-                );
+                if (selectedWingman && settlement.monsterDefenders.length > 1) {
+                  const idx = settlement.monsterDefenders.findIndex((m) => m.id === selectedWingman.id);
+                  const next = settlement.monsterDefenders[(idx + 1) % settlement.monsterDefenders.length];
+                  setSelectedWingmanId(next.id);
+                } else {
+                  setSelectedWingmanId(null);
+                  setSelectedSlotIdx(
+                    (effectiveSlotIdx + 1) % Math.max(1, settlement.garrisonDragons.length)
+                  );
+                }
               }}
               className="dj-pennant-spear dj-pennant-sky text-xs"
             >
@@ -1624,99 +1857,229 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                     )}
                   </div>
 
-                  {/* Asymmetric Spear-Tipped Lance Pennant Destination List */}
-                  <div className="grid grid-cols-2 gap-2 overflow-y-auto pr-1 pt-0.5">
-                    {allSettlements
-                      .filter((dest) => dest.id !== settlement.id)
-                      .map((dest) => {
-                        const dist = calculateHexDistance(
+                  {/* Same-Plane Ferry (Owned First) & Siege Lance Pennant Destination List */}
+                  {(() => {
+                    const samePlaneDests = allSettlements
+                      .filter((dest) => dest.id !== settlement.id && dest.plane === settlement.plane)
+                      .map((dest) => ({
+                        dest,
+                        dist: calculateHexDistance(
                           settlement.hexQ,
                           settlement.hexR,
                           dest.hexQ,
                           dest.hexR
-                        );
-                        const destCap = LAIR_ARCHETYPE_CATALOG[dest.archetypeId].maxDragons;
-                        const isOwned = dest.ownerFactionId === 'PLAYER';
-                        const hasRoom = dest.garrisonDragons.length < destCap;
-                        const inRange = activeDragon
-                          ? isOwned
-                            ? dist <= activeFerryRange
-                            : dist <= activeReturnRange
-                          : false;
-                        const canAct =
-                          Boolean(activeDragon) &&
-                          !activeDragon?.hasFlownThisTurn &&
-                          inRange &&
-                          (isOwned ? hasRoom : true);
+                        ),
+                      }))
+                      .sort((a, b) => a.dist - b.dist);
 
-                        return (
-                          <button
-                            key={dest.id}
-                            type="button"
-                            disabled={!canAct}
-                            onClick={() => {
-                              if (!activeDragon) return;
-                              if (isOwned) {
-                                onFerryRebaseDragon(dest, activeDragon.id);
-                              } else if (onLaunchManualSortieToSettlement) {
-                                onLaunchManualSortieToSettlement(dest);
-                              } else {
-                                onClose();
-                              }
-                            }}
-                            className={`w-full dj-pennant-spear text-xs ${
-                              isOwned ? 'dj-pennant-sky' : 'dj-pennant-ember'
-                            }`}
-                          >
-                            <span className="truncate">
-                              {dest.name} ({dist}h)
+                    const ownedFerryDests = samePlaneDests.filter(
+                      (entry) => entry.dest.ownerFactionId === 'PLAYER'
+                    );
+                    const hostileSiegeDests = samePlaneDests.filter(
+                      (entry) => entry.dest.ownerFactionId !== 'PLAYER'
+                    );
+
+                    return (
+                      <div className="space-y-2 overflow-y-auto pr-1 pt-0.5 flex-1 min-h-0">
+                        {ferryFeedback && (
+                          <div className="flex items-center justify-between gap-2 px-2.5 py-1 dj-plate-notched border-[#5298AD] text-xs">
+                            <span className="text-[#87C4D8] truncate">
+                              Ferried <strong className="text-[#FCE49C]">{ferryFeedback.dragonName}</strong> →{' '}
+                              {ferryFeedback.targetName}
                             </span>
-                            <span className="text-[10px] text-[#FCE49C] tabular-nums shrink-0 pr-1">
-                              {isOwned
-                                ? `[FERRY ${dest.garrisonDragons.length}/${destCap}]`
-                                : `[SIEGE ${dest.garrisonDragons.length}W]`}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSelectSettlement(ferryFeedback.targetId);
+                                setFerryFeedback(null);
+                              }}
+                              className="px-2 py-0.5 text-[10px] dj-plate-notched border-[#FCE49C] text-[#FCE49C] cursor-pointer shrink-0"
+                            >
+                              Open {ferryFeedback.targetName}
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Owned 2x Ferry Destinations */}
+                        <div className="space-y-1">
+                          <span className="dj-header-label text-[10px] text-[#87C4D8] block">
+                            2X FERRY REBASING (YOUR LAIRS &amp; CASTLES)
+                          </span>
+                          {ownedFerryDests.length === 0 ? (
+                            <div className="px-2.5 py-1.5 dj-plate-notched text-[11px] text-[#9E927E]">
+                              Capture a second lair, mini-lair, or castle on the World Map to unlock 2x Ferry routes.
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {ownedFerryDests.map(({ dest, dist }) => {
+                                const destCap = LAIR_ARCHETYPE_CATALOG[dest.archetypeId].maxDragons;
+                                const hasRoom = dest.garrisonDragons.length < destCap;
+                                const inRange = Boolean(activeDragon) && dist <= activeFerryRange;
+                                const canFerry =
+                                  Boolean(activeDragon) &&
+                                  !activeDragon?.hasFlownThisTurn &&
+                                  inRange &&
+                                  hasRoom;
+                                const statusTag = !activeDragon
+                                  ? '[NO MOUNT]'
+                                  : activeDragon.hasFlownThisTurn
+                                  ? '[FLOWN]'
+                                  : !hasRoom
+                                  ? `[FULL ${dest.garrisonDragons.length}/${destCap}]`
+                                  : !inRange
+                                  ? `[>${activeFerryRange}H]`
+                                  : `[FERRY ${dest.garrisonDragons.length}/${destCap}]`;
+
+                                return (
+                                  <button
+                                    key={dest.id}
+                                    type="button"
+                                    disabled={!canFerry}
+                                    onClick={() => {
+                                      if (!activeDragon) return;
+                                      const ferriedName = activeDragon.name;
+                                      onFerryRebaseDragon(dest, activeDragon.id);
+                                      setFerryFeedback({
+                                        dragonName: ferriedName,
+                                        targetId: dest.id,
+                                        targetName: dest.name,
+                                      });
+                                    }}
+                                    className="w-full dj-pennant-spear dj-pennant-sky text-xs"
+                                  >
+                                    <span className="truncate">
+                                      {dest.name} ({dist}h)
+                                    </span>
+                                    <span className="text-[10px] text-[#FCE49C] tabular-nums shrink-0 pr-1">
+                                      {statusTag}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Hostile / Neutral Siege Targets */}
+                        {hostileSiegeDests.length > 0 && (
+                          <div className="space-y-1">
+                            <span className="dj-header-label text-[10px] text-[#E07A6A] block">
+                              SIEGE SORTIE TARGETS
                             </span>
-                          </button>
-                        );
-                      })}
-                  </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {hostileSiegeDests.map(({ dest, dist }) => {
+                                const inRange = Boolean(activeDragon) && dist <= activeReturnRange;
+                                const canSiege =
+                                  Boolean(activeDragon) &&
+                                  !activeDragon?.hasFlownThisTurn &&
+                                  inRange;
+                                const statusTag = !activeDragon
+                                  ? '[NO MOUNT]'
+                                  : activeDragon.hasFlownThisTurn
+                                  ? '[FLOWN]'
+                                  : !inRange
+                                  ? `[>${activeReturnRange}H]`
+                                  : `[SIEGE ${dest.garrisonDragons.length}W]`;
+
+                                return (
+                                  <button
+                                    key={dest.id}
+                                    type="button"
+                                    disabled={!canSiege}
+                                    onClick={() => {
+                                      if (!activeDragon) return;
+                                      if (onLaunchManualSortieToSettlement) {
+                                        onLaunchManualSortieToSettlement(dest);
+                                      } else {
+                                        onClose();
+                                      }
+                                    }}
+                                    className="w-full dj-pennant-spear dj-pennant-ember text-xs"
+                                  >
+                                    <span className="truncate">
+                                      {dest.name} ({dist}h)
+                                    </span>
+                                    <span className="text-[10px] text-[#FCE49C] tabular-nums shrink-0 pr-1">
+                                      {statusTag}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Captured Wingman Wave Assignment Bar (if any wingmen are stationed) */}
-                {settlement.monsterDefenders.length > 0 && (
-                  <div className="pt-2 mt-2 border-t border-[#3A3530] flex items-center justify-between gap-2 shrink-0">
-                    <span className="dj-header-label text-xs truncate">
-                      WINGMAN WAVE:{' '}
-                      {
-                        (
-                          settlement.monsterDefenders[selectedWingmanIdx ?? 0] ??
-                          settlement.monsterDefenders[0]
-                        ).name
-                      }
-                    </span>
-                    <div className="flex items-center gap-1">
-                      {([1, 2, 3, 4] as const).map((slot) => {
-                        const targetMon =
-                          settlement.monsterDefenders[selectedWingmanIdx ?? 0] ??
-                          settlement.monsterDefenders[0];
-                        return (
-                          <button
-                            key={`wing-wave-${slot}`}
-                            type="button"
-                            onClick={() => onAssignMonsterWaveSlot(targetMon.id, slot)}
-                            className={`px-2 py-0.5 text-xs dj-plate-notched cursor-pointer ${
-                              targetMon.assignedWaveSlot === slot
-                                ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
-                                : 'text-[#9E927E]'
-                            }`}
-                          >
-                            W{slot}
-                          </button>
-                        );
-                      })}
+                {settlement.monsterDefenders.length > 0 && (() => {
+                  const targetMon = selectedWingman ?? settlement.monsterDefenders[0];
+                  return (
+                    <div className="pt-2 mt-2 border-t border-[#3A3530] flex items-center justify-between gap-2 shrink-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="dj-header-label text-xs truncate">
+                          WINGMAN RING: {targetMon.name}
+                        </span>
+                        <span className="text-[10px] text-[#9E927E] hidden xl:inline">
+                          (Click any W1–W{maxActiveWave} ring)
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          disabled={targetMon.assignedWaveSlot <= 1}
+                          onClick={() => {
+                            setSelectedWingmanId(targetMon.id);
+                            onAssignMonsterWaveSlot(
+                              targetMon.id,
+                              Math.max(1, targetMon.assignedWaveSlot - 1) as 1 | 2 | 3 | 4
+                            );
+                          }}
+                          className="px-1.5 py-0.5 text-xs dj-plate-notched text-[#E6C985] cursor-pointer disabled:opacity-40"
+                          title="Move wingman one ring left"
+                        >
+                          ◀
+                        </button>
+                        {([1, 2, 3, 4] as const)
+                          .filter((slot) => slot <= maxActiveWave)
+                          .map((slot) => (
+                            <button
+                              key={`wing-wave-${slot}`}
+                              type="button"
+                              onClick={() => {
+                                setSelectedWingmanId(targetMon.id);
+                                onAssignMonsterWaveSlot(targetMon.id, slot);
+                              }}
+                              className={`px-2 py-0.5 text-xs dj-plate-notched cursor-pointer ${
+                                targetMon.assignedWaveSlot === slot
+                                  ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                                  : 'text-[#9E927E] hover:text-[#F4EDE0]'
+                              }`}
+                            >
+                              W{slot}
+                            </button>
+                          ))}
+                        <button
+                          type="button"
+                          disabled={targetMon.assignedWaveSlot >= maxActiveWave}
+                          onClick={() => {
+                            setSelectedWingmanId(targetMon.id);
+                            onAssignMonsterWaveSlot(
+                              targetMon.id,
+                              Math.min(maxActiveWave, targetMon.assignedWaveSlot + 1) as 1 | 2 | 3 | 4
+                            );
+                          }}
+                          className="px-1.5 py-0.5 text-xs dj-plate-notched text-[#E6C985] cursor-pointer disabled:opacity-40"
+                          title="Move wingman one ring right"
+                        >
+                          ▶
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
               </div>
             </>
           )}
@@ -2242,6 +2605,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                             type="button"
                             onClick={() => {
                               setForgeRightWeapon(w.id);
+                              setForgePreviewFocus('WEAPON');
                               setForgeReplayKey((k) => k + 1);
                             }}
                             className={`px-2 py-0.5 dj-plate-notched cursor-pointer ${
@@ -2263,6 +2627,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                             type="button"
                             onClick={() => {
                               setForgeRightMaterial(m.id);
+                              setForgePreviewFocus('WEAPON');
                               setForgeReplayKey((k) => k + 1);
                             }}
                             className={`px-1.5 py-0.5 dj-plate-notched cursor-pointer ${
@@ -2326,6 +2691,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                             forgeHelmet,
                             forgeRecipientId
                           );
+                          setForgePreviewFocus('WEAPON');
                           setForgeReplayKey((k) => k + 1);
                         }}
                         className="dj-pennant-spear dj-pennant-brass text-[11px] !py-1"
@@ -2347,6 +2713,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                             type="button"
                             onClick={() => {
                               setForgeLeftForm(lh.id);
+                              setForgePreviewFocus('RELIC');
                               setForgeReplayKey((k) => k + 1);
                             }}
                             className={`px-2 py-0.5 dj-plate-notched cursor-pointer ${
@@ -2368,6 +2735,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                             type="button"
                             onClick={() => {
                               setForgeLeftMaterial(m.id);
+                              setForgePreviewFocus('RELIC');
                               setForgeReplayKey((k) => k + 1);
                             }}
                             className={`px-1.5 py-0.5 dj-plate-notched cursor-pointer ${
@@ -2385,23 +2753,34 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-1">
                       <div className="flex flex-wrap items-center gap-1">
                         <span className="text-[#9E927E] mr-1">Element:</span>
-                        {Object.values(GEM_CATALOG).map((g) => (
-                          <button
-                            key={`lh-gem-${g.id}`}
-                            type="button"
-                            onClick={() => {
-                              setForgeLeftElement(g.element);
-                              setForgeReplayKey((k) => k + 1);
-                            }}
-                            className={`px-1.5 py-0.5 dj-plate-notched cursor-pointer tabular-nums ${
-                              forgeLeftElement === g.element
-                                ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
-                                : 'text-[#9E927E]'
-                            }`}
-                          >
-                            {formatGemElementLabel(g.element)} ({settlement.treasury.gems[g.id]})
-                          </button>
-                        ))}
+                        {Object.values(GEM_CATALOG).map((g) => {
+                          const isElemSelected = forgeLeftElement === g.element;
+                          return (
+                            <button
+                              key={`lh-gem-${g.id}`}
+                              type="button"
+                              onClick={() => {
+                                setForgeLeftElement(g.element);
+                                setForgePreviewFocus('RELIC');
+                                setForgeReplayKey((k) => k + 1);
+                              }}
+                              style={
+                                isElemSelected
+                                  ? { borderColor: g.hex, color: g.hex }
+                                  : undefined
+                              }
+                              className={`px-1.5 py-0.5 dj-plate-notched cursor-pointer tabular-nums inline-flex items-center gap-1 ${
+                                isElemSelected ? 'font-bold' : 'text-[#9E927E]'
+                              }`}
+                            >
+                              <span
+                                className="inline-block w-2 h-2 shrink-0"
+                                style={{ backgroundColor: g.hex }}
+                              />
+                              {formatGemElementLabel(g.element)} ({settlement.treasury.gems[g.id]})
+                            </button>
+                          );
+                        })}
                       </div>
 
                       <button
@@ -2413,6 +2792,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                             forgeLeftMaterial,
                             forgeRecipientId
                           );
+                          setForgePreviewFocus('RELIC');
                           setForgeReplayKey((k) => k + 1);
                         }}
                         className="dj-pennant-spear dj-pennant-sky text-[11px] !py-1"

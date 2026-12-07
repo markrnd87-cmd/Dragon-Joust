@@ -1532,9 +1532,9 @@ export const LAIR_ARCHETYPE_CATALOG: Record<LairArchetypeId, LairArchetypeSpec> 
 
 export const FACTION_TEMPLATES: Record<FactionId, { id: FactionId; name: string; color: string; bannerHex: string; homeEnv: EnvironmentId; knightName: string }> = {
   PLAYER: { id: 'PLAYER', name: 'Sovereign Vanguard', color: 'amber', bannerHex: '#f59e0b', homeEnv: 'ENV-05', knightName: 'Sir Aldric Storm-Lance' },
-  'FAC-01': { id: 'FAC-01', name: 'Sun-Crown Order', color: 'yellow', bannerHex: '#facc15', homeEnv: 'ENV-05', knightName: 'Grand Marshal Aurelius' },
+  'FAC-01': { id: 'FAC-01', name: 'Sun-Crown Order', color: 'sky', bannerHex: '#38bdf8', homeEnv: 'ENV-05', knightName: 'Grand Marshal Aurelius' },
   'FAC-02': { id: 'FAC-02', name: 'Ember-Forge Barony', color: 'red', bannerHex: '#ef4444', homeEnv: 'ENV-01', knightName: 'Baron Vulkan Iron-Maw' },
-  'FAC-03': { id: 'FAC-03', name: 'Gale-Talon Freeholders', color: 'sky', bannerHex: '#38bdf8', homeEnv: 'ENV-03', knightName: 'High Zephyr Lyra' },
+  'FAC-03': { id: 'FAC-03', name: 'Gale-Talon Freeholders', color: 'teal', bannerHex: '#14b8a6', homeEnv: 'ENV-03', knightName: 'High Zephyr Lyra' },
   'FAC-04': { id: 'FAC-04', name: 'Frost-Fang Jarldom', color: 'blue', bannerHex: '#3b82f6', homeEnv: 'ENV-02', knightName: 'Jarl Skadi Rime-Claw' },
   'FAC-05': { id: 'FAC-05', name: 'Blight-Canopy Syndicate', color: 'emerald', bannerHex: '#10b981', homeEnv: 'ENV-04', knightName: 'Viceroy Malakor' },
   'FAC-06': { id: 'FAC-06', name: 'Bone-Throne Covenant', color: 'purple', bannerHex: '#a855f7', homeEnv: 'ENV-06', knightName: 'Arch-Lich Morvain' },

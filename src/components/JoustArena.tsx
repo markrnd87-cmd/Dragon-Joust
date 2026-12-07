@@ -39,6 +39,7 @@ import {
   evaluateBreathWeaponHitbox,
   evaluateReactionBurstHit,
   evaluateRelicAbilityHitbox,
+  getGemElementPalette,
   REACTION_PIXELFX_CONFIGS,
   ReactionBurstCoalescer,
   RELIC_HITBOX_SPEC,
@@ -1492,6 +1493,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
 
               const gemEntry = Object.values(GEM_CATALOG).find((g) => g.element === lhElem);
               const elemHex = gemEntry?.hex ?? '#38bdf8';
+              const elemPalette = getGemElementPalette(lhElem);
               const customRelicFxId = LEFT_HAND_PIXELFX[lhForm];
 
               sandMatrix.emitLeftHandRelic({
@@ -1511,6 +1513,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                 spawnArenaPixelFx(customRelicFxId, p.x, p.y, {
                   flip: p.facing < 0,
                   element: lhElem,
+                  palette: elemPalette,
                   followTarget: 'PLAYER_CENTER',
                   ttl: RELIC_HITBOX_SPEC['LH-01'].durationSec,
                   owner: CELL_OWNER_PLAYER,
@@ -1538,6 +1541,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                 spawnArenaPixelFx(customRelicFxId, p.x, p.y, {
                   flip: p.facing < 0,
                   element: lhElem,
+                  palette: elemPalette,
                   followTarget: 'PLAYER_CENTER',
                   ttl: 2.2,
                   owner: CELL_OWNER_PLAYER,
@@ -1569,6 +1573,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                 spawnArenaPixelFx(customRelicFxId, p.x, p.y, {
                   flip: p.facing < 0,
                   element: lhElem,
+                  palette: elemPalette,
                   ttl: RELIC_HITBOX_SPEC['LH-03'].durationSec,
                   owner: CELL_OWNER_PLAYER,
                 });
@@ -1597,6 +1602,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                 spawnArenaPixelFx(customRelicFxId, p.x, p.y, {
                   flip: p.facing < 0,
                   element: lhElem,
+                  palette: elemPalette,
                   ttl: RELIC_HITBOX_SPEC['LH-04'].durationSec,
                   owner: CELL_OWNER_PLAYER,
                 });

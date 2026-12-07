@@ -710,16 +710,25 @@ function stampPixelFxRiderIntoBuffer(params: {
       Object.values(GEM_CATALOG).find((g) => g.element === loadout.leftHandElement)?.hex ??
       '#38bdf8';
     const gemColor = hex(gemHex) >>> 0;
+    const relicFrameRamp =
+      MATERIAL_ARMOUR_RAMPS[loadout.leftHandMaterial] ?? MATERIAL_ARMOUR_RAMPS['MAT-02'];
 
     if (loadout.leftHandForm === 'LH-01') {
       // Elemental Heraldic Shield on arm
-      drawSphere3D([lhx, lhy + 1, saddleZ + 4.2], 3.4, 93, 2, helmetRamp[1]);
-      drawSphere3D([lhx, lhy + 1, saddleZ + 4.8], 1.6, 93, 2, gemColor);
+      drawSphere3D([lhx, lhy + 1, saddleZ + 4.2], 3.5, 93, 2, relicFrameRamp[1]);
+      drawSphere3D([lhx, lhy + 1, saddleZ + 4.9], 2.1, 93, 2, gemColor);
     } else if (loadout.leftHandForm === 'LH-02') {
-      // Floating Elemental Focus Orb
+      // Floating Elemental Focus Orbs (twin orbit hint)
       drawSphere3D(
-        [lhx - facing * 3, lhy - 4 + Math.sin(flapPhase * 1.3) * 1.5, saddleZ + 4.5],
-        2.2,
+        [lhx - facing * 3, lhy - 4 + Math.sin(flapPhase * 1.3) * 1.5, saddleZ + 4.6],
+        2.4,
+        93,
+        2,
+        gemColor
+      );
+      drawSphere3D(
+        [lhx + facing * 3.5, lhy + 2 - Math.sin(flapPhase * 1.3) * 1.5, saddleZ + 4.2],
+        1.6,
         93,
         2,
         gemColor
@@ -734,16 +743,26 @@ function stampPixelFxRiderIntoBuffer(params: {
         93,
         2,
         0,
-        armourRamp[1]
+        relicFrameRamp[1]
       );
-      drawSphere3D([lhx + facing * 2, lhy - 10, saddleZ + 1.5], 1.9, 93, 2, gemColor);
+      drawSphere3D([lhx + facing * 2, lhy - 10, saddleZ + 1.8], 2.2, 93, 2, gemColor);
     } else {
       // Elemental Javelin
       drawSweep3D(
         [lhx - facing * 5, lhy + 1, saddleZ + 1],
-        [lhx + facing * 8, lhy - 2, saddleZ + 1],
-        0.7,
-        0.5,
+        [lhx + facing * 4, lhy - 1, saddleZ + 1],
+        0.65,
+        0.55,
+        93,
+        2,
+        0,
+        relicFrameRamp[1]
+      );
+      drawSweep3D(
+        [lhx + facing * 3, lhy - 1, saddleZ + 1.4],
+        [lhx + facing * 9, lhy - 2.5, saddleZ + 1.4],
+        0.95,
+        0.35,
         93,
         2,
         0,
@@ -2580,7 +2599,10 @@ export function drawModularDragonAndRider(params: {
 
   // Left-Hand Elemental Relic Active Parry Barrier Ring
   if (parryShieldActive) {
-    ctx.strokeStyle = '#38bdf8';
+    const parryHex =
+      Object.values(GEM_CATALOG).find((g) => g.element === loadout?.leftHandElement)?.hex ??
+      '#38bdf8';
+    ctx.strokeStyle = parryHex;
     ctx.lineWidth = 2;
     ctx.strokeRect(-32 * scale, -30 * scale, 68 * scale, 54 * scale);
   }

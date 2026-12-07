@@ -390,8 +390,60 @@ export interface FactionState {
   eliminated: boolean;
 }
 
+export type CampaignMode = 'CLASSIC' | 'VS_CAMPAIGN';
+
+export interface ProceduralHexTile {
+  q: number;
+  r: number;
+  realm: CardinalRealm;
+  environmentId: EnvironmentId;
+  isSeaChannel: boolean;
+  /** 0 = Player mainland, 1..N = NPC mainlands, undefined = Sea or Cardinal Realm */
+  mainlandIndex?: number;
+}
+
+export interface ProceduralWorldMapData {
+  radius: number;
+  /** Keyed by `${q},${r}` for O(1) lookup on the Mortal plane */
+  tiles: Record<string, ProceduralHexTile>;
+  /** Axial coordinates of each player/NPC starting lair for distance verification & camera focus */
+  startingPositions: Partial<Record<FactionId, { q: number; r: number; settlementId: string }>>;
+  /** Minimum pairwise hex distance across all player & NPC starting lairs (guaranteed >= 10) */
+  minStartSeparation: number;
+}
+
+export interface NpcTurnAction {
+  id: string;
+  day: number;
+  factionId: FactionId;
+  knightName: string;
+  kind:
+    | 'RAID_POI'
+    | 'CAPTURE_LAIR'
+    | 'SIEGE_SETTLEMENT'
+    | 'FERRY_REBASE'
+    | 'BREED_EGG'
+    | 'BOND_ROYAL'
+    | 'FORGE_GEAR'
+    | 'FEED_HEAL';
+  fromQ: number;
+  fromR: number;
+  toQ: number;
+  toR: number;
+  dragonName: string;
+  dragon?: DragonEntity;
+  loadout?: RiderLoadout | null;
+  targetName?: string;
+  summary: string;
+  victory?: boolean;
+}
+
 export interface WorldState {
   seed: number;
+  campaignMode?: CampaignMode;
+  activeNpcFactionIds?: FactionId[];
+  proceduralMap?: ProceduralWorldMapData;
+  lastNpcActions?: NpcTurnAction[];
   day: number; // 1 Turn = 1 Day; day % 7 === 0 is Weekly Refresh
   week: number;
   mapSize: 'Small' | 'Medium' | 'Large';

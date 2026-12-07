@@ -27,6 +27,7 @@ import {
   severBondOnDragonDeath,
 } from './rules';
 import { createBiomeEggPoiConfig } from './eggStealing';
+import { runSymmetricalNpcTurns } from './npcCampaignAi';
 import {
   BodySlotId,
   CargoItem,
@@ -1728,13 +1729,13 @@ export function advanceWorldTurn(state: WorldState): WorldState {
   });
 
   // 3. Update Factions & Symmetrical Rival AI Turn (P11)
-  const updatedFactions: Record<FactionId, FactionState> = { ...state.factions };
-  for (const facId of Object.keys(updatedFactions) as FactionId[]) {
-    const fac = updatedFactions[facId];
+  const resetFactions: Record<FactionId, FactionState> = { ...state.factions };
+  for (const facId of Object.keys(resetFactions) as FactionId[]) {
+    const fac = resetFactions[facId];
     if (fac.eliminated || facId === 'NEUTRAL') continue;
 
     const nextWounded = Math.max(0, fac.knight.woundedTurns - 1);
-    updatedFactions[facId] = {
+    resetFactions[facId] = {
       ...fac,
       knight: {
         ...fac.knight,
@@ -1742,36 +1743,37 @@ export function advanceWorldTurn(state: WorldState): WorldState {
         hasFlownThisTurn: false,
       },
     };
-
-    // Symmetrical AI action for active NPC Dragon Knights (FAC-01, FAC-02, FAC-06)
-    if (facId !== 'PLAYER' && nextWounded === 0) {
-      const ownedSet = updatedSettlements.find((s) => s.ownerFactionId === facId && s.garrisonDragons.length > 0);
-      if (ownedSet) {
-        // Feed injured mount if sheep/ingot/bone available (exact same rules as player)
-        const mount = ownedSet.garrisonDragons[0];
-        if (mount && mount.hp < mount.maxHp && ownedSet.sheepCount > 0) {
-          ownedSet.sheepCount -= 1;
-          ownedSet.garrisonDragons[0] = grantDragonXp(
-            { ...mount, hp: Math.min(mount.maxHp, mount.hp + Math.round(mount.maxHp * 0.25)) },
-            25
-          );
-        }
-      }
-    }
   }
 
-  if (logs.length === 0) {
-    logs.push(`Day ${nextDay} (Week ${nextWeek}): Dawn breaks across the realms. All rested mounts ready for sortie.`);
+  const npcTurnResult = runSymmetricalNpcTurns({
+    day: nextDay,
+    seed: state.seed,
+    campaignMode: state.campaignMode ?? 'CLASSIC',
+    activeNpcFactionIds: state.activeNpcFactionIds,
+    settlements: updatedSettlements,
+    pois: updatedPois,
+    crowns: updatedCrowns,
+    factions: resetFactions,
+    rng,
+  });
+
+  const combinedLogs = [...npcTurnResult.logs, ...logs];
+  if (combinedLogs.length === 0) {
+    combinedLogs.push(
+      `Day ${nextDay} (Week ${nextWeek}): Dawn breaks across the realms. All rested mounts ready for sortie.`
+    );
   }
 
   return {
     ...state,
     day: nextDay,
     week: nextWeek,
-    settlements: updatedSettlements,
-    pois: updatedPois,
-    crowns: updatedCrowns,
-    factions: updatedFactions,
-    combatLog: [...logs, ...state.combatLog].slice(0, 35),
+    settlements: npcTurnResult.settlements,
+    pois: npcTurnResult.pois,
+    crowns: npcTurnResult.crowns,
+    factions: npcTurnResult.factions,
+    lastNpcActions: npcTurnResult.actions,
+    victoryState: state.victoryState ?? npcTurnResult.victoryState,
+    combatLog: [...combinedLogs, ...state.combatLog].slice(0, 40),
   };
 }

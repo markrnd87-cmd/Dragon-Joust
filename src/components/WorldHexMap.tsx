@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BODY_CATALOG,
   COLOR_CATALOG,
@@ -24,6 +24,7 @@ import {
   CardinalRealm,
   DragonEntity,
   EnvironmentId,
+  FactionId,
   LairOrCastle,
   MapPoi,
   PlaneId,
@@ -33,7 +34,7 @@ import {
 import { LairDashboardTabId } from './LairDashboard';
 import { PixelFxStage } from './PixelFxStage';
 import { SandDragonSpriteStage, SandResourceSpriteStage } from './SandSpriteStage';
-import { WorldHexCanvas } from './WorldHexCanvas';
+import { axialToMapPixel, MAP_CX, MAP_CY, WorldHexCanvas } from './WorldHexCanvas';
 
 interface WorldHexMapProps {
   world: WorldState;
@@ -41,6 +42,7 @@ interface WorldHexMapProps {
   selectedDragon: DragonEntity | null;
   selectedDragonLoadout: RiderLoadout | null;
   activeFlight: WorldMapFlightDescriptor | null;
+  activeFlights?: WorldMapFlightDescriptor[];
   onSelectPlane: (plane: PlaneId) => void;
   onSelectSettlement: (settlementId: string) => void;
   onSelectDragon: (dragonId: string) => void;
@@ -54,11 +56,39 @@ interface WorldHexMapProps {
   ) => void;
   onOpenLairDashboard: (tab?: LairDashboardTabId) => void;
   onOpenMatrixInspector: () => void;
+  onOpenVsSetup?: () => void;
   onEndTurnDay: () => void;
   onFlightMidpoint?: (flightId: string) => void;
   onFlightComplete?: (flightId: string) => void;
   onSkipFlight?: () => void;
 }
+
+const TeamSwallowtailPennant: React.FC<{
+  bannerHex: string;
+  size?: 'sm' | 'md';
+  title?: string;
+}> = ({ bannerHex, size = 'md', title }) => {
+  const w = size === 'sm' ? 16 : 22;
+  const h = size === 'sm' ? 11 : 14;
+  return (
+    <svg
+      width={w}
+      height={h}
+      viewBox="0 0 22 14"
+      className="inline-block shrink-0 align-middle"
+      aria-label={title ?? 'Team Conquest Pennant'}
+    >
+      <rect x="0.5" y="0.5" width="2" height="13" fill="#D49B2A" stroke="#070605" strokeWidth="0.8" />
+      <polygon
+        points="2.5,1.5 20.5,2.5 16.5,7 20.5,11.5 2.5,12.5"
+        fill={bannerHex}
+        stroke="#070605"
+        strokeWidth="1.2"
+      />
+      <rect x="4.5" y="3.5" width="2" height="7" fill="#FCE49C" />
+    </svg>
+  );
+};
 
 export interface HexTileCell {
   q: number;
@@ -210,6 +240,7 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
   selectedDragon,
   selectedDragonLoadout,
   activeFlight,
+  activeFlights = [],
   onSelectPlane,
   onSelectSettlement,
   onSelectDragon,
@@ -220,19 +251,77 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
   onPerformPlanarRitualAtPoi,
   onOpenLairDashboard,
   onOpenMatrixInspector,
+  onOpenVsSetup,
   onEndTurnDay,
   onFlightMidpoint,
   onFlightComplete,
   onSkipFlight,
 }) => {
+  const isVsCampaign = world.campaignMode === 'VS_CAMPAIGN';
   const [selectedHexCoords, setSelectedHexCoords] = useState<{ q: number; r: number }>({
     q: activeSettlement.hexQ,
     r: activeSettlement.hexR,
   });
   const [hoveredHexCoords, setHoveredHexCoords] = useState<{ q: number; r: number } | null>(null);
-  const [zoom, setZoom] = useState<number>(1.0);
+  const [zoom, setZoom] = useState<number>(isVsCampaign ? 0.78 : 1.0);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [showFogOfWar, setShowFogOfWar] = useState<boolean>(false);
+
+  const focusHex = useCallback((q: number, r: number, nextZoom?: number) => {
+    const z = nextZoom ?? (world.proceduralMap ? 0.82 : 1.0);
+    const pt = axialToMapPixel(q, r);
+    const maxPanX = world.proceduralMap ? 860 : 340;
+    const maxPanY = world.proceduralMap ? 760 : 260;
+    const targetPanX = Math.max(-maxPanX, Math.min(maxPanX, (MAP_CX - pt.x) * z));
+    const targetPanY = Math.max(-maxPanY, Math.min(maxPanY, (MAP_CY - pt.y) * z));
+    setZoom(z);
+    setPan({ x: Math.round(targetPanX), y: Math.round(targetPanY) });
+  }, [world.proceduralMap]);
+
+  // Center camera on Player's starting lair whenever a new map seed / campaign mode loads
+  useEffect(() => {
+    setSelectedHexCoords({ q: activeSettlement.hexQ, r: activeSettlement.hexR });
+    if (world.proceduralMap && world.activePlaneView === 'Mortal') {
+      focusHex(activeSettlement.hexQ, activeSettlement.hexR, 0.78);
+    } else {
+      setPan({ x: 0, y: 0 });
+      setZoom(1.0);
+    }
+    // Intentionally reset camera only on campaign seed/mode or plane transitions
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [world.seed, world.campaignMode, world.activePlaneView]);
+
+  // When NPC turn mission flights launch in VS Campaign, frame the camera so the back-and-forth NPC dragon flights are in view
+  const firstNpcFlightId = activeFlights[0]?.id ?? null;
+  useEffect(() => {
+    if (!firstNpcFlightId || activeFlights.length === 0 || world.activePlaneView !== 'Mortal') {
+      return;
+    }
+    let sumX = 0;
+    let sumY = 0;
+    let count = 0;
+    for (let i = 0; i < activeFlights.length; i++) {
+      const f = activeFlights[i];
+      const p1 = axialToMapPixel(f.fromQ, f.fromR);
+      const p2 = axialToMapPixel(f.toQ, f.toR);
+      sumX += p1.x + p2.x;
+      sumY += p1.y + p2.y;
+      count += 2;
+    }
+    if (count > 0) {
+      const cx = sumX / count;
+      const cy = sumY / count;
+      const targetZoom = world.proceduralMap ? 0.56 : 0.85;
+      const maxPanX = world.proceduralMap ? 860 : 340;
+      const maxPanY = world.proceduralMap ? 760 : 260;
+      setZoom(targetZoom);
+      setPan({
+        x: Math.round(Math.max(-maxPanX, Math.min(maxPanX, (MAP_CX - cx) * targetZoom))),
+        y: Math.round(Math.max(-maxPanY, Math.min(maxPanY, (MAP_CY - cy) * targetZoom))),
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firstNpcFlightId]);
 
   const playerFaction = world.factions.PLAYER;
   const hasCrownOfWest = world.crowns.some(
@@ -281,9 +370,55 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
   const hoodVisionBonus =
     selectedDragonLoadout ? HELMET_CATALOG[selectedDragonLoadout.helmet].rangeVisionBonus : 0;
 
-  // Build full visual Hex Grid cells
+  // Build full visual Hex Grid cells (uses procedural world tiles when in VS Campaign Mortal plane)
   const hexCells: HexTileCell[] = useMemo(() => {
     const cells: HexTileCell[] = [];
+    const settlementByCoord = new Map<string, LairOrCastle>();
+    for (const s of visibleSettlements) {
+      settlementByCoord.set(`${s.hexQ},${s.hexR}`, s);
+    }
+    const poiByCoord = new Map<string, MapPoi>();
+    for (const p of visiblePois) {
+      poiByCoord.set(`${p.hexQ},${p.hexR}`, p);
+    }
+
+    const computeExplored = (q: number, r: number, settlement?: LairOrCastle, poi?: MapPoi): boolean => {
+      let explored = world.activePlaneView !== 'Mortal';
+      for (const owned of ownedPlayerSettlements) {
+        const baseVision = owned.archetypeId === 'LAIR-01' ? 7 : 5;
+        const d = calculateHexDistance(owned.hexQ, owned.hexR, q, r);
+        if (d <= baseVision + hoodVisionBonus) {
+          explored = true;
+          break;
+        }
+      }
+      if (poi?.stolenCrownId || (settlement && LAIR_ARCHETYPE_CATALOG[settlement.archetypeId].isCastle)) {
+        explored = true;
+      }
+      return explored;
+    };
+
+    if (world.activePlaneView === 'Mortal' && world.proceduralMap) {
+      const procTiles = Object.values(world.proceduralMap.tiles);
+      for (let i = 0; i < procTiles.length; i++) {
+        const pt = procTiles[i];
+        const key = `${pt.q},${pt.r}`;
+        const settlement = settlementByCoord.get(key);
+        const poi = poiByCoord.get(key);
+        cells.push({
+          q: pt.q,
+          r: pt.r,
+          realm: pt.realm,
+          environmentId: pt.environmentId,
+          isSeaChannel: pt.isSeaChannel,
+          settlement,
+          poi,
+          explored: computeExplored(pt.q, pt.r, settlement, poi),
+        });
+      }
+      return cells;
+    }
+
     const qMin = world.activePlaneView === 'Mortal' ? -8 : -4;
     const qMax = world.activePlaneView === 'Mortal' ? 9 : 4;
     const rMin = world.activePlaneView === 'Mortal' ? -6 : -3;
@@ -292,10 +427,9 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
     for (let q = qMin; q <= qMax; q++) {
       for (let r = rMin; r <= rMax; r++) {
         if (Math.abs(q + r) <= (world.activePlaneView === 'Mortal' ? 9 : 4)) {
-          const settlement = visibleSettlements.find(
-            (s) => s.hexQ === q && s.hexR === r
-          );
-          const poi = visiblePois.find((p) => p.hexQ === q && p.hexR === r);
+          const key = `${q},${r}`;
+          const settlement = settlementByCoord.get(key);
+          const poi = poiByCoord.get(key);
           const terrain = classifyHexTerrain(
             q,
             r,
@@ -303,21 +437,6 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
             settlement,
             poi
           );
-
-          // Check Fog of War visibility from any owned settlement
-          let explored = world.activePlaneView !== 'Mortal';
-          for (const owned of ownedPlayerSettlements) {
-            const baseVision = owned.archetypeId === 'LAIR-01' ? 7 : 5;
-            const d = calculateHexDistance(owned.hexQ, owned.hexR, q, r);
-            if (d <= baseVision + hoodVisionBonus) {
-              explored = true;
-              break;
-            }
-          }
-          // Global Crown-Recovery beacons and Castles are always revealed on map
-          if (poi?.stolenCrownId || (settlement && LAIR_ARCHETYPE_CATALOG[settlement.archetypeId].isCastle)) {
-            explored = true;
-          }
 
           cells.push({
             q,
@@ -327,7 +446,7 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
             isSeaChannel: terrain.isSeaChannel,
             settlement,
             poi,
-            explored,
+            explored: computeExplored(q, r, settlement, poi),
           });
         }
       }
@@ -339,7 +458,13 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
     visiblePois,
     visibleSettlements,
     world.activePlaneView,
+    world.proceduralMap,
   ]);
+
+  const vsContenderIds: FactionId[] = useMemo(() => {
+    if (!isVsCampaign) return [];
+    return ['PLAYER', ...(world.activeNpcFactionIds ?? [])];
+  }, [isVsCampaign, world.activeNpcFactionIds]);
 
   const activeHexCell =
     hexCells.find(
@@ -358,7 +483,7 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
         activeHexCell.r
       )
     : 0;
-  const isFlightInProgress = Boolean(activeFlight);
+  const isFlightInProgress = Boolean(activeFlight) || activeFlights.length > 0;
 
   return (
     <div className="flex w-screen h-screen dj-backdrop text-[#F4EDE0] overflow-hidden select-none">
@@ -454,64 +579,70 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
         </div>
 
         {/* Cardinal Realm Quick-Focus & Zoom Controls (Top-Left Sub-Toolbar) */}
-        <div className="absolute top-[72px] left-2.5 z-20 flex items-center gap-1.5 px-2.5 py-1.5 dj-panel">
+        <div className="absolute top-[72px] left-2.5 z-20 flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 dj-panel">
           <span className="pr-1 dj-header-label text-[10px]">
-            REALM:
+            {isVsCampaign ? `SEED #${world.seed} · JUMP:` : 'REALM:'}
           </span>
           <button
             type="button"
-            onClick={() => {
-              setPan({ x: 0, y: 0 });
-              setZoom(1.0);
-            }}
+            onClick={() => focusHex(activeSettlement.hexQ, activeSettlement.hexR, isVsCampaign ? 0.82 : 1.0)}
             className="px-2 py-0.5 text-xs dj-plate-notched text-[#F4EDE0] hover:border-[#FCE49C] cursor-pointer"
           >
-            Mainland
+            {isVsCampaign ? 'My Lair' : 'Mainland'}
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setPan({ x: 0, y: 170 });
-              setZoom(1.15);
-            }}
-            className="px-2 py-0.5 text-xs dj-plate-notched text-[#87C4D8] hover:border-[#FCE49C] cursor-pointer"
-          >
-            North
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setPan({ x: -240, y: 50 });
-              setZoom(1.15);
-            }}
-            className="px-2 py-0.5 text-xs dj-plate-notched text-[#FCE49C] hover:border-[#FCE49C] cursor-pointer"
-          >
-            East
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setPan({ x: 20, y: -170 });
-              setZoom(1.15);
-            }}
-            className="px-2 py-0.5 text-xs dj-plate-notched text-[#88C478] hover:border-[#FCE49C] cursor-pointer"
-          >
-            South
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setPan({ x: 230, y: -30 });
-              setZoom(1.15);
-            }}
-            className="px-2 py-0.5 text-xs dj-plate-notched text-[#E08A54] hover:border-[#FCE49C] cursor-pointer"
-          >
-            West
-          </button>
+          {isVsCampaign && (
+            <button
+              type="button"
+              onClick={() => {
+                setPan({ x: 0, y: 0 });
+                setZoom(0.48);
+              }}
+              className="px-2 py-0.5 text-xs dj-plate-notched text-[#E6C985] hover:border-[#FCE49C] cursor-pointer"
+            >
+              Full Map
+            </button>
+          )}
+          {(['North', 'East', 'South', 'West'] as const).map((realmName) => {
+            const targetCastle = visibleSettlements.find((s) => s.cardinalRealm === realmName);
+            const colClass =
+              realmName === 'North'
+                ? 'text-[#87C4D8]'
+                : realmName === 'East'
+                ? 'text-[#FCE49C]'
+                : realmName === 'South'
+                ? 'text-[#88C478]'
+                : 'text-[#E08A54]';
+            return (
+              <button
+                key={realmName}
+                type="button"
+                onClick={() => {
+                  if (targetCastle) {
+                    focusHex(targetCastle.hexQ, targetCastle.hexR, isVsCampaign ? 0.85 : 1.15);
+                  } else if (realmName === 'North') {
+                    setPan({ x: 0, y: 170 });
+                    setZoom(1.15);
+                  } else if (realmName === 'East') {
+                    setPan({ x: -240, y: 50 });
+                    setZoom(1.15);
+                  } else if (realmName === 'South') {
+                    setPan({ x: 20, y: -170 });
+                    setZoom(1.15);
+                  } else {
+                    setPan({ x: 230, y: -30 });
+                    setZoom(1.15);
+                  }
+                }}
+                className={`px-2 py-0.5 text-xs dj-plate-notched ${colClass} hover:border-[#FCE49C] cursor-pointer`}
+              >
+                {realmName}
+              </button>
+            );
+          })}
           <span className="text-[#8C6216] px-0.5">|</span>
           <button
             type="button"
-            onClick={() => setZoom((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))))}
+            onClick={() => setZoom((z) => Math.min(1.6, Number((z + 0.14).toFixed(2))))}
             className="px-2 py-0.5 text-xs dj-plate-notched text-[#FCE49C] cursor-pointer"
             aria-label="Zoom In Hex Map"
           >
@@ -519,7 +650,11 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setZoom((z) => Math.max(0.75, Number((z - 0.15).toFixed(2))))}
+            onClick={() =>
+              setZoom((z) =>
+                Math.max(world.proceduralMap ? 0.45 : 0.75, Number((z - 0.14).toFixed(2)))
+              )
+            }
             className="px-2 py-0.5 text-xs dj-plate-notched text-[#FCE49C] cursor-pointer"
             aria-label="Zoom Out Hex Map"
           >
@@ -536,6 +671,15 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
           >
             {showFogOfWar ? 'FOG: ON' : 'FOG: OFF'}
           </button>
+          {isVsCampaign && onOpenVsSetup && (
+            <button
+              type="button"
+              onClick={onOpenVsSetup}
+              className="px-2.5 py-0.5 text-xs dj-plate-notched border-[#D49B2A] text-[#FCE49C] hover:border-[#FCE49C] cursor-pointer"
+            >
+              New VS Map
+            </button>
+          )}
         </div>
 
         {/* Full-Bleed Live 60fps PixelFX Terrain Hex Map & Flying Dragon Canvas */}
@@ -544,6 +688,7 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
           hexCells={hexCells}
           visiblePois={visiblePois}
           visibleSettlements={visibleSettlements}
+          factions={world.factions}
           crowns={world.crowns}
           activeSettlement={activeSettlement}
           selectedDragon={selectedDragon}
@@ -556,12 +701,12 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
           zoom={zoom}
           pan={pan}
           showFogOfWar={showFogOfWar}
+          proceduralRadius={world.proceduralMap?.radius}
+          lastNpcActions={world.lastNpcActions}
           activeFlight={activeFlight}
+          activeFlights={activeFlights}
           onSelectHex={(cell) => {
             setSelectedHexCoords({ q: cell.q, r: cell.r });
-            if (cell.settlement && cell.settlement.ownerFactionId === 'PLAYER') {
-              onSelectSettlement(cell.settlement.id);
-            }
           }}
           onHoverHex={setHoveredHexCoords}
           onDoubleClickPoi={(poi) => {
@@ -575,12 +720,33 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
           onFlightComplete={onFlightComplete}
         />
 
-        {/* Active Dragon Map Flight Banner */}
-        {activeFlight && (
+        {/* Active Dragon Map Flight Banner (Player Sortie or NPC Turn Mission Flights) */}
+        {(activeFlight || activeFlights.length > 0) && (
           <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-4 py-2 dj-panel">
-            <span className="dj-title-crest text-xs text-[#FCE49C] whitespace-nowrap">
-              {activeFlight.label}
-            </span>
+            {activeFlight ? (
+              <span className="dj-title-crest text-xs text-[#FCE49C] whitespace-nowrap">
+                {activeFlight.label}
+              </span>
+            ) : (
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="dj-header-label text-[10px] text-[#FCE49C]">
+                  NPC TURN MISSIONS:
+                </span>
+                {activeFlights.map((nf) => (
+                  <span
+                    key={nf.id}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-[#F4EDE0] whitespace-nowrap"
+                  >
+                    <TeamSwallowtailPennant
+                      bannerHex={nf.bannerHex ?? '#38bdf8'}
+                      size="sm"
+                      title={nf.label}
+                    />
+                    <span>{nf.label}</span>
+                  </span>
+                ))}
+              </div>
+            )}
             {onSkipFlight && (
               <button
                 type="button"
@@ -593,7 +759,7 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
           </div>
         )}
 
-        {/* Bottom Map Legend & Biome Key Strip */}
+        {/* Bottom Map Legend, Team Conquest Pennant Key & Biome Strip */}
         <div className="absolute bottom-2.5 left-2.5 right-2.5 z-20 flex flex-wrap items-center justify-between gap-4 px-4 py-2 text-xs dj-panel">
           <div className="flex items-center gap-3 tabular-nums text-xs">
             <span className="text-[#FCE49C] font-bold">
@@ -603,6 +769,30 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
             <span className="text-[#87C4D8] font-bold">
               STORM TEAL RING: 2x Ferry Rebase ({ferryRange}h)
             </span>
+            {isVsCampaign && vsContenderIds.length > 0 && (
+              <>
+                <span className="text-[#8C6216]">|</span>
+                <div className="flex items-center gap-2.5">
+                  <span className="text-[#E6C985] font-bold">PENNANTS:</span>
+                  {vsContenderIds.map((fid) => {
+                    const fac = world.factions[fid];
+                    return (
+                      <span
+                        key={fid}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#F4EDE0]"
+                      >
+                        <TeamSwallowtailPennant
+                          bannerHex={fac.bannerHex}
+                          size="sm"
+                          title={`${fac.name} Conquest Pennant`}
+                        />
+                        <span>{fid === 'PLAYER' ? 'You' : fac.knight.name.split(' ').slice(-1)[0]}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-2.5 text-xs text-[#E6C985]">
@@ -747,9 +937,8 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                 )}
 
                 {activeHexCell.settlement &&
-                  activeHexCell.settlement.id !== activeSettlement.id &&
-                  selectedDragon && (
-                    <div className="pt-2 border-t border-[#3a2f59] space-y-1.5">
+                  activeHexCell.settlement.id !== activeSettlement.id && (
+                    <div className="pt-2 border-t border-[#3a2f59] space-y-2">
                       {LAIR_ARCHETYPE_CATALOG[activeHexCell.settlement.archetypeId].isCastle && (
                         <div className="flex items-center justify-between text-[11px] font-mono text-amber-300">
                           <span>
@@ -765,48 +954,194 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-mono text-[#d4c8ae] truncate">
                           {FACTION_TEMPLATES[activeHexCell.settlement.ownerFactionId].name} (
-                          {activeHexCell.settlement.garrisonDragons.length} Waves)
+                          {activeHexCell.settlement.garrisonDragons.length}/
+                          {LAIR_ARCHETYPE_CATALOG[activeHexCell.settlement.archetypeId].maxDragons}{' '}
+                          Dragons)
                         </span>
-                      {activeHexCell.settlement.ownerFactionId === 'PLAYER' ? (
-                        <button
-                          type="button"
-                          disabled={
-                            isFlightInProgress ||
-                            inspectedDist > ferryRange ||
-                            selectedDragon.hasFlownThisTurn
-                          }
-                          onClick={() =>
-                            onFerryRebaseDragon(activeHexCell.settlement!, selectedDragon.id)
-                          }
-                          className="arcade-btn arcade-btn-cobalt px-3 py-1.5 text-[9px]"
-                        >
-                          2x Ferry Rebase
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={
-                            isFlightInProgress ||
-                            inspectedDist > returnRange ||
-                            selectedDragon.hasFlownThisTurn
-                          }
-                          onClick={() =>
-                            onLaunchManualSortieToSettlement(activeHexCell.settlement!)
-                          }
-                          className="arcade-btn arcade-btn-crimson px-3 py-1.5 text-[9px]"
-                        >
-                          Siege Gauntlet
-                        </button>
-                      )}
                       </div>
+
+                      {activeHexCell.settlement.ownerFactionId === 'PLAYER' ? (
+                        (() => {
+                          const targetSet = activeHexCell.settlement!;
+                          const targetCap = LAIR_ARCHETYPE_CATALOG[targetSet.archetypeId].maxDragons;
+                          const targetFull = targetSet.garrisonDragons.length >= targetCap;
+                          const samePlane = targetSet.plane === activeSettlement.plane;
+                          const canFerry =
+                            Boolean(selectedDragon) &&
+                            !isFlightInProgress &&
+                            samePlane &&
+                            !targetFull &&
+                            inspectedDist <= ferryRange &&
+                            !selectedDragon!.hasFlownThisTurn;
+                          const ferryReason = !selectedDragon
+                            ? 'No Dragon'
+                            : !samePlane
+                            ? 'Other Plane'
+                            : targetFull
+                            ? `Full (${targetSet.garrisonDragons.length}/${targetCap})`
+                            : selectedDragon.hasFlownThisTurn
+                            ? 'Flown Today'
+                            : inspectedDist > ferryRange
+                            ? `Out of Range (${ferryRange}h)`
+                            : null;
+
+                          return (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={!canFerry}
+                                onClick={() =>
+                                  selectedDragon && onFerryRebaseDragon(targetSet, selectedDragon.id)
+                                }
+                                className="arcade-btn arcade-btn-cobalt px-3 py-1.5 text-[9px]"
+                              >
+                                {ferryReason
+                                  ? `Ferry: ${ferryReason}`
+                                  : `2x Ferry ${selectedDragon!.name}`}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onSelectSettlement(targetSet.id)}
+                                className="arcade-btn arcade-btn-gold px-3 py-1.5 text-[9px]"
+                              >
+                                Set Active Base
+                              </button>
+                            </div>
+                          );
+                        })()
+                      ) : selectedDragon ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={
+                              isFlightInProgress ||
+                              activeHexCell.settlement.plane !== activeSettlement.plane ||
+                              inspectedDist > returnRange ||
+                              selectedDragon.hasFlownThisTurn
+                            }
+                            onClick={() =>
+                              onLaunchManualSortieToSettlement(activeHexCell.settlement!)
+                            }
+                            className="arcade-btn arcade-btn-crimson px-3 py-1.5 text-[9px]"
+                          >
+                            {selectedDragon.hasFlownThisTurn
+                              ? 'Siege: Flown Today'
+                              : inspectedDist > returnRange
+                              ? `Siege: Out of Range (${returnRange}h)`
+                              : 'Siege Gauntlet'}
+                          </button>
+                        </div>
+                      ) : null}
                     </div>
                   )}
               </div>
             );
           })()}
 
+          {/* 1B. VS Campaign Contender Standings & Rival Dragon Knights Quick-Jump */}
+          {isVsCampaign && vsContenderIds.length > 0 && (
+            <div className="p-3 dj-plate-notched space-y-2">
+              <div className="flex items-center justify-between border-b border-[#8C6216]/50 pb-1">
+                <span className="dj-header-label text-[10px]">
+                  VS CAMPAIGN CONTENDERS (3 CROWNS TO WIN)
+                </span>
+                <span className="text-[10px] text-[#E6C985] tabular-nums">
+                  GAP {world.proceduralMap?.minStartSeparation ?? 10}+ HEX
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                {vsContenderIds.map((fid) => {
+                  const fac = world.factions[fid];
+                  const ownedSets = world.settlements.filter((s) => s.ownerFactionId === fid);
+                  const drgCount = ownedSets.reduce((acc, s) => acc + s.garrisonDragons.length, 0);
+                  const crownCount = world.crowns.filter(
+                    (c) =>
+                      (c.location.type === 'WORN' || c.location.type === 'VAULT') &&
+                      c.location.factionId === fid
+                  ).length;
+                  const focusTarget =
+                    ownedSets[0] ??
+                    world.settlements.find(
+                      (s) => s.id === world.proceduralMap?.startingPositions[fid]?.settlementId
+                    );
+
+                  return (
+                    <button
+                      key={fid}
+                      type="button"
+                      onClick={() => {
+                        if (focusTarget) {
+                          setSelectedHexCoords({ q: focusTarget.hexQ, r: focusTarget.hexR });
+                          focusHex(focusTarget.hexQ, focusTarget.hexR, 0.85);
+                        }
+                      }}
+                      className={`w-full text-left px-2.5 py-1.5 dj-inset border transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                        fid === 'PLAYER'
+                          ? 'border-[#FCE49C]/70'
+                          : fac.eliminated
+                          ? 'border-[#3A3530] opacity-55'
+                          : 'border-[#8C6216]/60 hover:border-[#FCE49C]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <TeamSwallowtailPennant
+                          bannerHex={fac.bannerHex}
+                          size="md"
+                          title={`${fac.name} Conquest Pennant`}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#F4EDE0] truncate">
+                            {fid === 'PLAYER' ? 'YOU · ' : ''}
+                            {fac.knight.name}
+                          </div>
+                          <div className="text-[10px] text-[#9E927E] truncate">
+                            {fac.eliminated ? 'ELIMINATED' : fac.name}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-[11px] tabular-nums text-right shrink-0 text-[#E6C985]">
+                        <div>
+                          {ownedSets.length} Lairs · {drgCount} Drg
+                        </div>
+                        <div className="text-[#FCE49C] font-bold">
+                          ♛ {crownCount}/3 Crowns
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {world.lastNpcActions && world.lastNpcActions.length > 0 && (
+                <div className="pt-1.5 border-t border-[#8C6216]/40 space-y-1">
+                  <div className="dj-header-label text-[9px]">
+                    RIVAL MOVEMENTS (DAY {world.day})
+                  </div>
+                  <div className="space-y-0.5 max-h-20 overflow-y-auto text-[11px] text-[#E6C985]">
+                    {world.lastNpcActions.slice(0, 4).map((act) => (
+                      <div key={act.id} className="leading-snug truncate" title={act.summary}>
+                        <span className="mr-1.5">
+                          <TeamSwallowtailPennant
+                            bannerHex={
+                              world.factions[act.factionId]?.bannerHex ??
+                              FACTION_TEMPLATES[act.factionId]?.bannerHex ??
+                              '#D49B2A'
+                            }
+                            size="sm"
+                          />
+                        </span>
+                        {act.summary}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* 2. Active Airbase Summary, 3-Tab Lair Launcher & Owned Lairs Switcher */}
-          <div className="p-3.5 arcade-panel space-y-2.5">
+          <div className="p-3.5 dj-plate-notched space-y-2.5">
             <div className="flex items-center justify-between border-b border-[#3a2f59] pb-1.5">
               <span className="font-arcade text-[9px] text-amber-300 uppercase">
                 STAGING AIRBASE
@@ -963,6 +1298,11 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-[#F4EDE0] truncate">
                           #{idx + 1} {dragon.name} (Lv.{dragon.level})
+                          {idx === 0 && (
+                            <span className="ml-1.5 text-[9px] text-[#FCE49C] uppercase tracking-wider">
+                              · Map Patrol
+                            </span>
+                          )}
                         </span>
                         <span className="text-[11px] tabular-nums font-bold text-[#FCE49C] shrink-0">
                           {rngHex}h / {rngHex * 2}h

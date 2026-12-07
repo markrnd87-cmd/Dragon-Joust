@@ -51,19 +51,24 @@ import {
   advanceSerpentineHistory,
   createSerpentineHistory,
   drawModularDragonAndRider,
+  SerpentinePathHistory,
 } from '../game/renderSprites';
 import { calculateCastleWeeklyTax, calculateHexDistance } from '../game/rules';
 import {
   CrownArtifact,
   DragonEntity,
+  FactionId,
+  FactionState,
   LairOrCastle,
   MapPoi,
+  NpcTurnAction,
   PlaneId,
   RiderLoadout,
 } from '../game/types';
 import {
   ActiveWorldMapFlight,
   createActiveWorldFlight,
+  getStationedFirstSlotDragonsForMap,
   stepActiveWorldFlight,
   WorldMapFlightDescriptor,
 } from '../game/worldMapFlight';
@@ -137,6 +142,7 @@ export interface WorldHexCanvasProps {
   hexCells: HexTileCell[];
   visiblePois: MapPoi[];
   visibleSettlements: LairOrCastle[];
+  factions?: Record<FactionId, FactionState>;
   crowns: CrownArtifact[];
   activeSettlement: LairOrCastle;
   selectedDragon: DragonEntity | null;
@@ -149,7 +155,10 @@ export interface WorldHexCanvasProps {
   zoom: number;
   pan: { x: number; y: number };
   showFogOfWar: boolean;
+  proceduralRadius?: number;
+  lastNpcActions?: NpcTurnAction[];
   activeFlight: WorldMapFlightDescriptor | null;
+  activeFlights?: WorldMapFlightDescriptor[];
   onSelectHex: (cell: HexTileCell) => void;
   onHoverHex: (coords: { q: number; r: number } | null) => void;
   onDoubleClickPoi: (poi: MapPoi) => void;
@@ -180,24 +189,96 @@ function tracePointyHexPath(
 }
 
 /**
+ * Draws a fluttering heraldic swallowtail team conquest pennant on a forged lance pole
+ * planted next to a conquered Lair or Castle so player & NPC team ownership stands out across the map.
+ */
+function drawTeamConquestPennant(
+  ctx: CanvasRenderingContext2D,
+  baseX: number,
+  baseY: number,
+  bannerHex: string,
+  ownerId: FactionId,
+  animTime: number,
+  isCastle: boolean
+) {
+  const poleH = isCastle ? 32 : 28;
+  const topY = baseY - poleH;
+  const flutter = Math.sin(animTime * 5.2 + baseX * 0.17) * 1.8;
+  const flagW = isCastle ? 19 : 16;
+  const flagH = isCastle ? 11 : 10;
+
+  ctx.save();
+
+  // Lance pole shadow & iron/brass mast
+  ctx.fillStyle = '#070605';
+  ctx.fillRect(baseX - 1, topY - 2, 4, poleH + 3);
+  ctx.fillStyle = ownerId === 'NEUTRAL' ? '#8C6216' : '#D49B2A';
+  ctx.fillRect(baseX, topY - 1, 2, poleH + 1);
+  // Spear finial tip
+  ctx.fillStyle = '#FCE49C';
+  ctx.fillRect(baseX - 1, topY - 3, 4, 2);
+
+  // Fluttering swallowtail pennant body
+  ctx.beginPath();
+  ctx.moveTo(baseX + 2, topY);
+  ctx.lineTo(baseX + 2 + flagW, topY + 1 + flutter);
+  ctx.lineTo(baseX + 2 + flagW - 4.5, topY + flagH * 0.5 + flutter * 0.7);
+  ctx.lineTo(baseX + 2 + flagW, topY + flagH + flutter);
+  ctx.lineTo(baseX + 2, topY + flagH);
+  ctx.closePath();
+
+  ctx.fillStyle = ownerId === 'NEUTRAL' ? '#475569' : bannerHex;
+  ctx.fill();
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = '#070605';
+  ctx.stroke();
+
+  // Inner gold/white heraldic chevron trim inside the pennant
+  ctx.fillStyle = ownerId === 'NEUTRAL' ? '#cbd5e1' : '#FCE49C';
+  ctx.fillRect(baseX + 4, topY + 2, 3, flagH - 4);
+  ctx.fillRect(
+    baseX + 8,
+    Math.round(topY + flagH * 0.5 - 1 + flutter * 0.4),
+    4,
+    2
+  );
+
+  ctx.restore();
+}
+
+/**
  * Draws a live 56x56 animated PixelFX / falling-sand Castle, Natural Lair, or Planar Citadel
- * sprite directly on the map with active airbase highlight ring, garrison wave pips, and arcade plaque.
+ * sprite directly on the map with active airbase highlight ring, team conquest pennant,
+ * garrison wave pips, and team-badged arcade plaque.
  */
 function drawPixelSettlement(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   settlement: LairOrCastle,
+  bannerHex: string,
   isSelected: boolean,
   animTime: number,
   lairCanvas?: HTMLCanvasElement
 ) {
-  const fac = FACTION_TEMPLATES[settlement.ownerFactionId];
   const spec = LAIR_ARCHETYPE_CATALOG[settlement.archetypeId];
   const px = Math.round(x);
   const py = Math.round(y);
+  const isConquered = settlement.ownerFactionId !== 'NEUTRAL';
 
   ctx.save();
+
+  // Team-colored territory conquest aura ring underneath owned settlements
+  if (isConquered) {
+    ctx.save();
+    ctx.strokeStyle = bannerHex;
+    ctx.globalAlpha = 0.65;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(px, py + 11, spec.isCastle ? 25 : 22, 8.5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Active staging airbase animated pulsing ring
   if (isSelected) {
@@ -235,33 +316,77 @@ function drawPixelSettlement(
     ctx.imageSmoothingEnabled = prevSmooth;
   }
 
-  // Garrison Dragon Wave Pips (Slots 1..maxDragons)
+  // Planted Team Conquest Swallowtail Pennant beside the Lair / Castle!
+  drawTeamConquestPennant(
+    ctx,
+    px + (spec.isCastle ? 21 : 18),
+    py + 11,
+    bannerHex,
+    settlement.ownerFactionId,
+    animTime,
+    spec.isCastle
+  );
+
+  // Garrison Dragon Wave Pips (Slots 1..maxDragons) colored by team pennant
   for (let i = 0; i < spec.maxDragons; i++) {
     const occupied = i < settlement.garrisonDragons.length;
     const ox = (i - (spec.maxDragons - 1) / 2) * 6;
     ctx.fillStyle = '#070605';
     ctx.fillRect(px + ox - 2, py + 14, 5, 5);
-    ctx.fillStyle = occupied ? '#FCE49C' : '#3A3530';
+    ctx.fillStyle = occupied
+      ? isConquered
+        ? bannerHex
+        : '#FCE49C'
+      : '#3A3530';
     ctx.fillRect(px + ox - 1, py + 15, 3, 3);
   }
 
-  // Forged Iron & Brass Name Plaque
+  // Forged Iron & Brass Name Plaque with Left Team Swallowtail Pennant Tab
   const label =
     settlement.name.length > 22 ? `${settlement.name.slice(0, 20)}..` : settlement.name;
   ctx.font = '700 8.5px "Cinzel", Georgia, serif';
-  const tw = Math.max(66, ctx.measureText(label).width + 12);
+  const textW = ctx.measureText(label).width;
+  const pennantTabW = isConquered ? 14 : 0;
+  const tw = Math.max(68, textW + 14 + pennantTabW);
+  const plaqueX = px - tw / 2;
   const plaqueY = spec.isCastle ? py - 42 : py - 39;
+
   ctx.fillStyle = '#070605';
-  ctx.fillRect(px - tw / 2 - 1, plaqueY - 1, tw + 2, 16);
+  ctx.fillRect(plaqueX - 1, plaqueY - 1, tw + 2, 16);
   ctx.fillStyle = '#171513';
-  ctx.fillRect(px - tw / 2, plaqueY, tw, 14);
-  ctx.strokeStyle = isSelected ? '#FCE49C' : '#D49B2A';
-  ctx.lineWidth = 1.4;
-  ctx.strokeRect(px - tw / 2, plaqueY, tw, 14);
+  ctx.fillRect(plaqueX, plaqueY, tw, 14);
+
+  // Colored swallowtail team pennant tab on left side of settlement plaque
+  if (isConquered) {
+    ctx.beginPath();
+    ctx.moveTo(plaqueX - 6, plaqueY);
+    ctx.lineTo(plaqueX + pennantTabW, plaqueY);
+    ctx.lineTo(plaqueX + pennantTabW, plaqueY + 14);
+    ctx.lineTo(plaqueX - 6, plaqueY + 14);
+    ctx.lineTo(plaqueX - 2, plaqueY + 7);
+    ctx.closePath();
+    ctx.fillStyle = bannerHex;
+    ctx.fill();
+    ctx.strokeStyle = '#070605';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Inner bright vertical bar on team pennant tab
+    ctx.fillStyle = '#FCE49C';
+    ctx.fillRect(plaqueX + 3, plaqueY + 3, 2, 8);
+  }
+
+  ctx.strokeStyle = isSelected
+    ? '#FCE49C'
+    : isConquered
+    ? bannerHex
+    : '#8C6216';
+  ctx.lineWidth = isConquered ? 1.8 : 1.3;
+  ctx.strokeRect(plaqueX, plaqueY, tw, 14);
   ctx.fillStyle = isSelected ? '#FCE49C' : '#F4EDE0';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, px, plaqueY + 7);
+  ctx.fillText(label, plaqueX + pennantTabW / 2 + tw / 2, plaqueY + 7);
 
   ctx.restore();
 }
@@ -371,6 +496,7 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
   hexCells,
   visiblePois,
   visibleSettlements,
+  factions,
   crowns,
   activeSettlement,
   selectedDragon,
@@ -383,7 +509,10 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
   zoom,
   pan,
   showFogOfWar,
+  proceduralRadius,
+  lastNpcActions,
   activeFlight,
+  activeFlights,
   onSelectHex,
   onHoverHex,
   onDoubleClickPoi,
@@ -400,6 +529,7 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
     hexCells,
     visiblePois,
     visibleSettlements,
+    factions,
     crowns,
     activeSettlement,
     selectedDragon,
@@ -412,6 +542,8 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
     zoom,
     pan,
     showFogOfWar,
+    proceduralRadius,
+    lastNpcActions,
     onFlightMidpoint,
     onFlightComplete,
   });
@@ -420,6 +552,7 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
     hexCells,
     visiblePois,
     visibleSettlements,
+    factions,
     crowns,
     activeSettlement,
     selectedDragon,
@@ -432,36 +565,63 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
     zoom,
     pan,
     showFogOfWar,
+    proceduralRadius,
+    lastNpcActions,
     onFlightMidpoint,
     onFlightComplete,
   };
 
-  // Live animated flight state ref
-  const activeFlightRef = useRef<ActiveWorldMapFlight | null>(null);
+  // Live animated flights state ref (supports player flight + simultaneous NPC turn flights)
+  const activeFlightsRef = useRef<ActiveWorldMapFlight[]>([]);
   const flightSparksRef = useRef<FlightSpark[]>([]);
-  const lastFlightIdRef = useRef<string | null>(null);
 
-  // Sync incoming `activeFlight` descriptor into active mutable animation state
+  // Sync incoming `activeFlight` and `activeFlights` descriptors into mutable animation state
   useEffect(() => {
-    if (!activeFlight) {
-      activeFlightRef.current = null;
-      lastFlightIdRef.current = null;
+    const incoming: WorldMapFlightDescriptor[] = [];
+    if (activeFlight) {
+      incoming.push(activeFlight);
+    }
+    if (activeFlights && activeFlights.length > 0) {
+      for (let i = 0; i < activeFlights.length; i++) {
+        const desc = activeFlights[i];
+        if (!incoming.some((f) => f.id === desc.id)) {
+          incoming.push(desc);
+        }
+      }
+    }
+
+    if (incoming.length === 0) {
+      activeFlightsRef.current = [];
       return;
     }
-    if (lastFlightIdRef.current !== activeFlight.id) {
-      lastFlightIdRef.current = activeFlight.id;
-      const fromPx = axialToMapPixel(activeFlight.fromQ, activeFlight.fromR);
-      const toPx = axialToMapPixel(activeFlight.toQ, activeFlight.toR);
-      activeFlightRef.current = createActiveWorldFlight(
-        activeFlight,
-        fromPx.x,
-        fromPx.y,
-        toPx.x,
-        toPx.y
-      );
+
+    const existingById = new Map<string, ActiveWorldMapFlight>();
+    for (let i = 0; i < activeFlightsRef.current.length; i++) {
+      const f = activeFlightsRef.current[i];
+      existingById.set(f.id, f);
+    }
+
+    let addedNew = false;
+    const nextList: ActiveWorldMapFlight[] = [];
+    for (let i = 0; i < incoming.length; i++) {
+      const desc = incoming[i];
+      const existing = existingById.get(desc.id);
+      if (existing) {
+        nextList.push(existing);
+      } else {
+        const fromPx = axialToMapPixel(desc.fromQ, desc.fromR);
+        const toPx = axialToMapPixel(desc.toQ, desc.toR);
+        nextList.push(
+          createActiveWorldFlight(desc, fromPx.x, fromPx.y, toPx.x, toPx.y)
+        );
+        addedNew = true;
+      }
+    }
+    activeFlightsRef.current = nextList;
+    if (addedNew && nextList.length === incoming.length && existingById.size === 0) {
       flightSparksRef.current = [];
     }
-  }, [activeFlight]);
+  }, [activeFlight, activeFlights]);
 
   // Drag-to-pan state
   const dragRef = useRef<{
@@ -590,8 +750,8 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
       return entry;
     };
 
-    // Idle patrol serpentine history for selected Noble dragon orbiting its home airbase
-    const patrolSerp = createSerpentineHistory(MAP_CX, MAP_CY, 0);
+    // Per-lair idle patrol serpentine histories for every stationed first-slot Noble dragon
+    const patrolSerpMap = new Map<string, SerpentinePathHistory>();
 
     let animId = 0;
     let t = 0;
@@ -617,13 +777,16 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
       const activeLairKeys = new Set<string>();
       for (let i = 0; i < P.visibleSettlements.length; i++) {
         const s = P.visibleSettlements[i];
-        const fac = FACTION_TEMPLATES[s.ownerFactionId];
+        const bannerHex =
+          P.factions?.[s.ownerFactionId]?.bannerHex ??
+          FACTION_TEMPLATES[s.ownerFactionId]?.bannerHex ??
+          '#8C6216';
         const spec = LAIR_ARCHETYPE_CATALOG[s.archetypeId];
         const hasCrown =
           spec.isCastle && calculateCastleWeeklyTax(s, P.crowns) > 0;
-        const key = getLairAtlasCacheKey(s, fac.bannerHex, hasCrown);
+        const key = getLairAtlasCacheKey(s, bannerHex, hasCrown);
         activeLairKeys.add(key);
-        ensureLairSprite(key, s.archetypeId, fac.bannerHex, hasCrown);
+        ensureLairSprite(key, s.archetypeId, bannerHex, hasCrown);
       }
 
       // Step & composite active PixelFX hex tile sprites
@@ -670,20 +833,27 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
       ctx.scale(P.zoom, P.zoom);
       ctx.translate(-MAP_CX, -MAP_CY);
 
-      // Cardinal Realm banners on Mortal World
+      // Cardinal Realm banners on Mortal World (dynamically anchored to classic or procedural bounds)
       if (P.plane === 'Mortal') {
+        const ring = P.proceduralRadius ? P.proceduralRadius - 1 : 6;
+        const half = Math.round(ring / 2);
+        const northPt = P.proceduralRadius ? axialToMapPixel(half, -ring - 1) : { x: MAP_CX, y: 40 };
+        const southPt = P.proceduralRadius ? axialToMapPixel(-half, ring + 1) : { x: MAP_CX, y: 646 };
+        const eastPt = P.proceduralRadius ? axialToMapPixel(ring + 1, 0) : { x: 865, y: 138 };
+        const westPt = P.proceduralRadius ? axialToMapPixel(-ring - 1, 0) : { x: 155, y: 524 };
+
         ctx.save();
-        ctx.globalAlpha = 0.82;
+        ctx.globalAlpha = 0.86;
         ctx.textAlign = 'center';
         ctx.font = '700 11px "Cinzel", Georgia, serif';
         ctx.fillStyle = '#87C4D8';
-        ctx.fillText('NORTH REALM · FROST-ASH WASTES (THICK LINNORM)', MAP_CX, 40);
+        ctx.fillText('NORTH REALM · FROST-ASH WASTES (THICK LINNORM)', northPt.x, northPt.y - (P.proceduralRadius ? 12 : 0));
         ctx.fillStyle = '#88C478';
-        ctx.fillText('SOUTH REALM · CORAL & ACID ATOLLS (SEA DRAGON)', MAP_CX, 646);
+        ctx.fillText('SOUTH REALM · CORAL & ACID ATOLLS (SEA DRAGON)', southPt.x, southPt.y + (P.proceduralRadius ? 18 : 0));
         ctx.fillStyle = '#FCE49C';
-        ctx.fillText('EAST REALM · CLOUD-SPIRE', 865, 138);
+        ctx.fillText('EAST REALM · CLOUD-SPIRE', eastPt.x, eastPt.y - (P.proceduralRadius ? 26 : 0));
         ctx.fillStyle = '#E08A54';
-        ctx.fillText('WEST REALM · SUN-PLUME MESAS', 155, 524);
+        ctx.fillText('WEST REALM · SUN-PLUME MESAS', westPt.x, westPt.y - (P.proceduralRadius ? 26 : 0));
         ctx.restore();
       }
 
@@ -710,6 +880,26 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
           } else {
             ctx.drawImage(tile.canvas, x - drawW / 2, y - drawH / 2, drawW, drawH);
           }
+        }
+
+        // Conquered settlement hex territory rim in team pennant color
+        if (
+          !isDimmedByFog &&
+          cell.settlement &&
+          cell.settlement.ownerFactionId !== 'NEUTRAL'
+        ) {
+          const ownerId = cell.settlement.ownerFactionId;
+          const teamHex =
+            P.factions?.[ownerId]?.bannerHex ??
+            FACTION_TEMPLATES[ownerId]?.bannerHex ??
+            '#D49B2A';
+          ctx.save();
+          tracePointyHexPath(ctx, x, y, MAP_HEX_R - 2.2);
+          ctx.strokeStyle = teamHex;
+          ctx.globalAlpha = 0.78;
+          ctx.lineWidth = 2.4;
+          ctx.stroke();
+          ctx.restore();
         }
 
         const distFromActive = calculateHexDistance(
@@ -832,6 +1022,48 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
         ctx.restore();
       }
 
+      // Layer 3B: Previous-Day Rival NPC Dragon Knight Flight Trails
+      if (P.plane === 'Mortal' && P.lastNpcActions && P.lastNpcActions.length > 0) {
+        ctx.save();
+        for (let i = 0; i < P.lastNpcActions.length; i++) {
+          const act = P.lastNpcActions[i];
+          if (act.fromQ === act.toQ && act.fromR === act.toR) continue;
+          const fromPx = axialToMapPixel(act.fromQ, act.fromR);
+          const toPx = axialToMapPixel(act.toQ, act.toR);
+          const bannerHex =
+            P.factions?.[act.factionId]?.bannerHex ??
+            FACTION_TEMPLATES[act.factionId]?.bannerHex ??
+            '#E06B3C';
+          const ctrlX = (fromPx.x + toPx.x) / 2;
+          const ctrlY = (fromPx.y + toPx.y) / 2 - 28;
+
+          ctx.beginPath();
+          ctx.moveTo(fromPx.x, fromPx.y);
+          ctx.quadraticCurveTo(ctrlX, ctrlY, toPx.x, toPx.y);
+          ctx.strokeStyle = bannerHex;
+          ctx.globalAlpha = 0.72;
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([6, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Target impact beacon diamond
+          ctx.globalAlpha = 0.92;
+          ctx.fillStyle = bannerHex;
+          ctx.beginPath();
+          ctx.moveTo(toPx.x, toPx.y - 6);
+          ctx.lineTo(toPx.x + 6, toPx.y);
+          ctx.lineTo(toPx.x, toPx.y + 6);
+          ctx.lineTo(toPx.x - 6, toPx.y);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#070605';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
       // Layer 4: Live 48x48 PixelFX / Falling-Sand POI Diorama Sprites
       for (let i = 0; i < P.visiblePois.length; i++) {
         const poi = P.visiblePois[i];
@@ -840,38 +1072,70 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
         drawPixelPoi(ctx, pos.x, pos.y, poi, t, poiEntry?.canvas);
       }
 
-      // Layer 5: Live 56x56 PixelFX / Falling-Sand Castles, Natural Lairs & Planar Citadels
+      // Layer 5: Live 56x56 PixelFX / Falling-Sand Castles, Natural Lairs & Planar Citadels + Team Pennants
       for (let i = 0; i < P.visibleSettlements.length; i++) {
         const settlement = P.visibleSettlements[i];
         const pos = axialToMapPixel(settlement.hexQ, settlement.hexR);
         const isSel = settlement.id === P.activeSettlement.id;
-        const fac = FACTION_TEMPLATES[settlement.ownerFactionId];
+        const bannerHex =
+          P.factions?.[settlement.ownerFactionId]?.bannerHex ??
+          FACTION_TEMPLATES[settlement.ownerFactionId]?.bannerHex ??
+          '#8C6216';
         const spec = LAIR_ARCHETYPE_CATALOG[settlement.archetypeId];
         const hasCrown =
           spec.isCastle && calculateCastleWeeklyTax(settlement, P.crowns) > 0;
         const lairEntry = lairAtlas.get(
-          getLairAtlasCacheKey(settlement, fac.bannerHex, hasCrown)
+          getLairAtlasCacheKey(settlement, bannerHex, hasCrown)
         );
-        drawPixelSettlement(ctx, pos.x, pos.y, settlement, isSel, t, lairEntry?.canvas);
+        drawPixelSettlement(
+          ctx,
+          pos.x,
+          pos.y,
+          settlement,
+          bannerHex,
+          isSel,
+          t,
+          lairEntry?.canvas
+        );
       }
 
-      // Layer 6: Ambient Stationed Dragon Patrol Hovering Over Selected Airbase (when not flying away)
-      const flight = activeFlightRef.current;
-      if (!flight && P.selectedDragon && P.activeSettlement.plane === P.plane) {
-        const isNoble = BODY_CATALOG[P.selectedDragon.body].isNoble;
-        const orbitAngle = t * 1.45;
-        const ox = originPx.x + Math.cos(orbitAngle) * 20;
-        const oy = originPx.y - 16 + Math.sin(orbitAngle) * 10;
+      // Layer 6: Stationed First-Slot Dragons Flying Over Every Occupied Lair on the Map!
+      const currentFlights = activeFlightsRef.current;
+      const stationedEntries = getStationedFirstSlotDragonsForMap({
+        visibleSettlements: P.visibleSettlements,
+        factions: P.factions,
+        activeSettlementId: P.activeSettlement.id,
+        selectedDragon: P.selectedDragon,
+        selectedDragonLoadout: P.selectedDragonLoadout,
+        activeFlights: currentFlights,
+      });
+
+      for (let i = 0; i < stationedEntries.length; i++) {
+        const entry = stationedEntries[i];
+        const { settlement, dragon, loadout } = entry;
+        const lairPx = axialToMapPixel(settlement.hexQ, settlement.hexR);
+        const isNoble = BODY_CATALOG[dragon.body].isNoble;
+        const phaseOffset =
+          (settlement.hexQ * 1.93 + settlement.hexR * 2.67) % (Math.PI * 2);
+        const orbitAngle = t * 1.45 + phaseOffset;
+        const ox = lairPx.x + Math.cos(orbitAngle) * 20;
+        const oy = lairPx.y - 17 + Math.sin(orbitAngle) * 10;
         const vx = -Math.sin(orbitAngle) * 20;
         const vy = Math.cos(orbitAngle) * 10;
         const pitch = Math.atan2(vy, vx);
         const facing: 1 | -1 = vx < 0 ? -1 : 1;
 
+        const serpKey = `${settlement.id}:${dragon.id}`;
+        let serp = patrolSerpMap.get(serpKey);
+        if (!serp) {
+          serp = createSerpentineHistory(ox, oy, pitch);
+          patrolSerpMap.set(serpKey, serp);
+        }
         if (isNoble) {
-          advanceSerpentineHistory(patrolSerp, ox, oy, pitch);
+          advanceSerpentineHistory(serp, ox, oy, pitch);
         }
 
-        // Ground shadow
+        // Ground shadow projected over lair roof
         ctx.fillStyle = 'rgba(2, 6, 14, 0.36)';
         ctx.beginPath();
         ctx.ellipse(ox + 3, oy + 18, 12, 4.5, 0, 0, Math.PI * 2);
@@ -888,94 +1152,189 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
           facing,
           pitchAngle: isNoble ? pitch : pitch * 0.25,
           animTime: t,
-          flapPhase: t * 9.5,
-          dragon: P.selectedDragon,
-          loadout: P.selectedDragonLoadout,
+          flapPhase: t * 9.5 + phaseOffset * 2,
+          dragon,
+          loadout,
           isCrouching: false,
           jawGlowProgress: 0.15,
           parryShieldActive: false,
           hitFlash: false,
-          serpentineHistory: isNoble ? patrolSerp : undefined,
+          serpentineHistory: isNoble ? serp : undefined,
         });
         ctx.restore();
       }
 
-      // Layer 7: Active Cross-Map Dragon Flight (Outbound Sortie / Return Home / Auto-Battle / 2x Ferry!)
-      if (flight) {
-        const fromPx = axialToMapPixel(flight.fromQ, flight.fromR);
-        const toPx = axialToMapPixel(flight.toQ, flight.toR);
-        const { sample, justHitMidpoint, justCompleted } = stepActiveWorldFlight(
-          flight,
-          dt,
-          fromPx.x,
-          fromPx.y,
-          toPx.x,
-          toPx.y
-        );
+      // Layer 7: Active Cross-Map Dragon Flights (Player Sorties, 2x Ferries, & NPC Turn Back-and-Forth Missions!)
+      if (currentFlights.length > 0) {
+        const completedIds: string[] = [];
+        const midpointIds: string[] = [];
 
-        const pal = DRAGON_COLOR_PIXELFX[flight.dragon.color].palette;
-        const isFerry = flight.kind === 'FERRY_REBASE';
-        const isNoble = BODY_CATALOG[flight.dragon.body].isNoble;
+        for (let fIdx = 0; fIdx < currentFlights.length; fIdx++) {
+          const flight = currentFlights[fIdx];
+          const fromPx = axialToMapPixel(flight.fromQ, flight.fromR);
+          const toPx = axialToMapPixel(flight.toQ, flight.toR);
+          const { sample, justHitMidpoint, justCompleted } = stepActiveWorldFlight(
+            flight,
+            dt,
+            fromPx.x,
+            fromPx.y,
+            toPx.x,
+            toPx.y
+          );
 
-        // Spawn crisp pixel wake sparks behind the flying dragon
-        const sparkCount = isFerry ? 3 : 2;
-        for (let s = 0; s < sparkCount; s++) {
-          const sparkCol = isFerry
-            ? s === 0
-              ? '#e0f2fe'
-              : '#38bdf8'
-            : flight.hasCargoGlint && s === 0
-            ? '#fde047'
-            : pal[5 + (s % 3)];
-          flightSparksRef.current.push({
-            x: sample.x - Math.cos(sample.pitchAngle) * 14 + (Math.random() - 0.5) * 8,
-            y: sample.y - Math.sin(sample.pitchAngle) * 14 + (Math.random() - 0.5) * 8,
-            vx: -Math.cos(sample.pitchAngle) * 18 + (Math.random() - 0.5) * 14,
-            vy: -Math.sin(sample.pitchAngle) * 18 + (Math.random() - 0.5) * 14,
-            life: 0,
-            maxLife: 0.35 + Math.random() * 0.25,
-            color: sparkCol,
-            size: Math.random() < 0.4 ? 3 : 2,
-          });
-        }
+          const pal = DRAGON_COLOR_PIXELFX[flight.dragon.color].palette;
+          const isFerry = flight.kind === 'FERRY_REBASE';
+          const isNoble = BODY_CATALOG[flight.dragon.body].isNoble;
+          const teamBannerHex = flight.bannerHex;
 
-        // Burst of sparks on target clash midpoint or landing
-        if (justHitMidpoint || justCompleted) {
-          for (let b = 0; b < 18; b++) {
-            const ang = (b / 18) * Math.PI * 2;
-            const spd = 25 + Math.random() * 55;
+          // Spawn crisp pixel wake sparks behind the flying dragon
+          const sparkCount = isFerry ? 3 : 2;
+          for (let s = 0; s < sparkCount; s++) {
+            const sparkCol = isFerry
+              ? s === 0
+                ? '#e0f2fe'
+                : '#38bdf8'
+              : teamBannerHex && s === 1
+              ? teamBannerHex
+              : flight.hasCargoGlint && s === 0
+              ? '#fde047'
+              : pal[5 + (s % 3)];
             flightSparksRef.current.push({
-              x: sample.x,
-              y: sample.y,
-              vx: Math.cos(ang) * spd,
-              vy: Math.sin(ang) * spd,
+              x: sample.x - Math.cos(sample.pitchAngle) * 14 + (Math.random() - 0.5) * 8,
+              y: sample.y - Math.sin(sample.pitchAngle) * 14 + (Math.random() - 0.5) * 8,
+              vx: -Math.cos(sample.pitchAngle) * 18 + (Math.random() - 0.5) * 14,
+              vy: -Math.sin(sample.pitchAngle) * 18 + (Math.random() - 0.5) * 14,
               life: 0,
-              maxLife: 0.45,
-              color: b % 2 === 0 ? '#ffffff' : isFerry ? '#38bdf8' : pal[6],
-              size: 3,
+              maxLife: 0.35 + Math.random() * 0.25,
+              color: sparkCol,
+              size: Math.random() < 0.4 ? 3 : 2,
             });
+          }
+
+          // Burst of sparks on target clash midpoint or landing
+          if (justHitMidpoint || justCompleted) {
+            for (let b = 0; b < 18; b++) {
+              const ang = (b / 18) * Math.PI * 2;
+              const spd = 25 + Math.random() * 55;
+              flightSparksRef.current.push({
+                x: sample.x,
+                y: sample.y,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd,
+                life: 0,
+                maxLife: 0.45,
+                color:
+                  b % 2 === 0
+                    ? '#ffffff'
+                    : teamBannerHex
+                    ? teamBannerHex
+                    : isFerry
+                    ? '#38bdf8'
+                    : pal[6],
+                size: 3,
+              });
+            }
+          }
+
+          // Draw glowing flight arc trajectory between origin and destination
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(fromPx.x, fromPx.y);
+          const ctrlX = (fromPx.x + toPx.x) / 2;
+          const ctrlY = (fromPx.y + toPx.y) / 2 - (isFerry ? 46 : 32);
+          ctx.quadraticCurveTo(ctrlX, ctrlY, toPx.x, toPx.y);
+          ctx.strokeStyle = teamBannerHex
+            ? teamBannerHex
+            : isFerry
+            ? 'rgba(56, 189, 248, 0.7)'
+            : sample.isReturning
+            ? 'rgba(74, 222, 128, 0.75)'
+            : 'rgba(250, 204, 21, 0.75)';
+          ctx.lineWidth = 2.4;
+          ctx.setLineDash([6, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+
+          // Ground shadow projected below soaring dragon
+          const shadowScale = Math.max(0.55, 1 - sample.altitudePx / 95);
+          ctx.fillStyle = 'rgba(2, 6, 16, 0.45)';
+          ctx.beginPath();
+          ctx.ellipse(
+            sample.shadowX,
+            sample.shadowY,
+            20 * shadowScale,
+            7 * shadowScale,
+            0,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+
+          // Draw the actual modular Dragon + Rider Sprite flying across the hex map!
+          ctx.save();
+          ctx.translate(sample.x, sample.y);
+          ctx.scale(sample.scale, sample.scale);
+          ctx.translate(-sample.x, -sample.y);
+          drawModularDragonAndRider({
+            ctx,
+            x: sample.x,
+            y: sample.y,
+            facing: sample.facing,
+            pitchAngle: isNoble ? sample.pitchAngle : sample.pitchAngle * 0.25,
+            animTime: t,
+            flapPhase: t * 14 + fIdx * 1.9,
+            dragon: flight.dragon,
+            loadout: flight.loadout,
+            isCrouching: false,
+            jawGlowProgress: isFerry ? 0.3 : 0.75,
+            parryShieldActive: false,
+            hitFlash: false,
+            serpentineHistory: isNoble ? flight.serpentineHistory : undefined,
+          });
+          ctx.restore();
+
+          // Overhead status callout with team pennant color traveling with the dragon
+          ctx.save();
+          const tag = flight.factionId
+            ? sample.isReturning
+              ? `Returning · ${flight.dragon.name}`
+              : `Mission · ${flight.label}`
+            : flight.kind === 'FERRY_REBASE'
+            ? `2x Ferry · ${flight.dragon.name}`
+            : sample.isReturning
+            ? `Returning · ${flight.dragon.name}`
+            : `Sortie · ${flight.dragon.name}`;
+          ctx.font = '700 9.5px "Cinzel", Georgia, serif';
+          const tw = ctx.measureText(tag).width + 16;
+          const bx = sample.x - tw / 2;
+          const by = sample.y - 34;
+          ctx.fillStyle = 'rgba(7, 6, 5, 0.94)';
+          ctx.fillRect(bx, by, tw, 16);
+          ctx.strokeStyle =
+            teamBannerHex ??
+            (isFerry ? '#87C4D8' : sample.isReturning ? '#88C478' : '#FCE49C');
+          ctx.lineWidth = 1.4;
+          ctx.strokeRect(bx, by, tw, 16);
+          if (teamBannerHex) {
+            ctx.fillStyle = teamBannerHex;
+            ctx.fillRect(bx, by, 4, 16);
+          }
+          ctx.fillStyle = '#F4EDE0';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(tag, sample.x + (teamBannerHex ? 2 : 0), by + 8);
+          ctx.restore();
+
+          if (justHitMidpoint) {
+            midpointIds.push(flight.id);
+          }
+          if (justCompleted) {
+            completedIds.push(flight.id);
           }
         }
 
-        // Draw glowing flight arc trajectory between origin and destination
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(fromPx.x, fromPx.y);
-        const ctrlX = (fromPx.x + toPx.x) / 2;
-        const ctrlY = (fromPx.y + toPx.y) / 2 - (isFerry ? 46 : 32);
-        ctx.quadraticCurveTo(ctrlX, ctrlY, toPx.x, toPx.y);
-        ctx.strokeStyle = isFerry
-          ? 'rgba(56, 189, 248, 0.7)'
-          : sample.isReturning
-          ? 'rgba(74, 222, 128, 0.75)'
-          : 'rgba(250, 204, 21, 0.75)';
-        ctx.lineWidth = 2.4;
-        ctx.setLineDash([6, 4]);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
-
-        // Update & draw pixel trail sparks
+        // Update & draw pixel trail sparks across all active flights
         const sparks = flightSparksRef.current;
         for (let i = sparks.length - 1; i >= 0; i--) {
           const sp = sparks[i];
@@ -993,74 +1352,16 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
         }
         ctx.globalAlpha = 1;
 
-        // Ground shadow projected below soaring dragon
-        const shadowScale = Math.max(0.55, 1 - sample.altitudePx / 95);
-        ctx.fillStyle = 'rgba(2, 6, 16, 0.45)';
-        ctx.beginPath();
-        ctx.ellipse(
-          sample.shadowX,
-          sample.shadowY,
-          20 * shadowScale,
-          7 * shadowScale,
-          0,
-          0,
-          Math.PI * 2
-        );
-        ctx.fill();
-
-        // Draw the actual modular Dragon + Rider Sprite flying across the hex map!
-        ctx.save();
-        ctx.translate(sample.x, sample.y);
-        ctx.scale(sample.scale, sample.scale);
-        ctx.translate(-sample.x, -sample.y);
-        drawModularDragonAndRider({
-          ctx,
-          x: sample.x,
-          y: sample.y,
-          facing: sample.facing,
-          pitchAngle: isNoble ? sample.pitchAngle : sample.pitchAngle * 0.25,
-          animTime: t,
-          flapPhase: t * 14,
-          dragon: flight.dragon,
-          loadout: flight.loadout,
-          isCrouching: false,
-          jawGlowProgress: isFerry ? 0.3 : 0.75,
-          parryShieldActive: false,
-          hitFlash: false,
-          serpentineHistory: isNoble ? flight.serpentineHistory : undefined,
-        });
-        ctx.restore();
-
-        // Subtle overhead status callout traveling with the dragon
-        ctx.save();
-        const tag =
-          flight.kind === 'FERRY_REBASE'
-            ? `2x Ferry · ${flight.dragon.name}`
-            : sample.isReturning
-            ? `Returning · ${flight.dragon.name}`
-            : `Sortie · ${flight.dragon.name}`;
-        ctx.font = '700 9.5px "Cinzel", Georgia, serif';
-        const tw = ctx.measureText(tag).width + 14;
-        const bx = sample.x - tw / 2;
-        const by = sample.y - 34;
-        ctx.fillStyle = 'rgba(7, 6, 5, 0.94)';
-        ctx.fillRect(bx, by, tw, 16);
-        ctx.strokeStyle = isFerry ? '#87C4D8' : sample.isReturning ? '#88C478' : '#FCE49C';
-        ctx.lineWidth = 1.2;
-        ctx.strokeRect(bx, by, tw, 16);
-        ctx.fillStyle = '#F4EDE0';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(tag, sample.x, by + 8);
-        ctx.restore();
-
-        if (justHitMidpoint && P.onFlightMidpoint) {
-          P.onFlightMidpoint(flight.id);
+        for (let i = 0; i < midpointIds.length; i++) {
+          P.onFlightMidpoint?.(midpointIds[i]);
         }
-        if (justCompleted && P.onFlightComplete) {
-          const doneId = flight.id;
-          activeFlightRef.current = null;
-          P.onFlightComplete(doneId);
+        if (completedIds.length > 0) {
+          activeFlightsRef.current = activeFlightsRef.current.filter(
+            (f) => !completedIds.includes(f.id)
+          );
+          for (let i = 0; i < completedIds.length; i++) {
+            P.onFlightComplete?.(completedIds[i]);
+          }
         }
       }
 
@@ -1131,9 +1432,11 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
             dragRef.current.moved = true;
             const canvas = canvasRef.current;
             const scale = canvas ? MAP_VIRTUAL_W / Math.max(1, canvas.clientWidth) : 1;
+            const maxPanX = proceduralRadius ? 860 : 340;
+            const maxPanY = proceduralRadius ? 760 : 260;
             onPanChange({
-              x: Math.max(-340, Math.min(340, dragRef.current.startPanX + dx * scale)),
-              y: Math.max(-260, Math.min(260, dragRef.current.startPanY + dy * scale)),
+              x: Math.max(-maxPanX, Math.min(maxPanX, dragRef.current.startPanX + dx * scale)),
+              y: Math.max(-maxPanY, Math.min(maxPanY, dragRef.current.startPanY + dy * scale)),
             });
             return;
           }
@@ -1159,8 +1462,9 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
         if (hit?.poi) onDoubleClickPoi(hit.poi);
       }}
       onWheel={(e) => {
-        const delta = e.deltaY < 0 ? 0.12 : -0.12;
-        const next = Math.max(0.75, Math.min(1.6, Number((zoom + delta).toFixed(2))));
+        const delta = e.deltaY < 0 ? 0.1 : -0.1;
+        const minZoom = proceduralRadius ? 0.45 : 0.75;
+        const next = Math.max(minZoom, Math.min(1.6, Number((zoom + delta).toFixed(2))));
         onZoomChange(next);
       }}
     />
