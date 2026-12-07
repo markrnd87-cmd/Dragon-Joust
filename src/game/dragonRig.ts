@@ -35,6 +35,17 @@ import {
   materialSlotToGearCellMat,
   WorkbookSandMatrix,
 } from '../simulation/WorkbookSandMatrix';
+import {
+  classifyCommonDragonBodyPart,
+  COMMON_BODY_4GREY_SPRITES,
+  computeWingFlapTransform,
+  DRAGON_HEAD_4GREY_SPRITES,
+  NOBLE_BODY_4GREY_SPRITES,
+  NOBLE_HEAD_4GREY_SPRITES,
+  parse4GreyChar,
+  SEPARATED_WINGED_DRAGON_SPRITES,
+  UNWRAPPED_NOBLE_BODY_4GREY_SPRITES,
+} from './dragonBaseSprites';
 
 // ============================================================================
 // 1. SNAKE.IO PATH-FOLLOWING SERPENTINE KINEMATICS (PURE & UNIT-TESTABLE)
@@ -316,10 +327,11 @@ export function solveIk3D(
 }
 
 // Scratch buffers for 3D volumetric depth-buffered pixel art rendering
-const RW = 220;
-const RH = 170;
-const ROX = 110;
-const ROY = 85;
+// Sized 420x420 so 213x116 Noble serpentine sprites never clip at any 360-degree rotation angle
+const RW = 420;
+const RH = 420;
+const ROX = 210;
+const ROY = 210;
 
 const Zb = new Float32Array(RW * RH);
 const Tone = new Float32Array(RW * RH);
@@ -525,6 +537,7 @@ function stampPixelFxRiderIntoBuffer(params: {
   hitFlash: boolean;
   weaponSpinAngle?: number;
   weaponThrownOutOfHand?: boolean;
+  riderScale?: number;
 }) {
   const {
     saddleX,
@@ -538,6 +551,7 @@ function stampPixelFxRiderIntoBuffer(params: {
     hitFlash,
     weaponSpinAngle,
     weaponThrownOutOfHand = false,
+    riderScale = 0.72,
   } = params;
 
   const weaponMap: Record<string, PixelFxPose['weapon']> = {
@@ -585,10 +599,10 @@ function stampPixelFxRiderIntoBuffer(params: {
 
   // Foot-to-saddle offset: in pixelfx rig, pelvis is around y = -16 from feet (0, 0)
   const footX = saddleX;
-  const footY = saddleY + 14;
+  const footY = saddleY + Math.round(14 * (riderScale / 0.72));
 
-  // Plot every pixel from posed(riderPose) scaled cleanly to dragon saddle proportions (0.72x)
-  const R_SCALE = 0.72;
+  // Plot every pixel from posed(riderPose) scaled cleanly to dragon saddle proportions
+  const R_SCALE = riderScale;
   for (let i = 0; i < posedRider.n; i++) {
     // Weapon pixels (further out horizontally from torso) keep steel/gold weapon tones
     const isWeaponPixel = Math.abs(posedRider.xs[i]) > 11 || posedRider.ys[i] < -34;
@@ -785,9 +799,23 @@ function finishDragonRigToImageData(params: {
   const isTigerStripe = dragon.color === 'Y-M04';
   const isDemon = dragon.color === 'Y-P02';
 
+  const colorSpec = COLOR_CATALOG[dragon.color];
+  const secColorSpec = COLOR_CATALOG[secondarySlot] ?? COLOR_CATALOG['Y-C02'];
   const INK = isStarVoid
     ? (hex('#B8B5FF') >>> 0)
-    : (hex(COLOR_CATALOG[dragon.color].outlineHex) >>> 0);
+    : (hex(colorSpec.outlineHex) >>> 0);
+  const GREY4_RAMP = [
+    INK,
+    hex(colorSpec.primaryHex) >>> 0,
+    hex(colorSpec.highlightHex) >>> 0,
+    hex(colorSpec.accentHex) >>> 0,
+  ];
+  const GREY4_STRIPE_RAMP = [
+    INK,
+    hex(secColorSpec.primaryHex) >>> 0,
+    hex(secColorSpec.highlightHex) >>> 0,
+    hex(secColorSpec.accentHex) >>> 0,
+  ];
   const SEAM = hex(p[1]) >>> 0;
   const WHITE = hex('#ffffff') >>> 0;
   const STAR_LAVENDER = hex('#B8B5FF') >>> 0;
@@ -796,7 +824,7 @@ function finishDragonRigToImageData(params: {
   const OIL_GLINT = hex('#9B5DE5') >>> 0;
   const MAGMA_CRACK = hex('#FF5400') >>> 0;
 
-  // 1. Quantize lighting tones per pixel
+  // 1. Quantize lighting tones per pixel (or recover 4-Colour Grey template tones for Mat === 3)
   for (let k = 0; k < touched.length; k++) {
     const idx = touched[k];
     if (Mat[idx] === 2 && DirectCol[idx] !== 0) {
@@ -807,7 +835,22 @@ function finishDragonRigToImageData(params: {
     const wx = WX[idx];
     const wy = WY[idx];
     const part = Part[idx];
-    const v = Tone[idx];
+    const is4GreyTemplate = Mat[idx] === 3;
+    const greyTone = is4GreyTemplate ? Math.max(0, Math.min(3, Math.round(Tone[idx]))) : -1;
+
+    // 4-Colour Grey Tone 0 ('0'): Native 1px dark outline & deep shadow crease -> Matrix INK
+    if (is4GreyTemplate && greyTone === 0) {
+      OutCol[idx] = hitFlash ? WHITE : INK;
+      continue;
+    }
+
+    const v = is4GreyTemplate
+      ? greyTone === 3
+        ? 0.85
+        : greyTone === 2
+        ? 0.45
+        : 0.1
+      : Tone[idx];
 
     // Skeleton (Y-M01) rib-cage & spine gaps inside torso/neck (`ribMask`)
     if (
@@ -836,7 +879,19 @@ function finishDragonRigToImageData(params: {
 
     // Far-side limbs/wings (parts 50..69) get dimmed by 1 tone step for depth readability
     const isFarLimb = part >= 50 && part < 70;
-    let toneStep = v > 0.62 ? 0 : v > 0.25 ? 1 : v > -0.15 ? 2 : 3;
+    let toneStep = is4GreyTemplate
+      ? greyTone === 3
+        ? 0
+        : greyTone === 2
+        ? 1
+        : 2
+      : v > 0.62
+      ? 0
+      : v > 0.25
+      ? 1
+      : v > -0.15
+      ? 2
+      : 3;
     if (isFarLimb) toneStep = Math.min(3, toneStep + 1);
 
     if (hitFlash) {
@@ -873,24 +928,30 @@ function finishDragonRigToImageData(params: {
     }
 
     // Dual-Element (Y-M04) 1-bit diagonal band shader (`tigerStripe`)
-    if (isTigerStripe && Mat[idx] === 0) {
+    if (isTigerStripe && (Mat[idx] === 0 || is4GreyTemplate)) {
       const band = Math.floor((wx * 0.85 + wy * 0.65) / 3.2);
       if (Math.abs(band) % 2 === 1) {
-        OutCol[idx] = STRIPE_SHELL[toneStep];
+        OutCol[idx] = is4GreyTemplate ? GREY4_STRIPE_RAMP[greyTone] : STRIPE_SHELL[toneStep];
         continue;
       }
+    }
+
+    if (is4GreyTemplate) {
+      OutCol[idx] = GREY4_RAMP[greyTone];
+      continue;
     }
 
     const ramp = Mat[idx] === 1 ? CORE : SHELL;
     OutCol[idx] = ramp[toneStep];
   }
 
-  // 2. Internal part seams & depth-jump ink lines (exact pixelfx/rig.js technique)
+  // 2. Internal part seams & depth-jump ink lines (exact pixelfx/rig.js technique; skipped for native 4-grey templates)
   for (let k = 0; k < touched.length; k++) {
     const i = touched[k];
+    if (Mat[i] === 3) continue;
     for (const d of [1, RW]) {
       const j = i + d;
-      if (Part[j] === 0 || Part[j] === Part[i]) continue;
+      if (Part[j] === 0 || Part[j] === Part[i] || Mat[j] === 3) continue;
       const far = Zb[i] < Zb[j] ? i : j;
       const dz = Math.abs(Zb[i] - Zb[j]);
       if (dz > 2.4) {
@@ -901,10 +962,11 @@ function finishDragonRigToImageData(params: {
     }
   }
 
-  // 3. 1px Outer Silhouette Ink Ring + Bounding Box Tracking
+  // 3. 1px Outer Silhouette Ink Ring + Bounding Box Tracking (skipped for Mat === 3 which has its own 1px '0' outline)
   const ring: number[] = [];
   for (let k = 0; k < touched.length; k++) {
     const i = touched[k];
+    if (Mat[i] === 3) continue;
     for (const d of [-1, 1, -RW, RW]) {
       const j = i + d;
       if (Part[j] === 0 && OutCol[j] === 0) {
@@ -960,8 +1022,8 @@ function drawRiggedDragonHead3D(params: {
   jawGlowProgress: number;
   isCrouching: boolean;
 }) {
-  const { neckEnd, headDirAngle, dragon, jawGlowProgress, isCrouching } = params;
-  const colorSpec = COLOR_CATALOG[dragon.color];
+  const { neckEnd, headDirAngle, facingDir, dragon, jawGlowProgress, isCrouching } = params;
+  const isNoble = BODY_CATALOG[dragon.body].isNoble;
   const ca = Math.cos(headDirAngle);
   const sa = Math.sin(headDirAngle);
   // Normal pointing "up" relative to head trajectory; keep dorsal crest upright
@@ -969,109 +1031,103 @@ function drawRiggedDragonHead3D(params: {
   const ux = sa * upSign;
   const uy = -ca * upSign;
 
-  const cranium: Vec3 = [neckEnd[0] + ca * 3.5, neckEnd[1] + sa * 3.5, neckEnd[2] + 1.2];
+  const headTemplate = isNoble
+    ? NOBLE_HEAD_4GREY_SPRITES[dragon.head]
+    : DRAGON_HEAD_4GREY_SPRITES[dragon.head];
+  const jawDropPx = Math.round(
+    (jawGlowProgress * 2.0 + (isCrouching ? 1.5 : 0)) * (isNoble ? 1.6 : 1.0)
+  );
+  const headZ = neckEnd[2] + 3.2;
+
+  // Stamp the 4-Colour Grey Axis-Z Head Sprite (`Z-01`..`Z-04`, Common or Noble) recovered by the 4-Axis Dragon Matrix
+  if (Math.abs(sa) < 0.08) {
+    // 1:1 crisp integer pixel stamp when head trajectory is horizontal
+    const baseNx = Math.round(neckEnd[0]);
+    const baseNy = Math.round(neckEnd[1]);
+    for (let hr = 0; hr < headTemplate.height; hr++) {
+      const line = headTemplate.grid[hr];
+      for (let hc = 0; hc < headTemplate.width; hc++) {
+        const tone = parse4GreyChar(line[hc]);
+        if (tone === null) continue;
+        const isLowerJaw =
+          hr >= headTemplate.jawSplitRow && hc >= headTemplate.jawSplitMinCol;
+        const dx = (hc - headTemplate.neckPivotX) * facingDir;
+        const dy = hr - headTemplate.neckPivotY + (isLowerJaw ? jawDropPx : 0);
+        plotVoxel(
+          baseNx + dx,
+          baseNy + dy,
+          headZ + (tone === 3 ? 0.4 : 0),
+          tone,
+          isLowerJaw ? 41 : 40,
+          3
+        );
+      }
+    }
+  } else {
+    // Inverse-mapped rotation stamp for 360-degree Noble loop trajectories (zero pixel gaps)
+    const maxRadius = Math.max(headTemplate.width, headTemplate.height) + 4;
+    const baseNx = neckEnd[0];
+    const baseNy = neckEnd[1];
+    for (let dy = -maxRadius; dy <= maxRadius; dy++) {
+      for (let dx = -maxRadius; dx <= maxRadius; dx++) {
+        // Project (dx, dy) onto head forward vector (ca, sa) and upward vector (ux, uy)
+        const forward = dx * ca + dy * sa;
+        const down = -(dx * ux + dy * uy);
+        const hc = Math.round(forward + headTemplate.neckPivotX);
+        if (hc < 0 || hc >= headTemplate.width) continue;
+        let hr = Math.round(down + headTemplate.neckPivotY);
+        if (hr >= headTemplate.jawSplitRow && hc >= headTemplate.jawSplitMinCol) {
+          hr -= jawDropPx;
+        }
+        if (hr < 0 || hr >= headTemplate.height) continue;
+        const tone = parse4GreyChar(headTemplate.grid[hr][hc]);
+        if (tone === null) continue;
+        const isLowerJaw =
+          hr >= headTemplate.jawSplitRow && hc >= headTemplate.jawSplitMinCol;
+        plotVoxel(
+          baseNx + dx,
+          baseNy + dy,
+          headZ + (tone === 3 ? 0.4 : 0),
+          tone,
+          isLowerJaw ? 41 : 40,
+          3
+        );
+      }
+    }
+  }
+
+  const headScale = isNoble ? 1.85 : 1.0;
+  const cranium: Vec3 = [
+    neckEnd[0] + ca * 3.5 * headScale,
+    neckEnd[1] + sa * 3.5 * headScale,
+    neckEnd[2] + 1.2,
+  ];
   const snout: Vec3 = [
-    cranium[0] + ca * 6.5 + ux * 0.6,
-    cranium[1] + sa * 6.5 + uy * 0.6,
+    cranium[0] + ca * 6.5 * headScale + ux * 0.6 * headScale,
+    cranium[1] + sa * 6.5 * headScale + uy * 0.6 * headScale,
     cranium[2],
   ];
-
-  // Upper skull & snout
-  drawSphere3D(cranium, 4.2, 40, 0);
-  drawSweep3D(cranium, snout, 3.6, 2.3, 40, 0);
-
-  // Articulated Lower Jaw (hinges open during breath telegraph or crouch-to-eat!)
   const jawOpenAngle =
     headDirAngle + (0.22 + jawGlowProgress * 0.45 + (isCrouching ? 0.35 : 0)) * upSign;
-  const jawLen = dragon.head === 'Z-03' ? 7.2 : 5.8;
-  const jawRadius = dragon.head === 'Z-03' ? 2.8 : 1.9;
+  const jawLen = (dragon.head === 'Z-03' ? 7.2 : 5.8) * headScale;
   const jawTip: Vec3 = [
     cranium[0] + Math.cos(jawOpenAngle) * jawLen,
     cranium[1] + Math.sin(jawOpenAngle) * jawLen,
     cranium[2] - 0.3,
   ];
-  drawSweep3D(
-    [cranium[0] - ux * 1.2, cranium[1] - uy * 1.2, cranium[2] - 0.2],
-    jawTip,
-    jawRadius + 0.5,
-    jawRadius * 0.75,
-    41,
-    1
-  );
 
-  // Axis Z Head Specializations
-  const hornCol = hex(colorSpec.highlightHex) >>> 0;
-  const accentCol = hex(colorSpec.accentHex) >>> 0;
   const whiteCol = hex('#ffffff') >>> 0;
-
-  if (dragon.head === 'Z-01') {
-    // Swept-back curved horns
-    const hornBase: Vec3 = [cranium[0] + ux * 2.6, cranium[1] + uy * 2.6, cranium[2] + 1.5];
-    const hornTip: Vec3 = [
-      hornBase[0] - ca * 7.5 + ux * 4.5,
-      hornBase[1] - sa * 7.5 + uy * 4.5,
-      hornBase[2] + 1,
-    ];
-    drawSweep3D(hornBase, hornTip, 1.7, 0.5, 42, 2, 0, hornCol);
-  } else if (dragon.head === 'Z-02') {
-    // Frilled sensory fin-ears
-    const frillBase: Vec3 = [cranium[0] + ux * 2, cranium[1] + uy * 2, cranium[2] + 1.8];
-    const frillTop: Vec3 = [
-      frillBase[0] - ca * 5 + ux * 6.5,
-      frillBase[1] - sa * 5 + uy * 6.5,
-      frillBase[2] + 1.5,
-    ];
-    const frillMid: Vec3 = [
-      frillBase[0] - ca * 6.5 + ux * 2.5,
-      frillBase[1] - sa * 6.5 + uy * 2.5,
-      frillBase[2] + 1.2,
-    ];
-    drawTriangleMembrane3D(frillBase, frillTop, frillMid, 42, 1, 0.55);
-    drawSweep3D(frillBase, frillTop, 1.1, 0.5, 42, 0);
-  } else if (dragon.head === 'Z-03') {
-    // Heavy Maw crusher fangs
-    plotVoxel(snout[0] - ux * 1.6, snout[1] - uy * 1.6, snout[2] + 2, 1, 42, 2, whiteCol);
-    plotVoxel(jawTip[0] + ux * 1.5, jawTip[1] + uy * 1.5, jawTip[2] + 2, 1, 42, 2, whiteCol);
-  } else {
-    // Z-04 Armored Crest battering-ram brow plate
-    const crestTip: Vec3 = [
-      snout[0] + ca * 2 + ux * 2.5,
-      snout[1] + sa * 2 + uy * 2.5,
-      snout[2] + 1.8,
-    ];
-    drawSweep3D(
-      [cranium[0] + ux * 3.2, cranium[1] + uy * 3.2, cranium[2] + 1.8],
-      crestTip,
-      2.2,
-      1.4,
-      42,
-      2,
-      0,
-      hex('#e2e8f0') >>> 0
-    );
-  }
-
-  // East Asian Lung (X-N01) signature stag antlers & long flowing whiskers
-  if (dragon.body === 'X-N01') {
-    const whiskerStart: Vec3 = [snout[0] - ca * 1, snout[1] - sa * 1, snout[2] + 2.2];
-    const whiskerEnd: Vec3 = [
-      whiskerStart[0] - ca * 8 - ux * 4,
-      whiskerStart[1] - sa * 8 - uy * 4,
-      whiskerStart[2] + 2.2,
-    ];
-    drawSweep3D(whiskerStart, whiskerEnd, 0.8, 0.4, 43, 2, 0, accentCol);
-  }
 
   // Angel Dragon (Y-P01) floating golden Halo above cranium
   if (dragon.color === 'Y-P01') {
     const haloCol = hex('#fef08a') >>> 0;
-    const hcx = cranium[0] + ux * 7.5;
-    const hcy = cranium[1] + uy * 7.5;
-    for (let a = 0; a < Math.PI * 2; a += 0.35) {
+    const hcx = cranium[0] + ux * 9.5 * headScale;
+    const hcy = cranium[1] + uy * 9.5 * headScale;
+    for (let a = 0; a < Math.PI * 2; a += 0.3) {
       plotVoxel(
-        hcx + Math.cos(a) * 4.5,
-        hcy + Math.sin(a) * 1.8,
-        cranium[2] + 4,
+        hcx + Math.cos(a) * 4.5 * headScale,
+        hcy + Math.sin(a) * 1.8 * headScale,
+        cranium[2] + 5,
         1,
         44,
         2,
@@ -1084,10 +1140,14 @@ function drawRiggedDragonHead3D(params: {
   if (dragon.color === 'Y-P02') {
     const brimCol = hex('#fb7185') >>> 0;
     drawSweep3D(
-      [cranium[0] + ux * 2.5, cranium[1] + uy * 2.5, cranium[2] + 2],
-      [cranium[0] + ca * 4 + ux * 6.5, cranium[1] + sa * 4 + uy * 6.5, cranium[2] + 2],
-      1.6,
-      0.5,
+      [cranium[0] + ux * 3.5 * headScale, cranium[1] + uy * 3.5 * headScale, cranium[2] + 4],
+      [
+        cranium[0] + ca * 4 * headScale + ux * 8.5 * headScale,
+        cranium[1] + sa * 4 * headScale + uy * 8.5 * headScale,
+        cranium[2] + 4,
+      ],
+      1.5 * headScale,
+      0.5 * headScale,
       44,
       2,
       0,
@@ -1095,38 +1155,13 @@ function drawRiggedDragonHead3D(params: {
     );
   }
 
-  // Glowing Eye & Jaw Breath Telegraph Core
-  const eyePos: Vec3 = [
-    cranium[0] + ca * 2.4 + ux * 1.1,
-    cranium[1] + sa * 2.4 + uy * 1.1,
-    cranium[2] + 4.2,
-  ];
-  plotVoxel(
-    eyePos[0],
-    eyePos[1],
-    eyePos[2],
-    1,
-    45,
-    2,
-    jawGlowProgress > 0.25 ? whiteCol : accentCol
-  );
-  plotVoxel(
-    eyePos[0] + ca,
-    eyePos[1] + sa,
-    eyePos[2],
-    1,
-    45,
-    2,
-    jawGlowProgress > 0.25 ? whiteCol : accentCol
-  );
-
-  if (jawGlowProgress > 0.05) {
+  if (jawGlowProgress > 0.55) {
     const mouthCore: Vec3 = [
       (snout[0] + jawTip[0]) * 0.5,
       (snout[1] + jawTip[1]) * 0.5,
-      cranium[2] + 3,
+      cranium[2] + 4,
     ];
-    drawSphere3D(mouthCore, 1.2 + jawGlowProgress * 2.2, 46, 2, whiteCol);
+    drawSphere3D(mouthCore, (0.8 + (jawGlowProgress - 0.55) * 2.0) * headScale, 46, 2, whiteCol);
   }
 }
 
@@ -1538,500 +1573,155 @@ function rasterizeCommonWingedDragonRig3D(params: {
     stingerStrikePhase = 0,
   } = params;
 
+  void animTime;
   const crouchY = isCrouching ? 3.5 : 0;
-  const isDrake = dragon.body === 'X-C01';
-  const isDragon = dragon.body === 'X-C02';
   const isWyvern = dragon.body === 'X-C03';
   const isRampant = dragon.body === 'X-C04';
 
   const colorSpec = COLOR_CATALOG[dragon.color];
-  const hornCol = hex(colorSpec.highlightHex) >>> 0;
   const accentCol = hex(colorSpec.accentHex) >>> 0;
+  const wingLift = Math.sin(flapPhase);
 
-  // Core 3D Spine Joints (pelvis -> waist -> chest -> neck1 -> neck2)
-  // NOTE: neck2 coordinates are strictly synchronized with computeDragonMouthPose!
-  const pelvis: Vec3 = [
-    (isDragon ? -10 : isRampant ? -8 : -9) * f,
-    (isRampant ? 4.5 : isDrake ? 2.5 : 2) + crouchY,
-    0,
-  ];
-  const waist: Vec3 = [
-    (isDrake ? -1 : -2) * f,
-    (isRampant ? -0.5 : isDragon ? 2 : 1) + crouchY,
-    0,
-  ];
-  const chest: Vec3 = [
-    (isRampant ? 4 : 6) * f,
-    (isRampant ? -5.5 : isDragon ? 1.5 : -1) + crouchY,
-    0.5,
-  ];
-  const neck1: Vec3 = [
-    (isRampant ? 8 : 11) * f,
-    (isRampant ? -9.5 : isDragon ? -3.5 : -5) + crouchY,
-    1.0,
-  ];
-  const neck2: Vec3 = [
-    (isRampant ? 12 : 15) * f,
-    (isRampant ? -12 : -7) + crouchY,
+  // ALL 4 COMMON WINGED BODIES (`X-C01` Drake, `X-C02` Dragon, `X-C03` Wyvern, `X-C04` Rampant)
+  // render from their canonical 4-Colour Grey Base Body + 4-Colour Grey Axis-Z Head (`Z-01`..`Z-04`),
+  // dynamically recovered by the 4-Axis Dragon Matrix across all 14 elemental palettes & scale shaders!
+  const commonId = (
+    dragon.body === 'X-C01' ||
+    dragon.body === 'X-C02' ||
+    dragon.body === 'X-C03' ||
+    dragon.body === 'X-C04'
+      ? dragon.body
+      : 'X-C02'
+  ) as 'X-C01' | 'X-C02' | 'X-C03' | 'X-C04';
+  const bodyTemplate = COMMON_BODY_4GREY_SPRITES[commonId];
+  const separatedTemplate = SEPARATED_WINGED_DRAGON_SPRITES[commonId];
+  const slashPulse =
+    isRampant && clawSlashPhase > 0
+      ? Math.sin(Math.min(1, clawSlashPhase) * Math.PI)
+      : 0;
+  const stingerPulse =
+    isWyvern && stingerStrikePhase > 0
+      ? Math.sin(Math.min(1, stingerStrikePhase) * Math.PI)
+      : 0;
+
+  // 1. Stamp the separated wingless body (with inpainted dorsal shoulder back)
+  for (let r = 0; r < bodyTemplate.height; r++) {
+    const line = separatedTemplate.winglessHeadlessGrid[r];
+    for (let c = 0; c < bodyTemplate.width; c++) {
+      const tone = parse4GreyChar(line[c]);
+      if (tone === null) continue;
+      const rawPart = classifyCommonDragonBodyPart(commonId, c, r);
+      const part = rawPart === 25 ? 12 : rawPart;
+
+      const clawOffsetX = isRampant && part === 22 ? Math.round(slashPulse * 5.0) : 0;
+      const clawOffsetY = isRampant && part === 22 ? Math.round(slashPulse * 2.0) : 0;
+      const stingerOffsetX = isWyvern && part === 16 ? -Math.round(stingerPulse * 6.0) : 0;
+      const stingerOffsetY = isWyvern && part === 16 ? -Math.round(stingerPulse * 2.0) : 0;
+
+      const wx = (c - bodyTemplate.originX + clawOffsetX + stingerOffsetX) * f;
+      const wy = r - bodyTemplate.originY + clawOffsetY + stingerOffsetY + crouchY;
+      const wz = part === 20 || part === 22 ? 2.5 : part === 16 ? 2.8 : 1.0;
+
+      plotVoxel(wx, wy, wz, tone, part, 3);
+    }
+  }
+
+  // 2. Stamp the separated wing around its shoulder hinge (wingPivotX, wingPivotY) with full up-down flap articulation
+  const flap = computeWingFlapTransform(flapPhase);
+  const px = separatedTemplate.wingPivotX;
+  const py = separatedTemplate.wingPivotY;
+  const wingZ = flap.scaleY < 0 ? 3.6 : 3.2;
+
+  if (flap.scaleY === 1 && flap.rot === 0 && flap.liftY === 0) {
+    for (let r = 0; r < separatedTemplate.height; r++) {
+      const line = separatedTemplate.wingGrid[r];
+      for (let c = 0; c < separatedTemplate.width; c++) {
+        const tone = parse4GreyChar(line[c]);
+        if (tone === null) continue;
+        if (dragon.propulsion === 'W-W04' && tone === 1 && r > 10) continue;
+        const wx = (c - bodyTemplate.originX) * f;
+        const wy = r - bodyTemplate.originY + crouchY;
+        plotVoxel(wx, wy, wingZ, tone, 25, 3);
+      }
+    }
+  } else {
+    const cr = Math.cos(flap.rot);
+    const sr = Math.sin(flap.rot);
+    const maxR = Math.max(separatedTemplate.width, separatedTemplate.height);
+    const tcMin = Math.max(-18, px - maxR);
+    const tcMax = Math.min(separatedTemplate.width + 18, px + maxR);
+    const trMin = Math.max(-18, py - maxR);
+    const trMax = Math.min(separatedTemplate.height + 28, py + maxR);
+
+    for (let tr = trMin; tr <= trMax; tr++) {
+      const dy = tr - py - flap.liftY;
+      for (let tc = tcMin; tc <= tcMax; tc++) {
+        const dx = tc - px;
+        const ux = dx * cr + dy * sr;
+        const uy = -dx * sr + dy * cr;
+        const srcC = Math.round(px + ux);
+        const srcR = Math.round(py + uy / flap.scaleY);
+        if (
+          srcC < 0 ||
+          srcC >= separatedTemplate.width ||
+          srcR < 0 ||
+          srcR >= separatedTemplate.height
+        ) {
+          continue;
+        }
+        const tone = parse4GreyChar(separatedTemplate.wingGrid[srcR][srcC]);
+        if (tone === null) continue;
+        if (dragon.propulsion === 'W-W04' && tone === 1 && srcR > 10) continue;
+        const wx = (tc - bodyTemplate.originX) * f;
+        const wy = tr - bodyTemplate.originY + crouchY;
+        plotVoxel(wx, wy, wingZ, tone, 25, 3);
+      }
+    }
+  }
+
+  // Active Rampant Front-Claw Slash Crescent Arc when striking an enemy ahead
+  if (isRampant && clawSlashPhase > 0.05) {
+    const arcBaseX = (bodyTemplate.width - bodyTemplate.originX + 2 + slashPulse * 5) * f;
+    const arcBaseY = 34 - bodyTemplate.originY + crouchY;
+    const arcTop: Vec3 = [arcBaseX + 2 * f, arcBaseY - 9, 5.5];
+    const arcMid: Vec3 = [arcBaseX + 6.5 * f, arcBaseY + 1, 5.5];
+    const arcBot: Vec3 = [arcBaseX + 1.5 * f, arcBaseY + 11, 5.5];
+    drawSweep3D(arcTop, arcMid, 1.1, 1.5, 76, 2, 0, accentCol);
+    drawSweep3D(arcMid, arcBot, 1.5, 0.8, 76, 2, 0, accentCol);
+  }
+
+  // Active Wyvern Rear Tail-Stinger Venom Strike Flash when lashing an enemy behind
+  if (isWyvern && stingerStrikePhase > 0.05) {
+    const tipX = (26 - bodyTemplate.originX - stingerPulse * 7) * f;
+    const tipY = 12 - bodyTemplate.originY - stingerPulse * 2 + crouchY;
+    drawSweep3D(
+      [tipX + 4 * f, tipY - 2, 5.5],
+      [tipX - 6 * f, tipY + 5, 5.5],
+      1.3,
+      0.5,
+      16,
+      2,
+      0,
+      accentCol
+    );
+  }
+
+  // Seraphim 6-Wing Array (W-P01) upper golden pinion pair
+  if (dragon.propulsion === 'W-P01') {
+    const seraphBase: Vec3 = [4 * f, -10 + wingLift * 4 + crouchY, 3.8];
+    const seraphTip: Vec3 = [-12 * f, -22 + wingLift * 5 + crouchY, 3.8];
+    drawSweep3D(seraphBase, seraphTip, 1.3, 0.5, 25, 0);
+  }
+
+  // Stamp the 4-Colour Grey Axis-Z Head (`Z-01`..`Z-04`) onto the exact neck socket
+  const neckEnd: Vec3 = [
+    (bodyTemplate.neckSocketX - bodyTemplate.originX) * f,
+    bodyTemplate.neckSocketY - bodyTemplate.originY + crouchY,
     1.5,
   ];
-
-  const wingLift = Math.sin(flapPhase);
-  const wingFold = Math.cos(flapPhase);
-
-  // 1. Body-Distinct Wing Rig (Far Wing z < 0 part 52..53, Near Wing z > 0 part 25..26)
-  const drawArticulatedWing = (isNear: boolean) => {
-    const zSign = isNear ? 1 : -1;
-    const basePart = isNear ? 25 : 52;
-
-    if (isDrake) {
-      // X-C01 DRAKE: Compact, broad armored battle-pinion wings with reinforced leading-edge horn spar
-      const shoulder: Vec3 = [
-        chest[0] - 2.5 * f,
-        chest[1] - 1.5,
-        chest[2] + zSign * 4.4,
-      ];
-      const elbow: Vec3 = [
-        shoulder[0] - 3.0 * f,
-        shoulder[1] - 5.5 + wingLift * 5.5,
-        shoulder[2] + zSign * 3.2,
-      ];
-      const wrist: Vec3 = [
-        elbow[0] + 3.8 * f,
-        elbow[1] - 4.5 + wingLift * 7.0,
-        elbow[2] + zSign * (3.5 + wingFold * 1.6),
-      ];
-      const tipOuter: Vec3 = [
-        wrist[0] - 10.0 * f,
-        wrist[1] + 1.5 + wingLift * 4.5,
-        wrist[2] + zSign * 1.8,
-      ];
-      const tipMid: Vec3 = [
-        wrist[0] - 8.5 * f,
-        wrist[1] + 6.5 + wingLift * 3.5,
-        wrist[2] + zSign * 1.1,
-      ];
-      const tipInner: Vec3 = [
-        elbow[0] - 6.5 * f,
-        elbow[1] + 6.5 + wingLift * 1.8,
-        elbow[2] + zSign * 0.5,
-      ];
-
-      if (dragon.propulsion !== 'W-W04') {
-        drawTriangleMembrane3D(wrist, tipOuter, tipMid, basePart + 1, 1, isNear ? 0.35 : 0.05);
-        drawTriangleMembrane3D(wrist, tipMid, tipInner, basePart + 1, 1, isNear ? 0.25 : 0.0);
-        drawTriangleMembrane3D(shoulder, wrist, tipInner, basePart + 1, 1, isNear ? 0.2 : -0.1);
-      }
-      // Heavy armored shoulder pauldron & thick battle spars
-      drawSphere3D(shoulder, 2.5, basePart, 0);
-      drawSweep3D(shoulder, elbow, 2.2, 1.8, basePart, 0);
-      drawSweep3D(elbow, wrist, 1.9, 1.5, basePart, 0);
-      drawSweep3D(wrist, tipOuter, 1.5, 0.7, basePart, 0);
-      drawSweep3D(wrist, tipMid, 1.1, 0.5, basePart, 0);
-      drawSweep3D(elbow, tipInner, 1.1, 0.5, basePart, 0);
-      // Armored wrist spike
-      drawSweep3D(
-        wrist,
-        [wrist[0] + 2.2 * f, wrist[1] - 2.0, wrist[2]],
-        1.1,
-        0.4,
-        basePart,
-        2,
-        0,
-        hornCol
-      );
-    } else if (isWyvern) {
-      // X-C03 WYVERN: Extra-long high-aspect swept pterosaur/gull wing-arms with hooked wrist thumb-claws
-      const shoulder: Vec3 = [
-        chest[0] - 1.0 * f,
-        chest[1] - 1.5,
-        chest[2] + zSign * 4.0,
-      ];
-      const elbow: Vec3 = [
-        shoulder[0] - 2.5 * f,
-        shoulder[1] - 7.5 + wingLift * 8.0,
-        shoulder[2] + zSign * 4.2,
-      ];
-      const wrist: Vec3 = [
-        elbow[0] + 7.0 * f,
-        elbow[1] - 6.5 + wingLift * 10.0,
-        elbow[2] + zSign * (4.8 + wingFold * 2.2),
-      ];
-      const tipOuter: Vec3 = [
-        wrist[0] - 19.0 * f,
-        wrist[1] + 0.5 + wingLift * 7.5,
-        wrist[2] + zSign * 2.4,
-      ];
-      const tipMid: Vec3 = [
-        wrist[0] - 15.0 * f,
-        wrist[1] + 6.5 + wingLift * 5.0,
-        wrist[2] + zSign * 1.4,
-      ];
-      const tipInner: Vec3 = [
-        elbow[0] - 10.5 * f,
-        elbow[1] + 7.0 + wingLift * 2.5,
-        elbow[2] + zSign * 0.6,
-      ];
-
-      if (dragon.propulsion !== 'W-W04') {
-        drawTriangleMembrane3D(wrist, tipOuter, tipMid, basePart + 1, 1, isNear ? 0.35 : 0.05);
-        drawTriangleMembrane3D(wrist, tipMid, tipInner, basePart + 1, 1, isNear ? 0.25 : 0.0);
-        drawTriangleMembrane3D(shoulder, wrist, tipInner, basePart + 1, 1, isNear ? 0.2 : -0.1);
-      }
-      drawSweep3D(shoulder, elbow, 1.9, 1.6, basePart, 0);
-      drawSweep3D(elbow, wrist, 1.6, 1.3, basePart, 0);
-      drawSweep3D(wrist, tipOuter, 1.3, 0.45, basePart, 0);
-      drawSweep3D(wrist, tipMid, 0.95, 0.4, basePart, 0);
-      drawSweep3D(elbow, tipInner, 0.9, 0.4, basePart, 0);
-      // Wyvern wing-thumb grappling talons at the wrist joint
-      drawSweep3D(
-        wrist,
-        [wrist[0] + 3.6 * f, wrist[1] - 1.6, wrist[2] + zSign * 0.5],
-        1.1,
-        0.4,
-        basePart,
-        2,
-        0,
-        hornCol
-      );
-      drawSweep3D(
-        wrist,
-        [wrist[0] + 3.2 * f, wrist[1] + 0.8, wrist[2] + zSign * 0.3],
-        0.9,
-        0.35,
-        basePart,
-        2,
-        0,
-        hornCol
-      );
-    } else if (isRampant) {
-      // X-C04 RAMPANT: High heraldic mantle/crest wings flared steeply upward behind the reared shoulders
-      const shoulder: Vec3 = [
-        chest[0] - 2.5 * f,
-        chest[1] - 2.0,
-        chest[2] + zSign * 4.2,
-      ];
-      const elbow: Vec3 = [
-        shoulder[0] - 5.0 * f,
-        shoulder[1] - 8.0 + wingLift * 5.5,
-        shoulder[2] + zSign * 3.5,
-      ];
-      const wrist: Vec3 = [
-        elbow[0] + 2.5 * f,
-        elbow[1] - 7.5 + wingLift * 7.5,
-        elbow[2] + zSign * (4.0 + wingFold * 1.8),
-      ];
-      const tipOuter: Vec3 = [
-        wrist[0] - 13.5 * f,
-        wrist[1] - 2.5 + wingLift * 5.0,
-        wrist[2] + zSign * 2.0,
-      ];
-      const tipMid: Vec3 = [
-        wrist[0] - 12.0 * f,
-        wrist[1] + 4.0 + wingLift * 3.5,
-        wrist[2] + zSign * 1.2,
-      ];
-      const tipInner: Vec3 = [
-        elbow[0] - 8.5 * f,
-        elbow[1] + 6.0 + wingLift * 2.0,
-        elbow[2] + zSign * 0.5,
-      ];
-
-      if (dragon.propulsion !== 'W-W04') {
-        drawTriangleMembrane3D(wrist, tipOuter, tipMid, basePart + 1, 1, isNear ? 0.35 : 0.05);
-        drawTriangleMembrane3D(wrist, tipMid, tipInner, basePart + 1, 1, isNear ? 0.25 : 0.0);
-        drawTriangleMembrane3D(shoulder, wrist, tipInner, basePart + 1, 1, isNear ? 0.2 : -0.1);
-      }
-      drawSweep3D(shoulder, elbow, 1.8, 1.5, basePart, 0);
-      drawSweep3D(elbow, wrist, 1.5, 1.2, basePart, 0);
-      drawSweep3D(wrist, tipOuter, 1.2, 0.5, basePart, 0);
-      drawSweep3D(wrist, tipMid, 0.9, 0.4, basePart, 0);
-      drawSweep3D(elbow, tipInner, 0.9, 0.4, basePart, 0);
-    } else {
-      // X-C02 DRAGON: Classic wide royal 3-fingered bat wings rising over the grounded quadruped back
-      const shoulder: Vec3 = [
-        chest[0] - 2.5 * f,
-        chest[1] - 2.5,
-        chest[2] + zSign * 4.2,
-      ];
-      const elbow: Vec3 = [
-        shoulder[0] - 4.0 * f,
-        shoulder[1] - 7.5 + wingLift * 7.0,
-        shoulder[2] + zSign * 3.6,
-      ];
-      const wrist: Vec3 = [
-        elbow[0] + 5.5 * f,
-        elbow[1] - 6.5 + wingLift * 9.0,
-        elbow[2] + zSign * (4.2 + wingFold * 2.0),
-      ];
-      const tipOuter: Vec3 = [
-        wrist[0] - 14.5 * f,
-        wrist[1] + 1.5 + wingLift * 6.0,
-        wrist[2] + zSign * 2.0,
-      ];
-      const tipMid: Vec3 = [
-        wrist[0] - 12.0 * f,
-        wrist[1] + 7.5 + wingLift * 4.0,
-        wrist[2] + zSign * 1.2,
-      ];
-      const tipInner: Vec3 = [
-        elbow[0] - 8.5 * f,
-        elbow[1] + 8.0 + wingLift * 2.0,
-        elbow[2] + zSign * 0.5,
-      ];
-
-      if (dragon.propulsion !== 'W-W04') {
-        drawTriangleMembrane3D(wrist, tipOuter, tipMid, basePart + 1, 1, isNear ? 0.35 : 0.05);
-        drawTriangleMembrane3D(wrist, tipMid, tipInner, basePart + 1, 1, isNear ? 0.25 : 0.0);
-        drawTriangleMembrane3D(shoulder, wrist, tipInner, basePart + 1, 1, isNear ? 0.2 : -0.1);
-      }
-      drawSweep3D(shoulder, elbow, 1.8, 1.5, basePart, 0);
-      drawSweep3D(elbow, wrist, 1.5, 1.2, basePart, 0);
-      drawSweep3D(wrist, tipOuter, 1.2, 0.5, basePart, 0);
-      drawSweep3D(wrist, tipMid, 0.9, 0.4, basePart, 0);
-      drawSweep3D(elbow, tipInner, 0.9, 0.4, basePart, 0);
-    }
-
-    // Seraphim 6-Wing Array (W-P01) adds upper golden pinion pair across all common bodies
-    if (dragon.propulsion === 'W-P01') {
-      const seraphBase: Vec3 = [
-        chest[0] - 2 * f,
-        chest[1] - 8 + wingLift * 6,
-        chest[2] + zSign * 4.5,
-      ];
-      const seraphTip: Vec3 = [
-        seraphBase[0] - 11 * f,
-        seraphBase[1] - 7 + wingLift * 5,
-        seraphBase[2] + zSign * 2,
-      ];
-      drawSweep3D(seraphBase, seraphTip, 1.3, 0.5, basePart, 0);
-    }
-  };
-
-  // Draw Far Wing first
-  drawArticulatedWing(false);
-
-  // 2. Body-Distinct IK Legs (Far-Side z < 0 part 56..59, Near-Side z > 0 part 20..23)
-  // - Dragon (X-C02): 4 legs on the ground (both hind feet and forefeet planted at shared groundY)
-  // - Drake (X-C01): 2 heavy muscular hind legs only (zero forelegs)
-  // - Wyvern (X-C03): 2 agile raptorial hind legs only (zero forelegs)
-  // - Rampant (X-C04): 4 legs standing on 2 planted hind legs, with 2 raised front legs for frontal claw attack
-  const drawDragonLegs = (isNear: boolean) => {
-    const zSign = isNear ? 1 : -1;
-    const pId = isNear ? 20 : 56;
-    const groundY = (isRampant ? 12.5 : 11.5) + crouchY;
-
-    // A. Hind Legs (present on all 4 common bodies)
-    const hip: Vec3 = [pelvis[0] + 1 * f, pelvis[1] + 1.5, zSign * 3.6];
-    const hindStrideX = isDragon
-      ? (isNear ? 1.2 : -1.2) * f
-      : isRampant
-      ? (isNear ? 1.5 : -1.0) * f
-      : 0;
-    const hindFootY = isDragon
-      ? groundY
-      : isRampant
-      ? groundY
-      : groundY + Math.sin(flapPhase) * 1.1;
-    const hindFoot: Vec3 = [
-      hip[0] - (isCrouching ? 1.8 : isDragon ? 2.2 : isRampant ? 1.5 : 3.5) * f + hindStrideX,
-      hindFootY,
-      zSign * 4.0,
-    ];
-    const hindL1 = isDrake ? 6.6 : 6.2;
-    const hindL2 = isDrake ? 6.4 : 6.0;
-    const hindIk = solveIk3D(hip, hindFoot, hindL1, hindL2, [f * 1, -0.3, zSign * 0.4]);
-    const thighR1 = isDrake ? 3.4 : isRampant ? 3.0 : 2.7;
-    const thighR2 = isDrake ? 2.4 : isRampant ? 2.1 : 1.9;
-    const shinR1 = isDrake ? 2.3 : 1.9;
-    const shinR2 = isDrake ? 1.5 : 1.2;
-    drawSweep3D(hip, hindIk.joint, thighR1, thighR2, pId, 0);
-    drawSweep3D(hindIk.joint, hindIk.end, shinR1, shinR2, pId + 1, 0);
-    // Planted 3-toed hind talons resting flat along ground line
-    drawSweep3D(
-      hindIk.end,
-      [hindIk.end[0] + (isDrake ? 3.8 : 3.2) * f, hindIk.end[1] + 0.4, hindIk.end[2]],
-      isDrake ? 1.3 : 1.1,
-      0.55,
-      pId + 1,
-      1
-    );
-
-    // B. Forelegs: ONLY Dragon (X-C02, 4 legs on ground) and Rampant (X-C04, 2 raised front claw legs)
-    if (isDragon) {
-      // X-C02 DRAGON: Front legs planted firmly on the exact same groundY baseline as the hind legs!
-      const fShoulder: Vec3 = [chest[0] + 1.0 * f, chest[1] + 2.0, zSign * 3.6];
-      const foreStrideX = (isNear ? -1.0 : 1.2) * f;
-      const foreFoot: Vec3 = [
-        fShoulder[0] + (isCrouching ? 1.5 : 2.2) * f + foreStrideX,
-        groundY,
-        zSign * 4.0,
-      ];
-      const foreIk = solveIk3D(fShoulder, foreFoot, 5.4, 5.2, [-f * 1, 0.25, zSign * 0.4]);
-      drawSweep3D(fShoulder, foreIk.joint, 2.4, 1.8, pId + 2, 0);
-      drawSweep3D(foreIk.joint, foreIk.end, 1.7, 1.2, pId + 3, 0);
-      // Planted forefoot claws on groundY
-      drawSweep3D(
-        foreIk.end,
-        [foreIk.end[0] + 3.0 * f, foreIk.end[1] + 0.4, foreIk.end[2]],
-        1.05,
-        0.5,
-        pId + 3,
-        1
-      );
-    } else if (isRampant) {
-      // X-C04 RAMPANT: Standing upright on 2 hind legs; 2 muscular front legs raised high in front
-      // for a heraldic frontal claw slash attack!
-      const slashArc =
-        clawSlashPhase > 0
-          ? Math.sin(Math.min(1, clawSlashPhase) * Math.PI)
-          : Math.max(0, Math.sin(animTime * 4.5 + (isNear ? 0 : 1.2))) * 0.25;
-      const fShoulder: Vec3 = [chest[0] + 1.5 * f, chest[1] + 1.0, zSign * 3.8];
-      const foreWrist: Vec3 = [
-        fShoulder[0] + (8.0 + slashArc * 5.0 + (isNear ? 1.2 : -0.8)) * f,
-        fShoulder[1] - 2.0 + slashArc * 5.5 + (isNear ? -1.2 : 0.8),
-        zSign * 4.2,
-      ];
-      const foreIk = solveIk3D(fShoulder, foreWrist, 5.4, 5.2, [-f * 0.6, 0.8, zSign * 0.5]);
-      drawSweep3D(fShoulder, foreIk.joint, 2.5, 1.9, pId + 2, 0);
-      drawSweep3D(foreIk.joint, foreIk.end, 1.8, 1.3, pId + 3, 0);
-
-      // 3 Long Curved Razor Talons extending forward from each raised front paw
-      const clawReach = 4.5 + slashArc * 2.4;
-      const upperTalon: Vec3 = [
-        foreIk.end[0] + clawReach * f,
-        foreIk.end[1] - 1.8 + slashArc * 1.6,
-        foreIk.end[2] + zSign * 0.5,
-      ];
-      const midTalon: Vec3 = [
-        foreIk.end[0] + (clawReach + 0.8) * f,
-        foreIk.end[1] + 0.2 + slashArc * 2.0,
-        foreIk.end[2],
-      ];
-      const lowerTalon: Vec3 = [
-        foreIk.end[0] + (clawReach - 0.3) * f,
-        foreIk.end[1] + 2.1 + slashArc * 2.4,
-        foreIk.end[2] - zSign * 0.5,
-      ];
-      drawSweep3D(foreIk.end, upperTalon, 1.0, 0.38, pId + 3, 2, 0, hornCol);
-      drawSweep3D(foreIk.end, midTalon, 1.1, 0.42, pId + 3, 2, 0, hornCol);
-      drawSweep3D(foreIk.end, lowerTalon, 0.95, 0.38, pId + 3, 2, 0, hornCol);
-
-      // Active Frontal Claw-Slash Crescent Arc when striking an enemy ahead
-      if (clawSlashPhase > 0.05 && isNear) {
-        const arcTop: Vec3 = [foreIk.end[0] + 6.5 * f, foreIk.end[1] - 6.0, 5.5];
-        const arcMid: Vec3 = [foreIk.end[0] + 9.5 * f, foreIk.end[1] + 0.5, 5.5];
-        const arcBot: Vec3 = [foreIk.end[0] + 5.5 * f, foreIk.end[1] + 7.0, 5.5];
-        drawSweep3D(arcTop, arcMid, 1.2, 1.5, 76, 2, 0, accentCol);
-        drawSweep3D(arcMid, arcBot, 1.5, 0.8, 76, 2, 0, accentCol);
-      }
-    }
-  };
-
-  drawDragonLegs(false);
-
-  // 3. Tail Chain:
-  // - Wyvern (X-C03): 9-segment long trailing whip tail ending in a swollen venom bulb & rear-striking barbed stinger!
-  // - Drake / Dragon / Rampant: 5-to-6 segment balanced tail
-  let prevTail = pelvis;
-  if (isWyvern) {
-    const tailSegs = 9;
-    const strikeLash =
-      stingerStrikePhase > 0
-        ? Math.sin(Math.min(1, stingerStrikePhase) * Math.PI)
-        : 0;
-    for (let tIdx = 1; tIdx <= tailSegs; tIdx++) {
-      const tu = tIdx / tailSegs;
-      const segStep = 4.9 + strikeLash * 1.1;
-      const waveY =
-        Math.sin(animTime * 7.2 - tIdx * 0.65) * (1.2 + tu * 3.2) -
-        strikeLash * Math.sin(tu * Math.PI) * 3.5;
-      const nextTail: Vec3 = [
-        pelvis[0] - tIdx * segStep * f,
-        pelvis[1] + waveY,
-        -tu * 1.0,
-      ];
-      const rA = Math.max(1.05, 4.0 * (1 - tu * 0.68));
-      const rB = Math.max(0.95, 4.0 * (1 - (tu + 0.1) * 0.68));
-      drawSweep3D(prevTail, nextTail, rA, rB, 11, tIdx % 2);
-      prevTail = nextTail;
-    }
-
-    // Barbed Wyvern Stinger Bulb & Rear-Striking Needle Point (Part 16)
-    const stingerBulb: Vec3 = [
-      prevTail[0] - 1.8 * f,
-      prevTail[1] - 0.5,
-      prevTail[2] + 0.4,
-    ];
-    const stingerNeedleTip: Vec3 = [
-      stingerBulb[0] - (6.8 + strikeLash * 4.5) * f,
-      stingerBulb[1] - 1.2 - strikeLash * 1.5,
-      stingerBulb[2] + 0.5,
-    ];
-    const stingerUpperBarb: Vec3 = [
-      stingerBulb[0] - 3.2 * f,
-      stingerBulb[1] - 3.4,
-      stingerBulb[2] + 0.4,
-    ];
-    const stingerLowerBarb: Vec3 = [
-      stingerBulb[0] - 3.0 * f,
-      stingerBulb[1] + 2.2,
-      stingerBulb[2] + 0.4,
-    ];
-    drawSphere3D(stingerBulb, 2.3, 16, 1);
-    drawSweep3D(stingerBulb, stingerNeedleTip, 1.65, 0.38, 16, 2, 0, hornCol);
-    drawSweep3D(stingerBulb, stingerUpperBarb, 1.1, 0.38, 16, 2, 0, accentCol);
-    drawSweep3D(stingerBulb, stingerLowerBarb, 1.0, 0.35, 16, 2, 0, accentCol);
-  } else {
-    const tailSegs = isDragon ? 6 : 5;
-    for (let tIdx = 1; tIdx <= tailSegs; tIdx++) {
-      const tu = tIdx / tailSegs;
-      const nextTail: Vec3 = [
-        pelvis[0] - tIdx * (isDrake ? 4.2 : 4.8) * f,
-        pelvis[1] + Math.sin(animTime * 6.5 - tIdx * 0.75) * (1.5 + tu * 3.5),
-        -tu * 1.2,
-      ];
-      drawSweep3D(
-        prevTail,
-        nextTail,
-        4.2 * (1 - tu * 0.65),
-        4.2 * (1 - (tu + 0.2) * 0.65),
-        11,
-        tIdx % 2
-      );
-      prevTail = nextTail;
-    }
-  }
-
-  // 4. Volumetric Torso, Chest & Neck
-  const torsoRadius = isDrake ? 6.5 : isWyvern ? 4.5 : isRampant ? 5.2 : 5.5;
-  drawSweep3D(pelvis, waist, torsoRadius * 0.85, torsoRadius, 12, 0, 0.6);
-  drawSweep3D(waist, chest, torsoRadius, torsoRadius * 1.08, 13, 0, 0.8);
-  // Ventral belly plates
-  drawSweep3D(
-    [waist[0], waist[1] + 2.2, waist[2] + 0.5],
-    [chest[0], chest[1] + 2.2, chest[2] + 0.5],
-    torsoRadius * 0.7,
-    torsoRadius * 0.75,
-    14,
-    1
-  );
-  // Heavy dorsal armor scutes on bipedal Drake (X-C01)
-  if (isDrake) {
-    for (const u of [0.2, 0.55, 0.88]) {
-      const sx = pelvis[0] + (chest[0] - pelvis[0]) * u;
-      const sy = pelvis[1] + (chest[1] - pelvis[1]) * u - torsoRadius + 0.5;
-      drawSweep3D([sx, sy + 1.2, 0.5], [sx - 2.4 * f, sy - 2.6, 0.8], 1.5, 0.5, 38, 1);
-    }
-  }
-  // Neck sweep
-  drawSweep3D(chest, neck1, 3.8, 3.3, 15, 0);
-  drawSweep3D(neck1, neck2, 3.3, 2.9, 15, 1);
-
-  // 5. Head & Articulated Jaw
   const headBaseAngle = f === 1 ? 0 : Math.PI;
   drawRiggedDragonHead3D({
-    neckEnd: neck2,
+    neckEnd,
     headDirAngle: headBaseAngle,
     facingDir: f,
     dragon,
@@ -2039,14 +1729,11 @@ function rasterizeCommonWingedDragonRig3D(params: {
     isCrouching,
   });
 
-  // 6. Near-Side IK Legs (in front of torso)
-  drawDragonLegs(true);
-
-  // 7. Mounted PixelFX 3D IK Rider in Saddle
+  // Mounted PixelFX 3D IK Rider in Saddle
   if (loadout) {
     stampPixelFxRiderIntoBuffer({
-      saddleX: waist[0] + 1 * f,
-      saddleY: waist[1] - torsoRadius + 0.5,
+      saddleX: bodyTemplate.saddleX * f,
+      saddleY: bodyTemplate.saddleY + crouchY,
       saddleZ: 4.5,
       facing: f,
       pitchAngle,
@@ -2058,9 +1745,6 @@ function rasterizeCommonWingedDragonRig3D(params: {
       weaponThrownOutOfHand,
     });
   }
-
-  // 8. Near Wing Rig (sweeps in front in Z-buffer)
-  drawArticulatedWing(true);
 }
 
 export interface CommonDragonRigInspection {
@@ -2076,6 +1760,7 @@ export interface CommonDragonRigInspection {
   tailRearMostWx: number;
   wingOuterSpanWx: number;
   wingMinWy: number;
+  wingMaxWy: number;
 }
 
 /**
@@ -2129,6 +1814,7 @@ export function inspectCommonDragonRigParts(params: {
   let wingMinWx = 999;
   let wingMaxWx = -999;
   let wingMinWy = 999;
+  let wingMaxWy = -999;
 
   for (let k = 0; k < touched.length; k++) {
     const idx = touched[k];
@@ -2154,6 +1840,7 @@ export function inspectCommonDragonRigParts(params: {
       if (wx < wingMinWx) wingMinWx = wx;
       if (wx > wingMaxWx) wingMaxWx = wx;
       if (wy < wingMinWy) wingMinWy = wy;
+      if (wy > wingMaxWy) wingMaxWy = wy;
     }
   }
 
@@ -2170,12 +1857,540 @@ export function inspectCommonDragonRigParts(params: {
     tailRearMostWx,
     wingOuterSpanWx: wingVoxelCount > 0 ? wingMaxWx - wingMinWx : 0,
     wingMinWy,
+    wingMaxWy,
   };
 }
 
 // ============================================================================
 // 6. MAIN ENTRY: DRAW MODULAR DRAGON AND RIDER (COMMON IK & NOBLE SNAKE.IO)
 // ============================================================================
+
+function evalCatmullRomPoint2D(
+  p0: readonly [number, number],
+  p1: readonly [number, number],
+  p2: readonly [number, number],
+  p3: readonly [number, number],
+  t: number
+): [number, number] {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  const x =
+    0.5 *
+    (2 * p1[0] +
+      (-p0[0] + p2[0]) * t +
+      (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 +
+      (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3);
+  const y =
+    0.5 *
+    (2 * p1[1] +
+      (-p0[1] + p2[1]) * t +
+      (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 +
+      (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
+  return [x, y];
+}
+
+interface DenseSerpentineSample {
+  x: number;
+  y: number;
+  s: number;
+  tx: number;
+  ty: number;
+  nx: number;
+  ny: number;
+}
+
+function rasterizeNobleSerpentineDragonRig3D(params: {
+  x: number;
+  y: number;
+  pitchAngle: number;
+  animTime: number;
+  flapPhase: number;
+  dragon: DragonEntity;
+  loadout: RiderLoadout | null;
+  isCrouching: boolean;
+  jawGlowProgress: number;
+  hitFlash: boolean;
+  serpentineHistory?: SerpentinePathHistory;
+  weaponSpinAngle?: number;
+  weaponThrownOutOfHand?: boolean;
+}): {
+  localSpine: { pos: Vec3; angle: number }[];
+  denseSpine: DenseSerpentineSample[];
+  neckOffX: number;
+  neckOffY: number;
+} {
+  const {
+    x,
+    y,
+    pitchAngle,
+    animTime,
+    flapPhase,
+    dragon,
+    loadout,
+    isCrouching,
+    jawGlowProgress,
+    hitFlash,
+    serpentineHistory,
+    weaponSpinAngle,
+    weaponThrownOutOfHand,
+  } = params;
+
+  const scale = calculateDragonScale(dragon.level);
+  const colorSpec = COLOR_CATALOG[dragon.color];
+  const PIXEL_SCALE = 1.02 * scale;
+  const worldSpacing = BASE_NOBLE_SEGMENT_SPACING * 1.85 * scale;
+
+  const worldSpine = serpentineHistory
+    ? sampleSerpentineSpine(
+        serpentineHistory,
+        x,
+        y,
+        pitchAngle,
+        worldSpacing,
+        NOBLE_SPINE_JOINT_COUNT,
+        animTime,
+        1.8 * 1.85 * scale
+      )
+    : sampleSerpentineSpine(
+        createSerpentineHistory(x, y, pitchAngle, worldSpacing, NOBLE_SPINE_JOINT_COUNT),
+        x,
+        y,
+        pitchAngle,
+        worldSpacing,
+        NOBLE_SPINE_JOINT_COUNT,
+        animTime,
+        1.8 * 1.85 * scale
+      );
+
+  const localSpine: { pos: Vec3; angle: number }[] = worldSpine.map((j, idx) => ({
+    pos: [
+      (j.x - x) / PIXEL_SCALE,
+      (j.y - y) / PIXEL_SCALE,
+      (NOBLE_SPINE_JOINT_COUNT - idx) * 0.45,
+    ],
+    angle: j.angle,
+  }));
+
+  const nobleId = (
+    dragon.body === 'X-N01' ||
+    dragon.body === 'X-N02' ||
+    dragon.body === 'X-N03' ||
+    dragon.body === 'X-N04'
+      ? dragon.body
+      : 'X-N01'
+  ) as 'X-N01' | 'X-N02' | 'X-N03' | 'X-N04';
+
+  const unwrapped = UNWRAPPED_NOBLE_BODY_4GREY_SPRITES[nobleId];
+  const separatedFeatheredSerpent =
+    nobleId === 'X-N03' ? SEPARATED_WINGED_DRAGON_SPRITES['X-N03'] : null;
+
+  const headAngle = localSpine[0]?.angle ?? pitchAngle;
+  const ca = Math.cos(headAngle);
+  const sa = Math.sin(headAngle);
+  const facingDir: 1 | -1 = ca >= -0.2 ? 1 : -1;
+  const upSign = facingDir;
+  const headNx = -sa * upSign;
+  const headNy = ca * upSign;
+
+  // Offset the start of the serpentine trunk slightly behind & below neckEnd=(0,0)
+  // so the 4-colour grey Noble head seats seamlessly onto the neck socket
+  const neckOffX = -3 * ca + 5 * headNx;
+  const neckOffY = -3 * sa + 5 * headNy;
+
+  // 1. Subdivide localSpine[0..13] into a smooth 1-voxel-spaced Catmull-Rom curve (denseSpine)
+  const ctrlPts: [number, number][] = localSpine.map((j) => [
+    j.pos[0] + neckOffX,
+    j.pos[1] + neckOffY,
+  ]);
+  const rawCurve: [number, number][] = [];
+  for (let i = 0; i < ctrlPts.length - 1; i++) {
+    const p0 = ctrlPts[Math.max(0, i - 1)];
+    const p1 = ctrlPts[i];
+    const p2 = ctrlPts[i + 1];
+    const p3 = ctrlPts[Math.min(ctrlPts.length - 1, i + 2)];
+    const subSteps = 16;
+    for (let k = 0; k < subSteps; k++) {
+      rawCurve.push(evalCatmullRomPoint2D(p0, p1, p2, p3, k / subSteps));
+    }
+  }
+  rawCurve.push(ctrlPts[ctrlPts.length - 1]);
+
+  const resampledPts: [number, number][] = [rawCurve[0]];
+  let accArc = 0;
+  let nextArc = 1.0;
+  for (let i = 1; i < rawCurve.length; i++) {
+    const [x0, y0] = rawCurve[i - 1];
+    const [x1, y1] = rawCurve[i];
+    const ds = Math.hypot(x1 - x0, y1 - y0);
+    if (ds < 1e-6) continue;
+    while (accArc + ds >= nextArc) {
+      const u = (nextArc - accArc) / ds;
+      resampledPts.push([x0 + (x1 - x0) * u, y0 + (y1 - y0) * u]);
+      nextArc += 1.0;
+    }
+    accArc += ds;
+  }
+  if (resampledPts.length < 2) {
+    resampledPts.push([
+      resampledPts[0][0] - ca * 120,
+      resampledPts[0][1] - sa * 120,
+    ]);
+  }
+
+  const denseN = resampledPts.length;
+  const sRatio = (unwrapped.ribbonLength - 1) / Math.max(1, denseN - 1);
+  const denseSpine: DenseSerpentineSample[] = new Array(denseN);
+
+  let minBx = 999,
+    maxBx = -999,
+    minBy = 999,
+    maxBy = -999;
+
+  for (let i = 0; i < denseN; i++) {
+    const iPrev = Math.max(0, i - 2);
+    const iNext = Math.min(denseN - 1, i + 2);
+    // Forward tangent (tx, ty) points from tail toward head (direction of flight)
+    const dx = resampledPts[iPrev][0] - resampledPts[iNext][0];
+    const dy = resampledPts[iPrev][1] - resampledPts[iNext][1];
+    const len = Math.hypot(dx, dy) || 1;
+    const tx = dx / len;
+    const ty = dy / len;
+    // Continuous ventral normal (nx, ny) pointing toward belly (+N)
+    const nx = -ty * upSign;
+    const ny = tx * upSign;
+    const px = resampledPts[i][0];
+    const py = resampledPts[i][1];
+    denseSpine[i] = {
+      x: px,
+      y: py,
+      s: i * sRatio,
+      tx,
+      ty,
+      nx,
+      ny,
+    };
+    if (px < minBx) minBx = px;
+    if (px > maxBx) maxBx = px;
+    if (py < minBy) minBy = py;
+    if (py > maxBy) maxBy = py;
+  }
+
+  // 2. Inverse-map the 4-Colour Grey Unwrapped Serpentine Ribbon along denseSpine
+  const pad = 24;
+  const x0 = Math.max(-ROX + 2, Math.floor(minBx - pad));
+  const x1 = Math.min(RW - ROX - 2, Math.ceil(maxBx + pad));
+  const y0 = Math.max(-ROY + 2, Math.floor(minBy - pad));
+  const y1 = Math.min(RH - ROY - 2, Math.ceil(maxBy + pad));
+  const lastSeg = denseN - 2;
+
+  for (let dy = y0; dy <= y1; dy++) {
+    for (let dx = x0; dx <= x1; dx++) {
+      let bestDist2 = 23 * 23;
+      let bestIdx = -1;
+      let bestT = 0;
+      let bestRawT = 0;
+      let bestCx = 0;
+      let bestCy = 0;
+
+      for (let i = 0; i <= lastSeg; i += 2) {
+        const p0 = denseSpine[i];
+        const p1 = denseSpine[Math.min(denseN - 1, i + 2)];
+        const vx = p1.x - p0.x;
+        const vy = p1.y - p0.y;
+        const segLen2 = vx * vx + vy * vy || 1e-4;
+        const rawT = ((dx - p0.x) * vx + (dy - p0.y) * vy) / segLen2;
+        const t = Math.max(0, Math.min(1, rawT));
+        const cx = p0.x + vx * t;
+        const cy = p0.y + vy * t;
+        const d2 = (dx - cx) * (dx - cx) + (dy - cy) * (dy - cy);
+        if (d2 < bestDist2) {
+          bestDist2 = d2;
+          bestIdx = i;
+          bestT = t;
+          bestRawT = rawT;
+          bestCx = cx;
+          bestCy = cy;
+        }
+      }
+
+      if (bestIdx < 0) continue;
+
+      const p0 = denseSpine[bestIdx];
+      const p1 = denseSpine[Math.min(denseN - 1, bestIdx + 2)];
+      const unclampedT =
+        (bestIdx === 0 && bestRawT < 0) ||
+        (bestIdx >= lastSeg - 1 && bestRawT > 1)
+          ? bestRawT
+          : bestT;
+      const s = p0.s + (p1.s - p0.s) * unclampedT;
+      const sIdx = Math.round(s);
+      if (sIdx < 0 || sIdx >= unwrapped.ribbonLength) continue;
+
+      const nx = p0.nx + (p1.nx - p0.nx) * bestT;
+      const ny = p0.ny + (p1.ny - p0.ny) * bestT;
+      const n = (dx - bestCx) * nx + (dy - bestCy) * ny;
+      const rIdx = unwrapped.centerRow + Math.round(n);
+      if (rIdx < 0 || rIdx >= unwrapped.ribbonHeight) continue;
+
+      const tone = parse4GreyChar(unwrapped.ribbonGrid[rIdx][sIdx]);
+      if (tone !== null) {
+        plotVoxel(dx, dy, 1.5, tone, 12, 3);
+      }
+    }
+  }
+
+  // Helper to convert ribbon longitudinal coordinate jointS (0..ribbonLength-1) to denseSpine sample
+  const sampleAtRibbonS = (jointS: number): DenseSerpentineSample => {
+    const idx = Math.min(
+      denseN - 1,
+      Math.max(
+        0,
+        Math.round((jointS / Math.max(1, unwrapped.ribbonLength - 1)) * (denseN - 1))
+      )
+    );
+    return denseSpine[idx];
+  };
+
+  // 3. Stamp articulated 4-colour grey Front & Hind Legs along their live spine joints (X-N01, X-N02, X-N04)
+  const stampNobleLimbAtJoint = (
+    limb: NonNullable<typeof unwrapped.frontLeg>,
+    jointS: number,
+    partId: number
+  ) => {
+    const sp = sampleAtRibbonS(jointS);
+    const socketX = sp.x + sp.nx * 5;
+    const socketY = sp.y + sp.ny * 5;
+    const maxSpan = Math.max(limb.width, limb.height) + 4;
+    const lx0 = Math.max(-ROX + 2, Math.floor(socketX - maxSpan));
+    const lx1 = Math.min(RW - ROX - 2, Math.ceil(socketX + maxSpan));
+    const ly0 = Math.max(-ROY + 2, Math.floor(socketY - maxSpan));
+    const ly1 = Math.min(RH - ROY - 2, Math.ceil(socketY + maxSpan));
+
+    for (let dy = ly0; dy <= ly1; dy++) {
+      for (let dx = lx0; dx <= lx1; dx++) {
+        const relForward = (dx - socketX) * sp.tx + (dy - socketY) * sp.ty;
+        const relVentral = (dx - socketX) * sp.nx + (dy - socketY) * sp.ny;
+        const c = Math.round(limb.pivotX + relForward);
+        const r = Math.round(limb.pivotY + relVentral);
+        if (c < 0 || c >= limb.width || r < 0 || r >= limb.height) continue;
+        const tone = parse4GreyChar(limb.grid[r][c]);
+        if (tone !== null) {
+          plotVoxel(dx, dy, 2.4, tone, partId, 3);
+        }
+      }
+    }
+  };
+
+  if (unwrapped.hindLeg) {
+    stampNobleLimbAtJoint(unwrapped.hindLeg, unwrapped.hindLegJointS, 20);
+  }
+  if (unwrapped.frontLeg) {
+    stampNobleLimbAtJoint(unwrapped.frontLeg, unwrapped.frontLegJointS, 22);
+  }
+
+  // 4. For West Feathered Serpent (`X-N03`), stamp its separated feathered wing at wingJointS with full up-down flap
+  if (separatedFeatheredSerpent) {
+    const wsp = sampleAtRibbonS(unwrapped.wingJointS);
+    const flap = computeWingFlapTransform(flapPhase);
+    const cr = Math.cos(flap.rot);
+    const sr = Math.sin(flap.rot);
+    const px = separatedFeatheredSerpent.wingPivotX;
+    const py = separatedFeatheredSerpent.wingPivotY;
+    const wingZ = flap.scaleY < 0 ? 3.8 : 3.2;
+    const hingeX = wsp.x - wsp.nx * 4;
+    const hingeY = wsp.y - wsp.ny * 4;
+    const wingSpan = 92;
+    const wx0 = Math.max(-ROX + 2, Math.floor(hingeX - wingSpan));
+    const wx1 = Math.min(RW - ROX - 2, Math.ceil(hingeX + wingSpan));
+    const wy0 = Math.max(-ROY + 2, Math.floor(hingeY - wingSpan));
+    const wy1 = Math.min(RH - ROY - 2, Math.ceil(hingeY + wingSpan));
+
+    for (let dy = wy0; dy <= wy1; dy++) {
+      for (let dx = wx0; dx <= wx1; dx++) {
+        const localForward = (dx - hingeX) * wsp.tx + (dy - hingeY) * wsp.ty;
+        const localVentral = (dx - hingeX) * wsp.nx + (dy - hingeY) * wsp.ny;
+        const wdx = localForward;
+        const wdy = localVentral - flap.liftY;
+        const uWingX = wdx * cr + wdy * sr;
+        const uWingY = -wdx * sr + wdy * cr;
+        const srcC = Math.round(px + uWingX);
+        const srcR = Math.round(py + uWingY / flap.scaleY);
+        if (
+          srcC >= 0 &&
+          srcC < separatedFeatheredSerpent.width &&
+          srcR >= 0 &&
+          srcR < separatedFeatheredSerpent.height
+        ) {
+          const wingTone = parse4GreyChar(separatedFeatheredSerpent.wingGrid[srcR][srcC]);
+          if (wingTone !== null) {
+            plotVoxel(dx, dy, wingZ, wingTone, 25, 3);
+          }
+        }
+      }
+    }
+  }
+
+  // 5. Axis W Noble Aura Trail Clouds along the curved spine
+  if (animTime > 0) {
+    const auraCol =
+      dragon.color === 'Y-P01'
+        ? hex('#fef08a') >>> 0
+        : dragon.color === 'Y-P02'
+        ? hex('#f43f5e') >>> 0
+        : hex(colorSpec.accentHex) >>> 0;
+    for (const jIdx of [2, 5, 8, 11]) {
+      const j = localSpine[jIdx];
+      if (!j) continue;
+      const ox = Math.cos(animTime * 6 + jIdx * 1.7) * 5.5;
+      const oy = Math.sin(animTime * 5 + jIdx * 1.4) * 5.5;
+      drawSphere3D(
+        [j.pos[0] + ox, j.pos[1] + oy, -2],
+        2.8 - jIdx * 0.12,
+        75,
+        2,
+        auraCol
+      );
+    }
+  }
+
+  // 6. Matching 4-Colour Grey Noble Head (`Z-01`..`Z-04`) at neckEnd = (0, 0) aiming along head tangent
+  drawRiggedDragonHead3D({
+    neckEnd: [0, 0, 2.5],
+    headDirAngle: headAngle,
+    facingDir,
+    dragon,
+    jawGlowProgress,
+    isCrouching,
+  });
+
+  // 7. Mounted PixelFX 3D IK Rider seated on the live spine saddle joint
+  if (loadout) {
+    const ssp = sampleAtRibbonS(unwrapped.saddleJointS);
+    const sx = ssp.x - ssp.nx * 8;
+    const sy = ssp.y - ssp.ny * 8;
+    const saddleAngle = Math.atan2(ssp.ty, ssp.tx);
+    stampPixelFxRiderIntoBuffer({
+      saddleX: sx,
+      saddleY: sy,
+      saddleZ: 6.5,
+      facing: facingDir,
+      pitchAngle: saddleAngle,
+      flapPhase,
+      isCrouching,
+      loadout,
+      hitFlash,
+      weaponSpinAngle,
+      weaponThrownOutOfHand,
+      riderScale: 1.25,
+    });
+  }
+
+  return { localSpine, denseSpine, neckOffX, neckOffY };
+}
+
+/**
+ * Pure inspection helper for unit-testing Noble Serpentine `snake.io` path deformation,
+ * articulated limb sockets (`X-N01`, `X-N02`, `X-N04`), and flapping feathered wings (`X-N03`).
+ */
+export function inspectNobleDragonSerpentineFlow(params: {
+  dragon: DragonEntity;
+  x?: number;
+  y?: number;
+  pitchAngle?: number;
+  flapPhase?: number;
+  animTime?: number;
+  serpentineHistory?: SerpentinePathHistory;
+}) {
+  const {
+    dragon,
+    x = 300,
+    y = 200,
+    pitchAngle = 0,
+    flapPhase = 0,
+    animTime = 0,
+    serpentineHistory,
+  } = params;
+
+  clearRigBuffers();
+  const { localSpine, denseSpine, neckOffX, neckOffY } =
+    rasterizeNobleSerpentineDragonRig3D({
+      x,
+      y,
+      pitchAngle,
+      animTime,
+      flapPhase,
+      dragon,
+      loadout: null,
+      isCrouching: false,
+      jawGlowProgress: 0,
+      hitFlash: false,
+      serpentineHistory,
+    });
+
+  let bodyVoxelCount = 0;
+  let frontLegVoxelCount = 0;
+  let hindLegVoxelCount = 0;
+  let wingVoxelCount = 0;
+  let wingMinWy = 999;
+  let wingMaxWy = -999;
+  let totalMinSpineDist = 0;
+
+  const bodyVoxels: [number, number][] = [];
+
+  for (let k = 0; k < touched.length; k++) {
+    const idx = touched[k];
+    const p = Part[idx];
+    const wx = WX[idx];
+    const wy = WY[idx];
+
+    if (p === 12) {
+      bodyVoxelCount++;
+      bodyVoxels.push([wx, wy]);
+      let minD2 = 999999;
+      for (let i = 0; i < denseSpine.length; i += 2) {
+        const sp = denseSpine[i];
+        const d2 = (wx - sp.x) * (wx - sp.x) + (wy - sp.y) * (wy - sp.y);
+        if (d2 < minD2) minD2 = d2;
+      }
+      totalMinSpineDist += Math.sqrt(minD2);
+    } else if (p === 22) {
+      frontLegVoxelCount++;
+    } else if (p === 20) {
+      hindLegVoxelCount++;
+    } else if (p === 25) {
+      wingVoxelCount++;
+      if (wy < wingMinWy) wingMinWy = wy;
+      if (wy > wingMaxWy) wingMaxWy = wy;
+    }
+  }
+
+  let jointCoverageCount = 0;
+  for (const j of localSpine) {
+    const jx = j.pos[0] + neckOffX;
+    const jy = j.pos[1] + neckOffY;
+    const covered = bodyVoxels.some(
+      ([vx, vy]) => (vx - jx) * (vx - jx) + (vy - jy) * (vy - jy) <= 12 * 12
+    );
+    if (covered) jointCoverageCount++;
+  }
+
+  return {
+    body: dragon.body,
+    bodyVoxelCount,
+    frontLegVoxelCount,
+    hindLegVoxelCount,
+    wingVoxelCount,
+    wingMinWy,
+    wingMaxWy,
+    meanSpineDistance: bodyVoxelCount > 0 ? totalMinSpineDist / bodyVoxelCount : 999,
+    jointCoverageCount,
+    totalJoints: localSpine.length,
+    tailSpinePos: [
+      localSpine[localSpine.length - 1].pos[0] + neckOffX,
+      localSpine[localSpine.length - 1].pos[1] + neckOffY,
+    ] as const,
+  };
+}
 
 export function drawModularDragonAndRider(params: {
   ctx: CanvasRenderingContext2D;
@@ -2235,179 +2450,29 @@ export function drawModularDragonAndRider(params: {
 
   const scale = calculateDragonScale(dragon.level);
   const bodySpec = BODY_CATALOG[dragon.body];
-  const colorSpec = COLOR_CATALOG[dragon.color];
-  // Each voxel in our 3D rig is rendered at crisp 2x pixel magnification scaled by dragon level
-  const PIXEL_SCALE = 1.85 * scale;
+  // Each voxel in our 3D rig is rendered at crisp nearest-neighbor scale:
+  // Common sprites (~85-96px wide) use 1.85x; Noble sprites (~205px wide, 2x native detail) use 1.02x!
+  const PIXEL_SCALE = (bodySpec.isNoble ? 1.02 : 1.85) * scale;
 
   if (bodySpec.isNoble) {
     // ------------------------------------------------------------------------
-    // A. WINGLESS NOBLE LOOP DRAGON (SNAKE.IO PATH-FOLLOWING SPINE)
+    // A. SERPENTINE NOBLE LOOP DRAGON (SNAKE.IO PATH-DEFORMED 4-GREY RIBBON + LIMBS/WINGS + HEAD)
     // ------------------------------------------------------------------------
-    // Sample 14 vertebral joints along the dragon's actual flight history
-    const worldSpacing = BASE_NOBLE_SEGMENT_SPACING * PIXEL_SCALE;
-    const worldSpine = serpentineHistory
-      ? sampleSerpentineSpine(
-          serpentineHistory,
-          x,
-          y,
-          pitchAngle,
-          worldSpacing,
-          NOBLE_SPINE_JOINT_COUNT,
-          animTime,
-          1.8 * PIXEL_SCALE
-        )
-      : sampleSerpentineSpine(
-          createSerpentineHistory(x, y, pitchAngle, worldSpacing, NOBLE_SPINE_JOINT_COUNT),
-          x,
-          y,
-          pitchAngle,
-          worldSpacing,
-          NOBLE_SPINE_JOINT_COUNT,
-          animTime,
-          1.8 * PIXEL_SCALE
-        );
-
-    // Convert world spine joints into local rig voxel coordinates around head `(x, y)`
-    const localSpine: { pos: Vec3; angle: number }[] = worldSpine.map((j, idx) => ({
-      pos: [
-        (j.x - x) / PIXEL_SCALE,
-        (j.y - y) / PIXEL_SCALE,
-        // Head and front coils sit slightly forward in Z so head overlaps trailing loops cleanly
-        (NOBLE_SPINE_JOINT_COUNT - idx) * 0.45,
-      ],
-      angle: j.angle,
-    }));
-
-    const baseThickness = dragon.body === 'X-N04' ? 5.6 : dragon.body === 'X-N03' ? 3.9 : 4.5;
-
-    // 1. Sweep the serpentine spine from tail-tip (k = N-1) to neck (k = 0)
-    for (let k = localSpine.length - 1; k >= 1; k--) {
-      const curr = localSpine[k];
-      const prev = localSpine[k - 1];
-      const uCurr = k / (localSpine.length - 1);
-      const uPrev = (k - 1) / (localSpine.length - 1);
-
-      // Taper smoothly from neck/chest bulge to whip tail
-      const rCurr = Math.max(1.1, baseThickness * (1 - Math.pow(uCurr, 1.35) * 0.78));
-      const rPrev = Math.max(1.3, baseThickness * (1 - Math.pow(uPrev, 1.35) * 0.78));
-
-      // Alternating part IDs give crisp vertebral scale seams along the curving body
-      const partId = 10 + (k >> 1);
-      drawSweep3D(curr.pos, prev.pos, rCurr, rPrev, partId, k % 3 === 0 ? 1 : 0);
-
-      // Dorsal ridge fins / spines perpendicular to each segment's local curve tangent
-      if (k % 2 === 1 && k < localSpine.length - 2) {
-        const ca = Math.cos(curr.angle);
-        const sa = Math.sin(curr.angle);
-        const upSign = ca >= -0.2 ? 1 : -1;
-        const nx = sa * upSign;
-        const ny = -ca * upSign;
-        const spineTip: Vec3 = [
-          curr.pos[0] + nx * (rCurr + 2.8) - ca * 1.5,
-          curr.pos[1] + ny * (rCurr + 2.8) - sa * 1.5,
-          curr.pos[2] + 0.5,
-        ];
-        drawSweep3D(curr.pos, spineTip, 1.2, 0.4, 38, 1);
-      }
-    }
-
-    // 2. Subtype anatomical specializations along the path-following vertebrae
-    if (dragon.body === 'X-N01' || dragon.body === 'X-N04') {
-      // East Asian Lung (4 legs at joints 3 & 8) or North Lindworm (heavy forelegs at joint 3)
-      const legJoints = dragon.body === 'X-N01' ? [3, 8] : [3];
-      for (const jIdx of legJoints) {
-        const j = localSpine[jIdx];
-        if (!j) continue;
-        const ca = Math.cos(j.angle);
-        const sa = Math.sin(j.angle);
-        const downSign = ca >= -0.2 ? 1 : -1;
-        const dx = -sa * downSign;
-        const dy = ca * downSign;
-        const hip: Vec3 = [j.pos[0] + dx * 2, j.pos[1] + dy * 2, j.pos[2] + 2.5];
-        const foot: Vec3 = [
-          hip[0] + dx * 6.5 + ca * Math.sin(animTime * 7 + jIdx) * 2.5,
-          hip[1] + dy * 6.5 + sa * Math.sin(animTime * 7 + jIdx) * 2.5,
-          hip[2] + 1,
-        ];
-        const ikLeg = solveIk3D(hip, foot, 4.5, 4.5, [ca, sa, 0.5]);
-        drawSweep3D(hip, ikLeg.joint, 2.2, 1.6, 32, 0);
-        drawSweep3D(ikLeg.joint, ikLeg.end, 1.6, 1.1, 33, 0);
-      }
-    } else if (dragon.body === 'X-N02') {
-      // South Sea Dragon webbed paddle-fins at joints 3, 6, 9 + tail fluke
-      for (const jIdx of [3, 6, 9]) {
-        const j = localSpine[jIdx];
-        if (!j) continue;
-        const ca = Math.cos(j.angle);
-        const sa = Math.sin(j.angle);
-        const finTip: Vec3 = [
-          j.pos[0] - ca * 5 - sa * (6 + Math.sin(animTime * 8 + jIdx) * 2),
-          j.pos[1] - sa * 5 + ca * (6 + Math.sin(animTime * 8 + jIdx) * 2),
-          j.pos[2] + 2,
-        ];
-        const finBack: Vec3 = [j.pos[0] - ca * 6, j.pos[1] - sa * 6, j.pos[2] + 1.5];
-        drawTriangleMembrane3D(j.pos, finTip, finBack, 34, 1, 0.45);
-      }
-    } else if (dragon.body === 'X-N03') {
-      // West Limbless Wyrm flared cobra hood at joints 1..2
-      const j1 = localSpine[1];
-      if (j1) {
-        const ca = Math.cos(j1.angle);
-        const sa = Math.sin(j1.angle);
-        drawSphere3D([j1.pos[0] - sa * 2.5, j1.pos[1] + ca * 2.5, j1.pos[2] + 1.5], 3.8, 35, 1);
-        drawSphere3D([j1.pos[0] + sa * 2.5, j1.pos[1] - ca * 2.5, j1.pos[2] + 1.5], 3.8, 35, 1);
-      }
-    }
-
-    // 3. Axis W Noble Aura Trail Clouds along the curved spine (Invariant P6: always wingless!)
-    const auraCol =
-      dragon.color === 'Y-P01'
-        ? hex('#fef08a') >>> 0
-        : dragon.color === 'Y-P02'
-        ? hex('#f43f5e') >>> 0
-        : hex(colorSpec.accentHex) >>> 0;
-    for (const jIdx of [2, 5, 8, 11]) {
-      const j = localSpine[jIdx];
-      if (!j) continue;
-      const ox = Math.cos(animTime * 6 + jIdx * 1.7) * 4.5;
-      const oy = Math.sin(animTime * 5 + jIdx * 1.4) * 4.5;
-      drawSphere3D(
-        [j.pos[0] + ox, j.pos[1] + oy, j.pos[2] - 2],
-        2.1 - jIdx * 0.1,
-        75,
-        2,
-        auraCol
-      );
-    }
-
-    // 4. Head & Articulated Jaw at spine joint 0 aiming along head tangent
-    drawRiggedDragonHead3D({
-      neckEnd: localSpine[0].pos,
-      headDirAngle: localSpine[0].angle,
-      facingDir: Math.cos(localSpine[0].angle) >= 0 ? 1 : -1,
+    rasterizeNobleSerpentineDragonRig3D({
+      x,
+      y,
+      pitchAngle,
+      animTime,
+      flapPhase,
       dragon,
-      jawGlowProgress,
+      loadout,
       isCrouching,
+      jawGlowProgress,
+      hitFlash,
+      serpentineHistory,
+      weaponSpinAngle,
+      weaponThrownOutOfHand,
     });
-
-    // 5. Mounted PixelFX 3D IK Rider at Vertebra Joint 2 (behind neck)
-    if (loadout && localSpine[2]) {
-      const sJoint = localSpine[2];
-      const riderFacing: 1 | -1 = Math.cos(sJoint.angle) >= -0.1 ? 1 : -1;
-      stampPixelFxRiderIntoBuffer({
-        saddleX: sJoint.pos[0],
-        saddleY: sJoint.pos[1] - 4,
-        saddleZ: sJoint.pos[2] + 5,
-        facing: riderFacing,
-        pitchAngle: sJoint.angle,
-        flapPhase,
-        isCrouching,
-        loadout,
-        hitFlash,
-        weaponSpinAngle,
-        weaponThrownOutOfHand,
-      });
-    }
   } else {
     // ------------------------------------------------------------------------
     // B. COMMON WINGED DRAGON 3D IK SKELETAL RIG (DRAKE, DRAGON, WYVERN, RAMPANT)

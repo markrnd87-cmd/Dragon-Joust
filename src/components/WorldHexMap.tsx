@@ -161,10 +161,10 @@ const BIOME_PALETTE: Record<
     label: 'Alpine Glacier',
   },
   'ENV-03': {
-    fill: '#1e1633',
-    innerFill: '#281d42',
-    border: '#5b21b6',
-    accent: '#facc15',
+    fill: '#161B20',
+    innerFill: '#1E252C',
+    border: '#8C6216',
+    accent: '#D49B2A',
     label: 'Storm Peaks',
   },
   'ENV-04': {
@@ -361,30 +361,30 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
   const isFlightInProgress = Boolean(activeFlight);
 
   return (
-    <div className="flex w-screen h-screen bg-[#0a0814] text-[#f8f1dc] overflow-hidden select-none">
+    <div className="flex w-screen h-screen dj-backdrop text-[#F4EDE0] overflow-hidden select-none">
       {/* Left Interactive Visual World Hex Grid Viewport */}
-      <div className="relative flex-1 h-full overflow-hidden bg-[#0a0814]">
-        {/* Top Arcade Command Marquee Bar */}
-        <div className="absolute top-2.5 left-2.5 right-2.5 z-20 flex items-center justify-between gap-3 px-4 py-2.5 arcade-bar border-2">
+      <div className="relative flex-1 h-full overflow-hidden">
+        {/* Top Forged Draconic Lair Crest & Lance Tab Rail */}
+        <div className="absolute top-2.5 left-2.5 right-2.5 z-20 flex items-center justify-between gap-3 px-4 py-2 dj-panel">
           <div className="flex items-center gap-4 min-w-0">
             <div className="whitespace-nowrap shrink-0">
-              <span className="font-arcade text-[9px] text-amber-300 uppercase block">
-                DAY {world.day} · WK {world.week}
+              <span className="dj-header-label text-[10px] block">
+                DAY {world.day} · WK {world.week} · {activeSettlement.cardinalRealm.toUpperCase()}
               </span>
-              <span className="text-sm font-bold text-[#f8f1dc] tracking-wide">
-                {activeSettlement.name}
+              <span className="dj-title-crest text-sm tracking-wide">
+                {activeSettlement.name.toUpperCase()}
               </span>
             </div>
 
             {/* Plane Toggles (Mortal / Heaven / Hell) */}
-            <div className="flex items-center gap-1 p-1 arcade-subpanel shrink-0">
+            <div className="flex items-center gap-1 p-1 dj-inset shrink-0">
               <button
                 type="button"
                 onClick={() => onSelectPlane('Mortal')}
-                className={`px-2.5 py-1 text-[10px] font-arcade uppercase transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-2.5 py-1 text-[10px] dj-plate-notched uppercase transition-colors cursor-pointer whitespace-nowrap ${
                   world.activePlaneView === 'Mortal'
-                    ? 'bg-amber-400 text-[#140d04]'
-                    : 'text-[#d4c8ae] hover:text-white'
+                    ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                    : 'text-[#9E927E] hover:text-[#F4EDE0]'
                 }`}
               >
                 Mortal
@@ -392,10 +392,10 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectPlane('Heaven')}
-                className={`px-2.5 py-1 text-[10px] font-arcade uppercase transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-2.5 py-1 text-[10px] dj-plate-notched uppercase transition-colors cursor-pointer whitespace-nowrap ${
                   world.activePlaneView === 'Heaven'
-                    ? 'bg-amber-200 text-[#140d04]'
-                    : 'text-amber-200/80 hover:text-amber-100'
+                    ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                    : 'text-[#E6C985]/80 hover:text-[#FCE49C]'
                 }`}
               >
                 Heaven{heavenGateOpen ? ' ★' : ''}
@@ -403,10 +403,10 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectPlane('Hell')}
-                className={`px-2.5 py-1 text-[10px] font-arcade uppercase transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-2.5 py-1 text-[10px] dj-plate-notched uppercase transition-colors cursor-pointer whitespace-nowrap ${
                   world.activePlaneView === 'Hell'
-                    ? 'bg-red-600 text-white'
-                    : 'text-red-300/85 hover:text-red-200'
+                    ? 'border-[#E06B3C] text-[#FCE49C] font-bold'
+                    : 'text-[#E07A6A] hover:text-[#F4EDE0]'
                 }`}
               >
                 Hell{hellGateOpen ? ' ★' : ''}
@@ -414,49 +414,49 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => onOpenLairDashboard('TAB_GARRISON_MONSTERS_FERRY')}
-              className="arcade-btn arcade-btn-stone px-2.5 py-1.5 text-[9px] text-amber-200"
+              className="dj-lance-tab dj-lance-tab-active"
             >
-              1. Slots &amp; Ferry
+              <span>⚔ GARRISON ({activeSettlement.garrisonDragons.length})</span>
             </button>
             <button
               type="button"
               onClick={() => onOpenLairDashboard('TAB_BREEDING_GENETICS')}
-              className="arcade-btn arcade-btn-emerald px-2.5 py-1.5 text-[9px]"
+              className="dj-lance-tab"
             >
-              2. Breeding
+              <span>🥚 HATCHERY</span>
             </button>
             <button
               type="button"
               onClick={() => onOpenLairDashboard('TAB_DYNASTY_FORGE_INVENTORY')}
-              className="arcade-btn arcade-btn-violet px-2.5 py-1.5 text-[9px]"
+              className="dj-lance-tab"
             >
-              3. Court &amp; Forge
+              <span>♛ COURT &amp; ARMORY</span>
             </button>
             <button
               type="button"
               onClick={onOpenMatrixInspector}
-              className="arcade-btn arcade-btn-cobalt px-2.5 py-1.5 text-[9px]"
+              className="dj-lance-tab"
             >
-              4-Axis Matrix
+              <span>❖ 4-AXIS MATRIX</span>
             </button>
             <button
               type="button"
               onClick={onEndTurnDay}
-              className="arcade-btn arcade-btn-gold px-3.5 py-1.5 text-[10px]"
+              className="dj-pennant-spear dj-pennant-brass text-xs ml-1"
             >
-              End Day
+              <span>End Day</span>
             </button>
           </div>
         </div>
 
         {/* Cardinal Realm Quick-Focus & Zoom Controls (Top-Left Sub-Toolbar) */}
-        <div className="absolute top-[74px] left-2.5 z-20 flex items-center gap-1.5 px-2.5 py-1.5 arcade-bar border-2">
-          <span className="pr-1 font-arcade text-[8px] text-amber-300 uppercase">
-            CAM:
+        <div className="absolute top-[72px] left-2.5 z-20 flex items-center gap-1.5 px-2.5 py-1.5 dj-panel">
+          <span className="pr-1 dj-header-label text-[10px]">
+            REALM:
           </span>
           <button
             type="button"
@@ -464,7 +464,7 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
               setPan({ x: 0, y: 0 });
               setZoom(1.0);
             }}
-            className="px-2 py-1 text-[11px] font-mono font-bold text-[#f8f1dc] bg-[#211a3a] border border-[#5d4e80] hover:border-amber-400 cursor-pointer"
+            className="px-2 py-0.5 text-xs dj-plate-notched text-[#F4EDE0] hover:border-[#FCE49C] cursor-pointer"
           >
             Mainland
           </button>
@@ -474,7 +474,7 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
               setPan({ x: 0, y: 170 });
               setZoom(1.15);
             }}
-            className="px-2 py-1 text-[11px] font-mono font-bold text-sky-200 bg-[#211a3a] border border-[#5d4e80] hover:border-amber-400 cursor-pointer"
+            className="px-2 py-0.5 text-xs dj-plate-notched text-[#87C4D8] hover:border-[#FCE49C] cursor-pointer"
           >
             North
           </button>
@@ -484,7 +484,7 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
               setPan({ x: -240, y: 50 });
               setZoom(1.15);
             }}
-            className="px-2 py-1 text-[11px] font-mono font-bold text-amber-200 bg-[#211a3a] border border-[#5d4e80] hover:border-amber-400 cursor-pointer"
+            className="px-2 py-0.5 text-xs dj-plate-notched text-[#FCE49C] hover:border-[#FCE49C] cursor-pointer"
           >
             East
           </button>
@@ -494,7 +494,7 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
               setPan({ x: 20, y: -170 });
               setZoom(1.15);
             }}
-            className="px-2 py-1 text-[11px] font-mono font-bold text-emerald-200 bg-[#211a3a] border border-[#5d4e80] hover:border-amber-400 cursor-pointer"
+            className="px-2 py-0.5 text-xs dj-plate-notched text-[#88C478] hover:border-[#FCE49C] cursor-pointer"
           >
             South
           </button>
@@ -504,15 +504,15 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
               setPan({ x: 230, y: -30 });
               setZoom(1.15);
             }}
-            className="px-2 py-1 text-[11px] font-mono font-bold text-orange-200 bg-[#211a3a] border border-[#5d4e80] hover:border-amber-400 cursor-pointer"
+            className="px-2 py-0.5 text-xs dj-plate-notched text-[#E08A54] hover:border-[#FCE49C] cursor-pointer"
           >
             West
           </button>
-          <span className="text-[#5d4e80] px-0.5">|</span>
+          <span className="text-[#8C6216] px-0.5">|</span>
           <button
             type="button"
             onClick={() => setZoom((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))))}
-            className="px-2 py-1 text-xs font-mono font-bold text-[#f8f1dc] bg-[#211a3a] border border-[#5d4e80] hover:border-amber-400 cursor-pointer"
+            className="px-2 py-0.5 text-xs dj-plate-notched text-[#FCE49C] cursor-pointer"
             aria-label="Zoom In Hex Map"
           >
             +
@@ -520,7 +520,7 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
           <button
             type="button"
             onClick={() => setZoom((z) => Math.max(0.75, Number((z - 0.15).toFixed(2))))}
-            className="px-2 py-1 text-xs font-mono font-bold text-[#f8f1dc] bg-[#211a3a] border border-[#5d4e80] hover:border-amber-400 cursor-pointer"
+            className="px-2 py-0.5 text-xs dj-plate-notched text-[#FCE49C] cursor-pointer"
             aria-label="Zoom Out Hex Map"
           >
             -
@@ -528,10 +528,10 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
           <button
             type="button"
             onClick={() => setShowFogOfWar((f) => !f)}
-            className={`px-2 py-1 text-[11px] font-mono font-bold border cursor-pointer ${
+            className={`px-2 py-0.5 text-xs dj-plate-notched cursor-pointer ${
               showFogOfWar
-                ? 'bg-amber-400/20 border-amber-400 text-amber-200'
-                : 'bg-[#211a3a] border-[#5d4e80] text-[#d4c8ae]'
+                ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                : 'text-[#9E927E]'
             }`}
           >
             {showFogOfWar ? 'FOG: ON' : 'FOG: OFF'}
@@ -577,15 +577,15 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
 
         {/* Active Dragon Map Flight Banner */}
         {activeFlight && (
-          <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-4 py-2 arcade-panel">
-            <span className="font-arcade text-[10px] text-amber-200 whitespace-nowrap">
+          <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-4 py-2 dj-panel">
+            <span className="dj-title-crest text-xs text-[#FCE49C] whitespace-nowrap">
               {activeFlight.label}
             </span>
             {onSkipFlight && (
               <button
                 type="button"
                 onClick={onSkipFlight}
-                className="arcade-btn arcade-btn-gold px-2.5 py-1 text-[9px]"
+                className="dj-pennant-spear dj-pennant-brass text-xs"
               >
                 Skip Flight
               </button>
@@ -594,35 +594,35 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
         )}
 
         {/* Bottom Map Legend & Biome Key Strip */}
-        <div className="absolute bottom-2.5 left-2.5 right-2.5 z-20 flex flex-wrap items-center justify-between gap-4 px-4 py-2 text-xs arcade-bar border-2">
-          <div className="flex items-center gap-3 font-mono text-[11px]">
-            <span className="text-amber-300 font-bold">
-              SOLID GOLD: Return Sortie ({returnRange}h)
+        <div className="absolute bottom-2.5 left-2.5 right-2.5 z-20 flex flex-wrap items-center justify-between gap-4 px-4 py-2 text-xs dj-panel">
+          <div className="flex items-center gap-3 tabular-nums text-xs">
+            <span className="text-[#FCE49C] font-bold">
+              FORGED GOLD RING: Return Sortie ({returnRange}h)
             </span>
-            <span className="text-[#5d4e80]">|</span>
-            <span className="text-sky-300 font-bold">
-              DASHED BLUE: 2x Ferry Rebase ({ferryRange}h)
+            <span className="text-[#8C6216]">|</span>
+            <span className="text-[#87C4D8] font-bold">
+              STORM TEAL RING: 2x Ferry Rebase ({ferryRange}h)
             </span>
           </div>
 
-          <div className="flex items-center gap-2.5 text-[11px] font-mono text-[#d4c8ae]">
-            <span className="text-emerald-400">Heartland</span>
+          <div className="flex items-center gap-2.5 text-xs text-[#E6C985]">
+            <span>Heartland</span>
             <span>·</span>
-            <span className="text-orange-400">Volcanic</span>
+            <span>Volcanic</span>
             <span>·</span>
-            <span className="text-sky-300">Alpine</span>
+            <span>Alpine</span>
             <span>·</span>
-            <span className="text-amber-300">Storm</span>
+            <span>Storm Peaks</span>
             <span>·</span>
-            <span className="text-lime-400">Acid Marsh</span>
+            <span>Acid Marsh</span>
             <span>·</span>
-            <span className="text-teal-300">Graveyard</span>
+            <span>Graveyard</span>
           </div>
         </div>
       </div>
 
-      {/* Right Selected Hex Tile Inspector & Airbase Sortie Arcade Command Dock */}
-      <aside className="w-[440px] h-full bg-[#110d1f] border-l-2 border-[#d9a036] flex flex-col justify-between overflow-y-auto p-4 space-y-3.5">
+      {/* Right Selected Hex Tile Inspector & Airbase Sortie Ledger Dock */}
+      <aside className="w-[440px] h-full dj-panel border-y-0 border-r-0 flex flex-col justify-between overflow-y-auto p-4 space-y-3.5">
         <div className="space-y-3.5">
           {/* 1. Live Inspected Hex Tile Card with Crisp 16-Bit PixelFX Diorama Bezel */}
           {activeHexCell && (() => {
@@ -818,8 +818,8 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
 
             {/* Live Sand + PixelFX Treasury Strip */}
             <div className="grid grid-cols-3 gap-1.5">
-              <div className="flex items-center gap-1.5 p-1.5 arcade-subpanel">
-                <div className="w-8 h-7 bg-[#06050c] border border-[#3a2f59] overflow-hidden shrink-0">
+              <div className="flex items-center gap-1.5 p-1.5 dj-plate-notched">
+                <div className="w-8 h-7 dj-inset overflow-hidden shrink-0">
                   <SandResourceSpriteStage
                     item={{ id: 'hud-silv', kind: 'METAL', metalId: 'MET-02', name: 'Silver', weight: 1, quantity: 1 }}
                     width={36}
@@ -828,12 +828,12 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                   />
                 </div>
                 <div className="text-[11px] leading-tight">
-                  <span className="text-[#afa48f] block text-[10px] uppercase">Silver</span>
-                  <strong className="text-[#f8f1dc] font-mono">{activeSettlement.treasury.silverCoins}</strong>
+                  <span className="text-[#9E927E] block text-[10px] uppercase">Silver</span>
+                  <strong className="text-[#F4EDE0] tabular-nums">{activeSettlement.treasury.silverCoins}</strong>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 p-1.5 arcade-subpanel">
-                <div className="w-8 h-7 bg-[#06050c] border border-[#3a2f59] overflow-hidden shrink-0">
+              <div className="flex items-center gap-1.5 p-1.5 dj-plate-notched">
+                <div className="w-8 h-7 dj-inset overflow-hidden shrink-0">
                   <SandResourceSpriteStage
                     item={{ id: 'hud-gold', kind: 'METAL', metalId: 'MET-03', name: 'Gold', weight: 1, quantity: 1 }}
                     width={36}
@@ -842,12 +842,12 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                   />
                 </div>
                 <div className="text-[11px] leading-tight">
-                  <span className="text-[#afa48f] block text-[10px] uppercase">Gold</span>
-                  <strong className="text-amber-300 font-mono">{activeSettlement.treasury.goldCoins}</strong>
+                  <span className="text-[#9E927E] block text-[10px] uppercase">Gold</span>
+                  <strong className="text-[#FCE49C] tabular-nums">{activeSettlement.treasury.goldCoins}</strong>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 p-1.5 arcade-subpanel">
-                <div className="w-8 h-7 bg-[#06050c] border border-[#3a2f59] overflow-hidden shrink-0">
+              <div className="flex items-center gap-1.5 p-1.5 dj-plate-notched">
+                <div className="w-8 h-7 dj-inset overflow-hidden shrink-0">
                   <SandResourceSpriteStage
                     item={{ id: 'hud-sheep', kind: 'SHEEP', name: 'Sheep', weight: 3 }}
                     width={36}
@@ -856,8 +856,8 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                   />
                 </div>
                 <div className="text-[11px] leading-tight">
-                  <span className="text-[#afa48f] block text-[10px] uppercase">Sheep</span>
-                  <strong className="text-emerald-300 font-mono">{activeSettlement.sheepCount}</strong>
+                  <span className="text-[#9E927E] block text-[10px] uppercase">Sheep</span>
+                  <strong className="text-[#E6C985] tabular-nums">{activeSettlement.sheepCount}</strong>
                 </div>
               </div>
             </div>
@@ -867,21 +867,21 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenLairDashboard('TAB_GARRISON_MONSTERS_FERRY')}
-                className="arcade-btn arcade-btn-stone px-1.5 py-1.5 text-[8px] text-amber-200"
+                className="dj-pennant-spear dj-pennant-slate text-[10px] !py-1"
               >
-                1. Slots
+                1. Garrison
               </button>
               <button
                 type="button"
                 onClick={() => onOpenLairDashboard('TAB_BREEDING_GENETICS')}
-                className="arcade-btn arcade-btn-emerald px-1.5 py-1.5 text-[8px]"
+                className="dj-pennant-spear dj-pennant-brass text-[10px] !py-1"
               >
-                2. Breed
+                2. Hatchery
               </button>
               <button
                 type="button"
                 onClick={() => onOpenLairDashboard('TAB_DYNASTY_FORGE_INVENTORY')}
-                className="arcade-btn arcade-btn-violet px-1.5 py-1.5 text-[8px]"
+                className="dj-pennant-spear dj-pennant-sky text-[10px] !py-1"
               >
                 3. Court
               </button>
@@ -898,10 +898,10 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                       onSelectSettlement(s.id);
                       setSelectedHexCoords({ q: s.hexQ, r: s.hexR });
                     }}
-                    className={`px-2.5 py-1 text-xs font-mono font-bold border cursor-pointer ${
+                    className={`px-2.5 py-1 text-xs dj-plate-notched cursor-pointer ${
                       s.id === activeSettlement.id
-                        ? 'bg-amber-400 text-[#140d04] border-amber-100'
-                        : 'bg-[#1c1633] text-[#d4c8ae] border-[#4f4370] hover:border-amber-400'
+                        ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                        : 'text-[#9E927E] hover:text-[#F4EDE0]'
                     }`}
                   >
                     {s.name}
@@ -913,10 +913,10 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
           {/* 3. Stationed Garrison Dragons with Live Sand+PixelFX Sprite Cards */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <h3 className="font-arcade text-[9px] text-amber-300 uppercase">
+              <h3 className="dj-header-label text-xs">
                 GARRISON ROSTER (1–{activeSettlement.garrisonDragons.length})
               </h3>
-              <span className="text-xs text-[#afa48f] font-mono font-bold">
+              <span className="text-xs text-[#E6C985] tabular-nums font-bold">
                 CAP {activeSettlement.garrisonDragons.length}/
                 {LAIR_ARCHETYPE_CATALOG[activeSettlement.archetypeId].maxDragons}
               </span>
@@ -943,13 +943,13 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                     key={dragon.id}
                     type="button"
                     onClick={() => onSelectDragon(dragon.id)}
-                    className={`w-full text-left p-2 border-2 transition-colors cursor-pointer flex items-center gap-2.5 ${
+                    className={`w-full text-left p-2 dj-plate-notched transition-colors cursor-pointer flex items-center gap-2.5 ${
                       isSelected
-                        ? 'bg-[#251d42] border-amber-400 shadow-[inset_0_0_0_1px_#090612]'
-                        : 'bg-[#0d0a1a] border-[#3d3359] hover:border-[#7868a3]'
+                        ? 'border-[#FCE49C] shadow-[inset_0_0_0_1px_#D49B2A]'
+                        : 'hover:border-[#D49B2A]'
                     }`}
                   >
-                    <div className="w-20 h-12 border-2 border-[#3a2f59] bg-[#06050c] overflow-hidden shrink-0">
+                    <div className="w-20 h-12 dj-inset overflow-hidden shrink-0">
                       <SandDragonSpriteStage
                         dragon={dragon}
                         loadout={riderLoadout}
@@ -961,21 +961,21 @@ export const WorldHexMap: React.FC<WorldHexMapProps> = ({
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-[#f8f1dc] truncate">
+                        <span className="text-xs font-bold text-[#F4EDE0] truncate">
                           #{idx + 1} {dragon.name} (Lv.{dragon.level})
                         </span>
-                        <span className="text-[11px] font-mono font-bold text-amber-300 shrink-0">
+                        <span className="text-[11px] tabular-nums font-bold text-[#FCE49C] shrink-0">
                           {rngHex}h / {rngHex * 2}h
                         </span>
                       </div>
-                      <div className="text-[11px] text-[#afa48f] mt-0.5 flex items-center justify-between">
+                      <div className="text-[11px] text-[#9E927E] mt-0.5 flex items-center justify-between">
                         <span className="truncate">
                           {COLOR_CATALOG[dragon.color].name} {BODY_CATALOG[dragon.body].name} · HP{' '}
-                          <span className="font-mono font-bold text-emerald-400">
+                          <span className="tabular-nums font-bold text-[#FCE49C]">
                             {dragon.hp}/{dragon.maxHp}
                           </span>{' '}
                           ·{' '}
-                          <span className="font-mono font-bold text-amber-200">
+                          <span className="tabular-nums font-bold text-[#E6C985]">
                             {cargoWt}/{maxWt}wt
                           </span>
                         </span>

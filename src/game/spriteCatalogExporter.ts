@@ -23,6 +23,14 @@ import {
   PROPULSION_CATALOG,
 } from './catalogs';
 import {
+  COMMON_BODY_4GREY_SPRITES,
+  DRAGON_4GREY_PALETTE,
+  DRAGON_HEAD_4GREY_SPRITES,
+  NOBLE_BODY_4GREY_SPRITES,
+  NOBLE_HEAD_4GREY_SPRITES,
+  parse4GreyChar,
+} from './dragonBaseSprites';
+import {
   advanceSerpentineHistory,
   createSerpentineHistory,
   drawModularDragonAndRider,
@@ -238,8 +246,8 @@ function renderAutoFramedSprite(params: {
     outH,
     pad = 12,
     maxScale = 2.0,
-    scratchW = 460,
-    scratchH = 300,
+    scratchW = 580,
+    scratchH = 380,
     draw,
   } = params;
 
@@ -306,20 +314,34 @@ export function exportAllSpriteCatalogPngs(): Record<string, string> {
     'X-N04': 'Y-C01', // Fire North Lindworm
   };
 
+  const bodyHeads: Record<BodySlotId, HeadSlotId> = {
+    'X-C01': 'Z-01',
+    'X-C02': 'Z-01',
+    'X-C03': 'Z-01',
+    'X-C04': 'Z-01',
+    'X-N01': 'Z-01', // East Lung — Horned Lung Head
+    'X-N02': 'Z-02', // South Sea Dragon — Frilled Sea Head
+    'X-N03': 'Z-04', // West Feathered Serpent — Plumed Crest Head
+    'X-N04': 'Z-03', // North Linnorm — Heavy Maw Head
+  };
+
   for (const bodyId of Object.keys(BODY_CATALOG) as BodySlotId[]) {
     const isNoble = BODY_CATALOG[bodyId].isNoble;
     const dragon = makeSampleDragon({
       body: bodyId,
       color: bodyColors[bodyId],
+      head: bodyHeads[bodyId],
       level: 3,
     });
     out[`body-${bodyId}.png`] = renderAutoFramedSprite({
       outW: 240,
       outH: 144,
-      pad: 12,
+      pad: 10,
       maxScale: 1.75,
+      scratchW: 640,
+      scratchH: 400,
       draw: (ctx, cx, cy) => {
-        const x = isNoble ? cx + 48 : cx + 10;
+        const x = isNoble ? cx + 80 : cx + 10;
         const y = cy;
         drawModularDragonAndRider({
           ctx,
@@ -327,12 +349,12 @@ export function exportAllSpriteCatalogPngs(): Record<string, string> {
           y,
           facing: 1,
           pitchAngle: 0,
-          animTime: 0.8,
-          flapPhase: -1.15,
+          animTime: 0,
+          flapPhase: 0,
           dragon,
           loadout: null,
           isCrouching: false,
-          jawGlowProgress: 0.25,
+          jawGlowProgress: 0,
           parryShieldActive: false,
           hitFlash: false,
           serpentineHistory: isNoble ? makeCurvedSerpentineHistory(x, y) : undefined,
@@ -424,11 +446,11 @@ export function exportAllSpriteCatalogPngs(): Record<string, string> {
           facing: 1,
           pitchAngle: 0,
           animTime: 1.15,
-          flapPhase: -1.15,
+          flapPhase: 0,
           dragon,
           loadout: null,
           isCrouching: false,
-          jawGlowProgress: 0.38,
+          jawGlowProgress: 0,
           parryShieldActive: false,
           hitFlash: false,
         });
@@ -437,30 +459,129 @@ export function exportAllSpriteCatalogPngs(): Record<string, string> {
   }
 
   // --------------------------------------------------------------------------
-  // 3. DRAGON HEADS (AXIS Z: Z-01..Z-04 ZOOMED) & WING OVERRIDES (AXIS W)
+  // 3. DRAGON HEADS (AXIS Z: Z-01..Z-04 ZOOMED), 4-COLOUR GREY TEMPLATES & WING OVERRIDES
   // --------------------------------------------------------------------------
+  const render4GreyGridToDataUrl = (
+    grid: readonly string[],
+    outW: number,
+    outH: number,
+    maxScale: number
+  ): string => {
+    const h = grid.length;
+    const w = grid[0]?.length ?? 1;
+    const { canvas, ctx } = makeCanvas(outW, outH);
+    const pad = 10;
+    const scale = Math.max(1, Math.min(maxScale, Math.floor((outW - pad * 2) / w), Math.floor((outH - pad * 2) / h)));
+    const dstW = w * scale;
+    const dstH = h * scale;
+    const ox = Math.floor((outW - dstW) / 2);
+    const oy = Math.floor((outH - dstH) / 2);
+    for (let r = 0; r < h; r++) {
+      const line = grid[r];
+      for (let c = 0; c < w; c++) {
+        const tone = parse4GreyChar(line[c]);
+        if (tone === null) continue;
+        ctx.fillStyle = DRAGON_4GREY_PALETTE[tone];
+        ctx.fillRect(ox + c * scale, oy + r * scale, scale, scale);
+      }
+    }
+    return finalizeCanvas(canvas, ctx);
+  };
+
+  // Raw 4-Colour Grey Base Body Templates (All 4 Common + All 4 Noble)
+  for (const bodyId of ['X-C01', 'X-C02', 'X-C03', 'X-C04'] as const) {
+    out[`base-grey-body-${bodyId}.png`] = render4GreyGridToDataUrl(
+      COMMON_BODY_4GREY_SPRITES[bodyId].fullGrid,
+      240,
+      144,
+      2
+    );
+  }
+  for (const nobleId of ['X-N01', 'X-N02', 'X-N03', 'X-N04'] as const) {
+    out[`base-grey-body-${nobleId}.png`] = render4GreyGridToDataUrl(
+      NOBLE_BODY_4GREY_SPRITES[nobleId].fullGrid,
+      240,
+      144,
+      1
+    );
+  }
+
+  const renderMatrixHeadToDataUrl = (
+    grid: readonly string[],
+    w: number,
+    h: number,
+    outW: number,
+    outH: number,
+    colorId: ColorSlotId,
+    maxScale: number
+  ): string => {
+    const { canvas, ctx } = makeCanvas(outW, outH);
+    const spec = COLOR_CATALOG[colorId];
+    const palette4 = [
+      spec.outlineHex,
+      spec.primaryHex,
+      spec.highlightHex,
+      spec.accentHex,
+    ];
+    const pad = 10;
+    const scale = Math.max(
+      1,
+      Math.min(maxScale, Math.floor((outW - pad * 2) / w), Math.floor((outH - pad * 2) / h))
+    );
+    const dstW = w * scale;
+    const dstH = h * scale;
+    const ox = Math.floor((outW - dstW) / 2);
+    const oy = Math.floor((outH - dstH) / 2);
+    for (let r = 0; r < h; r++) {
+      const line = grid[r];
+      for (let c = 0; c < w; c++) {
+        const tone = parse4GreyChar(line[c]);
+        if (tone === null) continue;
+        ctx.fillStyle = palette4[tone];
+        ctx.fillRect(ox + c * scale, oy + r * scale, scale, scale);
+      }
+    }
+    return finalizeCanvas(canvas, ctx);
+  };
+
   for (const headId of Object.keys(HEAD_CATALOG) as HeadSlotId[]) {
-    const { canvas, ctx } = makeCanvas(168, 120);
-    ctx.save();
-    ctx.translate(16, 4);
-    ctx.scale(1.55, 1.55);
-    drawModularDragonAndRider({
-      ctx,
-      x: 26,
-      y: 44,
-      facing: 1,
-      pitchAngle: 0,
-      animTime: 0.4,
-      flapPhase: -0.9,
-      dragon: makeSampleDragon({ body: 'X-C02', color: 'Y-C01', head: headId, level: 3 }),
-      loadout: null,
-      isCrouching: false,
-      jawGlowProgress: 0.72,
-      parryShieldActive: false,
-      hitFlash: false,
-    });
-    ctx.restore();
-    out[`head-${headId}.png`] = finalizeCanvas(canvas, ctx);
+    const headTemplate = DRAGON_HEAD_4GREY_SPRITES[headId];
+    // Raw 4-Colour Grey Common Head Template (`Z-01`..`Z-04`)
+    out[`base-grey-head-${headId}.png`] = render4GreyGridToDataUrl(
+      headTemplate.grid,
+      168,
+      120,
+      4
+    );
+    // Matrix-Recovered Common Head (`Y-C01` Fire Red)
+    out[`head-${headId}.png`] = renderMatrixHeadToDataUrl(
+      headTemplate.grid,
+      headTemplate.width,
+      headTemplate.height,
+      168,
+      120,
+      'Y-C01',
+      3
+    );
+
+    const nobleHeadTemplate = NOBLE_HEAD_4GREY_SPRITES[headId];
+    // Raw 4-Colour Grey Noble Head Template (`Z-01`..`Z-04`)
+    out[`base-grey-noble-head-${headId}.png`] = render4GreyGridToDataUrl(
+      nobleHeadTemplate.grid,
+      168,
+      120,
+      2
+    );
+    // Matrix-Recovered Noble Head (`Y-C01` Fire Red)
+    out[`noble-head-${headId}.png`] = renderMatrixHeadToDataUrl(
+      nobleHeadTemplate.grid,
+      nobleHeadTemplate.width,
+      nobleHeadTemplate.height,
+      168,
+      120,
+      'Y-C01',
+      2
+    );
   }
 
   const wingShowcaseProps: { id: PropulsionSlotId; color: ColorSlotId }[] = [

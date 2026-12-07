@@ -2,15 +2,19 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  *
- * Dragon Joust — 3-Tab Sand + PixelFX Lair & Royal Court Command Dashboard
+ * Dragon Joust — Forged Draconic Metallurgy & Jousting Heraldry Lair Command Dashboard
  *
- * Separated into 3 distinct tabs with live Falling-Sand & PixelFX visual stages:
- *   TAB 1: Lair Slots, Captured Monsters (with Live Sand+PixelFX Sprites), Stomach Tray & 2x Dragon Ferrying
- *   TAB 2: Dragon Breeding Den, Genetic Data & Mendelian/Catalyst Probabilities, Live Sprites & Crypt Necromancy
- *   TAB 3: Royal Captives, Faction Dynasty & 1:1 Bonding, Left & Right-Hand Weapon Crafting & Lair Inventory
+ * Implements the locked 100vh 16:9 Stage-and-Ledger architecture:
+ *   - Top-Left Lair Crest (riveted blackened-iron & forged-gold placard with talon brackets)
+ *   - Top-Right Lance Tab Rail (shield-crest tabs hung on a forged lance rail with LB/RB diamond tags)
+ *   - Left ~48% Open Backdrop Stage (carved isometric 2×4 stepped basalt cliff formation dais with
+ *     inlaid brass flight-rings, element-reactive spotlight cone, and upright pixel-art sprites)
+ *   - Right ~52% Chamfered Iron & Forged-Gold Ledgers (Unit Inspector & Belly Hoard with brass ribcage
+ *     gauge, Sky Routes with asymmetric spear-tipped lance pennants, Hatchery/Ossuary, Court/Armory)
+ *   - Bottom Full-Width Riveted Iron-and-Gold Treasury Footer Bar
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ARMOUR_CATALOG,
   BODY_CATALOG,
@@ -31,14 +35,11 @@ import {
 } from '../game/catalogs';
 import {
   DRAGON_COLOR_PIXELFX,
-  ENVIRONMENT_PIXELFX,
-  LAIR_PIXELFX,
   LEFT_HAND_PIXELFX,
   WEAPON_PIXELFX,
 } from '../game/pixelfxMaps';
 import {
   calculateCastleWeeklyTax,
-  calculateDragonMass,
   calculateDragonMaxHp,
   calculateDragonScale,
   calculateHexDistance,
@@ -52,6 +53,7 @@ import { calculateRoyalFeastXp } from '../game/resourceSprites';
 import {
   ArmourSlotId,
   CargoItem,
+  ColorSlotId,
   CrownArtifact,
   DragonEntity,
   FactionState,
@@ -88,6 +90,8 @@ interface LairDashboardProps {
   crowns: CrownArtifact[];
   initialTab?: LairDashboardTabId;
   onClose: () => void;
+  onOpenMatrixInspector?: () => void;
+  onLaunchManualSortieToSettlement?: (target: LairOrCastle) => void;
   onSelectSettlement: (settlementId: string) => void;
   onReorderGarrisonSlot: (dragonId: string, direction: 'UP' | 'DOWN') => void;
   onAssignMonsterWaveSlot: (monsterId: string, waveSlot: 1 | 2 | 3 | 4) => void;
@@ -119,6 +123,69 @@ interface LairDashboardProps {
   ) => void;
 }
 
+/**
+ * Returns element-reactive spotlight beam and brass flight-ring floor colors
+ * for the active dragon perch on the open basalt cliff dais.
+ */
+function getElementSpotlightTheme(colorSlot?: ColorSlotId): {
+  coneGradient: string;
+  ringFill: string;
+  ringBorder: string;
+  badgeText: string;
+} {
+  switch (colorSlot) {
+    case 'Y-C01': // Red / Fire
+    case 'Y-P02': // Hellfire
+      return {
+        coneGradient:
+          'linear-gradient(180deg, rgba(217, 68, 38, 0.28) 0%, rgba(212, 155, 42, 0.12) 65%, rgba(0, 0, 0, 0) 100%)',
+        ringFill: 'radial-gradient(ellipse at center, rgba(217, 68, 38, 0.42) 0%, rgba(122, 35, 29, 0.16) 62%, transparent 100%)',
+        ringBorder: '#E06B3C',
+        badgeText: 'EMBER-CRIMSON FORGE LIGHT',
+      };
+    case 'Y-C02': // Blue / Frost
+      return {
+        coneGradient:
+          'linear-gradient(180deg, rgba(104, 181, 214, 0.26) 0%, rgba(30, 78, 92, 0.12) 65%, rgba(0, 0, 0, 0) 100%)',
+        ringFill: 'radial-gradient(ellipse at center, rgba(104, 181, 214, 0.38) 0%, rgba(30, 78, 92, 0.16) 62%, transparent 100%)',
+        ringBorder: '#7AC0DC',
+        badgeText: 'ALPINE FROST-SLATE LIGHT',
+      };
+    case 'Y-C03': // Yellow / Lightning
+      return {
+        coneGradient:
+          'linear-gradient(180deg, rgba(252, 228, 156, 0.28) 0%, rgba(74, 134, 160, 0.14) 65%, rgba(0, 0, 0, 0) 100%)',
+        ringFill: 'radial-gradient(ellipse at center, rgba(252, 228, 156, 0.42) 0%, rgba(45, 111, 130, 0.2) 62%, transparent 100%)',
+        ringBorder: '#FCE49C',
+        badgeText: 'STORM-GOLD & SLATE CRACKLE',
+      };
+    case 'Y-C04': // Green / Venom-Acid
+      return {
+        coneGradient:
+          'linear-gradient(180deg, rgba(114, 176, 74, 0.25) 0%, rgba(45, 92, 52, 0.12) 65%, rgba(0, 0, 0, 0) 100%)',
+        ringFill: 'radial-gradient(ellipse at center, rgba(114, 176, 74, 0.36) 0%, rgba(39, 84, 53, 0.16) 62%, transparent 100%)',
+        ringBorder: '#84B858',
+        badgeText: 'ALCHEMICAL VERDIGRIS LIGHT',
+      };
+    case 'Y-M03': // Metal Dragon
+      return {
+        coneGradient:
+          'linear-gradient(180deg, rgba(255, 242, 194, 0.3) 0%, rgba(212, 155, 42, 0.15) 65%, rgba(0, 0, 0, 0) 100%)',
+        ringFill: 'radial-gradient(ellipse at center, rgba(252, 228, 156, 0.44) 0%, rgba(140, 98, 22, 0.2) 62%, transparent 100%)',
+        ringBorder: '#FCE49C',
+        badgeText: 'FORGE-AMBER & WHITE-GOLD RIM',
+      };
+    default:
+      return {
+        coneGradient:
+          'linear-gradient(180deg, rgba(212, 155, 42, 0.26) 0%, rgba(140, 98, 22, 0.11) 65%, rgba(0, 0, 0, 0) 100%)',
+        ringFill: 'radial-gradient(ellipse at center, rgba(212, 155, 42, 0.38) 0%, rgba(69, 46, 10, 0.18) 62%, transparent 100%)',
+        ringBorder: '#D49B2A',
+        badgeText: 'SOVEREIGN BRASS HEARTH LIGHT',
+      };
+  }
+}
+
 export const LairDashboard: React.FC<LairDashboardProps> = ({
   settlement,
   allSettlements,
@@ -126,6 +193,8 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
   crowns,
   initialTab = 'TAB_GARRISON_MONSTERS_FERRY',
   onClose,
+  onOpenMatrixInspector,
+  onLaunchManualSortieToSettlement,
   onSelectSettlement,
   onReorderGarrisonSlot,
   onAssignMonsterWaveSlot,
@@ -146,6 +215,8 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
   onForgeRightHandWeapon,
 }) => {
   const [activeTab, setActiveTab] = useState<LairDashboardTabId>(initialTab);
+  const [selectedSlotIdx, setSelectedSlotIdx] = useState<number>(0);
+  const [selectedWingmanIdx, setSelectedWingmanIdx] = useState<number | null>(null);
 
   const spec = LAIR_ARCHETYPE_CATALOG[settlement.archetypeId];
   const hoard = calculateSettlementHoardThreat(settlement, crowns);
@@ -166,15 +237,11 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
       c.location.factionId === 'PLAYER'
   );
 
-  // Tab 1 State: Ferrying destination selection per dragon
-  const ownedDestinationSettlements = useMemo(
-    () =>
-      allSettlements.filter(
-        (s) => s.ownerFactionId === 'PLAYER' && s.id !== settlement.id
-      ),
-    [allSettlements, settlement.id]
-  );
-  const [ferryTargetByDragon, setFerryTargetByDragon] = useState<Record<string, string>>({});
+  // Active dragon on the Basalt Formation Dais
+  const effectiveSlotIdx =
+    selectedSlotIdx < settlement.garrisonDragons.length ? selectedSlotIdx : 0;
+  const activeDragon: DragonEntity | null =
+    settlement.garrisonDragons[effectiveSlotIdx] ?? settlement.garrisonDragons[0] ?? null;
 
   // Tab 2 State: Breeding & Necromancy
   const [sireId, setSireId] = useState<string>(settlement.garrisonDragons[0]?.id ?? '');
@@ -219,6 +286,31 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
   );
   const [forgeReplayKey, setForgeReplayKey] = useState<number>(0);
 
+  // Keyboard shoulder bumper cycling (LB / RB via '[' and ']')
+  const tabOrder: LairDashboardTabId[] = [
+    'TAB_GARRISON_MONSTERS_FERRY',
+    'TAB_BREEDING_GENETICS',
+    'TAB_DYNASTY_FORGE_INVENTORY',
+  ];
+
+  const cycleLanceTab = (dir: -1 | 1) => {
+    const idx = tabOrder.indexOf(activeTab);
+    const nextIdx = (idx + dir + tabOrder.length) % tabOrder.length;
+    setActiveTab(tabOrder[nextIdx]);
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === '[') {
+        cycleLanceTab(-1);
+      } else if (e.key === ']') {
+        cycleLanceTab(1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   const sire =
     settlement.garrisonDragons.find((d) => d.id === sireId) ??
     settlement.garrisonDragons[0];
@@ -243,7 +335,6 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
     );
   }, [dam, settlement.archetypeId, settlement.cardinalRealm, sire, spec.incubationBonus]);
 
-  // Predicted synthetic offspring dragon entity for live Sand + PixelFX preview
   const predictedOffspringPreview: DragonEntity | null = useMemo(() => {
     if (!sire || !dam || !geneticsReport) return null;
     const topBody = (geneticsReport.bodyOdds[0]?.id ?? sire.body) as DragonEntity['body'];
@@ -255,7 +346,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
 
     return {
       id: 'preview-offspring',
-      name: `Predicted ${COLOR_CATALOG[topColor].name} ${BODY_CATALOG[topBody].name}`,
+      name: `${COLOR_CATALOG[topColor].name} ${BODY_CATALOG[topBody].name}`,
       factionId: 'PLAYER',
       level: 1,
       xp: 0,
@@ -277,7 +368,6 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
     };
   }, [dam, geneticsReport, sire]);
 
-  // Active Rider Loadout for the selected Forge Recipient
   const activeRecipientLoadout = useMemo(() => {
     if (forgeRecipientId !== 'KNIGHT') {
       const royal = settlement.royalCourt.find((r) => r.id === forgeRecipientId);
@@ -297,1241 +387,671 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
     if (mat === 'MAT-03') {
       return { count: settlement.treasury.goldIngots, label: 'Gold Ingots', needed };
     }
-    return { count: settlement.treasury.bulkDragonBone, label: 'Bulk Dragon Bone', needed };
+    return { count: settlement.treasury.bulkDragonBone, label: 'Bulk Bone', needed };
   };
 
-  return (
-    <div className="fixed inset-0 z-30 flex flex-col w-screen h-screen bg-[#0a0814] text-[#f8f1dc] overflow-hidden select-none">
-      {/* Top 16-Bit Arcade Airbase Command Marquee */}
-      <header className="relative flex items-center justify-between px-6 py-3 arcade-bar border-b-2">
-        <div className="flex items-center gap-4 min-w-0">
-          {/* Live Lair / Castle Archetype + Biome Weather Diorama Bezel */}
-          <div className="relative w-26 h-16 arcade-screen-bezel overflow-hidden shrink-0">
-            <PixelFxStage
-              effectId={LAIR_PIXELFX[settlement.archetypeId]}
-              secondaryEffectId={ENVIRONMENT_PIXELFX[settlement.environmentId].weatherFxId}
-              pixelWidth={88}
-              pixelHeight={58}
-              effectOptions={{
-                bannerHex: FACTION_TEMPLATES[settlement.ownerFactionId].bannerHex,
-                hasCrown: spec.isCastle && calculateCastleWeeklyTax(settlement, crowns) > 0,
-              }}
-            />
-          </div>
+  // Spotlight theme derived from the currently highlighted dragon on the basalt cliff dais
+  const spotlightDragonColor: ColorSlotId | undefined =
+    activeTab === 'TAB_BREEDING_GENETICS'
+      ? predictedOffspringPreview?.color ?? sire?.color
+      : activeDragon?.color;
+  const spotlightTheme = getElementSpotlightTheme(spotlightDragonColor);
 
-          <div className="min-w-0">
-            <span className="font-arcade text-[9px] text-amber-300 uppercase block truncate">
-              {spec.name} · HEX ({settlement.hexQ}, {settlement.hexR}) · {settlement.cardinalRealm}
-            </span>
-            <h1 className="font-arcade text-sm text-[#f8f1dc] mt-1 truncate">
-              {settlement.name} — LAIR COMMAND
-            </h1>
-            <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-              <span className="text-[11px] font-mono text-[#afa48f] uppercase">
-                AIRBASE:
-              </span>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {allSettlements
-                  .filter((s) => s.ownerFactionId === 'PLAYER')
-                  .map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => onSelectSettlement(s.id)}
-                      className={`px-2 py-0.5 text-xs font-mono font-bold border transition-colors cursor-pointer ${
-                        s.id === settlement.id
-                          ? 'bg-amber-400 text-[#140d04] border-amber-100'
-                          : 'bg-[#1c1633] text-[#d4c8ae] border-[#4f4370] hover:border-amber-400'
-                      }`}
-                    >
-                      {s.name} ({s.garrisonDragons.length}/
-                      {LAIR_ARCHETYPE_CATALOG[s.archetypeId].maxDragons})
-                    </button>
-                  ))}
+  // Active dragon rider & range calculations for Tab 1 Inspector & Sky Routes
+  const activeBondedRoyal = activeDragon
+    ? settlement.royalCourt.find((r) => r.id === activeDragon.bondedRoyalId) ?? null
+    : null;
+  const activeRiderLoadout = activeDragon
+    ? activeBondedRoyal
+      ? activeBondedRoyal.loadout
+      : effectiveSlotIdx === settlement.garrisonDragons.length - 1
+      ? playerFaction.knight.loadout
+      : null
+    : null;
+  const activeReturnRange = activeDragon
+    ? calculateReturnHexRange(
+        activeDragon,
+        activeRiderLoadout,
+        hasCrownOfWest,
+        hasCrownOfSouth
+      )
+    : 0;
+  const activeFerryRange = activeReturnRange * 2;
+  const activeStomachCap = activeDragon ? calculateStomachCapacity(activeDragon) : 12;
+  const activeStomachWt = activeDragon
+    ? calculateStomachCargoWeight(activeDragon.stomachCargo)
+    : 0;
+
+  // Cycle Helpers (replacing native <select> dropdowns)
+  const unbondedRoyals = settlement.royalCourt.filter(
+    (r) => r.rank !== 'BIO-02' && !r.bondedDragonId
+  );
+  const unbondedDragons = settlement.garrisonDragons.filter((d) => !d.bondedRoyalId);
+  const resolvedBondRoyal =
+    unbondedRoyals.find((r) => r.id === bondRoyalId) ?? unbondedRoyals[0] ?? null;
+  const resolvedBondDragon =
+    unbondedDragons.find((d) => d.id === bondDragonId) ?? unbondedDragons[0] ?? null;
+
+  return (
+    <div className="fixed inset-0 z-30 flex flex-col w-screen h-screen dj-backdrop overflow-hidden select-none">
+      {/* =====================================================================
+          TOP BAR: Top-Left Lair Crest Placard + Top-Right Lance Tab Rail
+         ===================================================================== */}
+      <header className="relative z-20 flex items-center justify-between px-5 pt-2.5 pb-1.5 shrink-0">
+        {/* Top-Left Lair Crest: Riveted blackened-iron and forged-gold placard flanked by dragon-talon brackets */}
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="relative flex items-center gap-3 px-4 py-2 dj-panel">
+            {/* Left Dragon-Talon SVG Bracket */}
+            <svg
+              width="14"
+              height="38"
+              viewBox="0 0 14 38"
+              className="shrink-0"
+              aria-hidden="true"
+            >
+              <path
+                d="M13 1 L3 8 L1 19 L3 30 L13 37 L7 28 L5 19 L7 10 Z"
+                fill="#D49B2A"
+                stroke="#070605"
+                strokeWidth="1.5"
+              />
+            </svg>
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="dj-title-crest text-lg md:text-xl leading-none truncate">
+                  {settlement.name.toUpperCase()}
+                </h1>
+                <span className="px-2 py-0.5 text-[11px] dj-plate-notched text-[#FCE49C] font-bold tracking-wider">
+                  {spec.name.toUpperCase()}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 mt-1">
+                <span className="dj-header-label text-xs text-[#E6C985]">
+                  {settlement.cardinalRealm.toUpperCase()} · HEX ({settlement.hexQ}, {settlement.hexR})
+                </span>
+                <span className="text-[#8C6216]">•</span>
+                <div className="flex items-center gap-1">
+                  {allSettlements
+                    .filter((s) => s.ownerFactionId === 'PLAYER')
+                    .map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectSettlement(s.id);
+                          setSelectedSlotIdx(0);
+                        }}
+                        className={`px-2 py-0.5 text-xs dj-plate-notched cursor-pointer transition-all ${
+                          s.id === settlement.id
+                            ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                            : 'text-[#9E927E] hover:text-[#F4EDE0]'
+                        }`}
+                      >
+                        {s.name} ({s.garrisonDragons.length}/
+                        {LAIR_ARCHETYPE_CATALOG[s.archetypeId].maxDragons})
+                      </button>
+                    ))}
+                </div>
               </div>
             </div>
+
+            {/* Right Dragon-Talon SVG Bracket */}
+            <svg
+              width="14"
+              height="38"
+              viewBox="0 0 14 38"
+              className="shrink-0"
+              aria-hidden="true"
+            >
+              <path
+                d="M1 1 L11 8 L13 19 L11 30 L1 37 L7 28 L9 19 L7 10 Z"
+                fill="#D49B2A"
+                stroke="#070605"
+                strokeWidth="1.5"
+              />
+            </svg>
           </div>
         </div>
 
-        <div className="flex items-center gap-5 shrink-0">
-          <div className="text-right space-y-0.5">
-            <span className="text-xs text-[#d4c8ae] block">
-              Hoard Threat:{' '}
-              <strong className="text-amber-300 font-mono">
-                {hoard.score} ({hoard.tier})
-              </strong>
+        {/* Top-Right Lance Tab Rail: Crest-shield tabs hung along a horizontal forged lance rail */}
+        <nav
+          aria-label="Lair Manager Lance Rail"
+          className="relative flex items-center gap-1.5 px-3 py-1.5"
+        >
+          {/* Horizontal Forged Lance Spear Shaft behind tabs */}
+          <div
+            className="absolute left-2 right-2 top-2.5 h-1.5 pointer-events-none"
+            style={{
+              background:
+                'linear-gradient(180deg, #FCE49C 0%, #D49B2A 45%, #452E0A 100%)',
+              borderTop: '1px solid #070605',
+              borderBottom: '1px solid #070605',
+            }}
+          />
+
+          <button
+            type="button"
+            onClick={() => cycleLanceTab(-1)}
+            className="relative z-10 dj-diamond-tag"
+            title="Previous Tab ([)"
+          >
+            LB
+          </button>
+
+          <button
+            type="button"
+            data-testid="lair-tab-1"
+            onClick={() => setActiveTab('TAB_GARRISON_MONSTERS_FERRY')}
+            className={`relative z-10 dj-lance-tab ${
+              activeTab === 'TAB_GARRISON_MONSTERS_FERRY' ? 'dj-lance-tab-active' : ''
+            }`}
+          >
+            <span>⚔</span>
+            <span>
+              GARRISON ({settlement.garrisonDragons.length}/{spec.maxDragons})
             </span>
-            {spec.isCastle ? (
-              <span className="text-xs text-emerald-400 block">
-                Castle Tax: <strong className="font-mono">+{weeklyTax} Silver/wk</strong>
-              </span>
-            ) : (
-              <span className="text-xs text-sky-300 block">
-                Incubation Bonus: <strong className="font-mono">-{spec.incubationBonus} Turn(s)</strong>
-              </span>
-            )}
-            <span className="text-[11px] font-mono text-[#afa48f] block">
-              Silver <strong className="text-[#f8f1dc]">{settlement.treasury.silverCoins}</strong> ·
-              Gold <strong className="text-amber-300">{settlement.treasury.goldCoins}</strong> ·
-              Sheep <strong className="text-emerald-300">{settlement.sheepCount}/{spec.maxSheep}</strong>
-            </span>
-          </div>
+          </button>
+
+          <button
+            type="button"
+            data-testid="lair-tab-2"
+            onClick={() => setActiveTab('TAB_BREEDING_GENETICS')}
+            className={`relative z-10 dj-lance-tab ${
+              activeTab === 'TAB_BREEDING_GENETICS' ? 'dj-lance-tab-active' : ''
+            }`}
+          >
+            <span>🥚</span>
+            <span>HATCHERY</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="lair-tab-3"
+            onClick={() => setActiveTab('TAB_DYNASTY_FORGE_INVENTORY')}
+            className={`relative z-10 dj-lance-tab ${
+              activeTab === 'TAB_DYNASTY_FORGE_INVENTORY' ? 'dj-lance-tab-active' : ''
+            }`}
+          >
+            <span>♛</span>
+            <span>COURT &amp; ARMORY</span>
+          </button>
 
           <button
             type="button"
             onClick={onClose}
-            className="arcade-btn arcade-btn-gold px-4 py-2.5 text-[10px]"
+            className="relative z-10 dj-lance-tab text-[#E6C985] hover:text-[#FCE49C]"
           >
-            World Map
+            <span>❖</span>
+            <span>WORLD MAP</span>
           </button>
-        </div>
+
+          <button
+            type="button"
+            onClick={() => cycleLanceTab(1)}
+            className="relative z-10 dj-diamond-tag"
+            title="Next Tab (])"
+          >
+            RB
+          </button>
+        </nav>
       </header>
 
-      {/* 3-Tab Arcade Navigation Bar */}
-      <nav
-        aria-label="Lair Manager Tabs"
-        className="grid grid-cols-3 gap-3 px-6 py-2.5 bg-[#120d22] border-b-2 border-[#453a63]"
-      >
-        <button
-          type="button"
-          data-testid="lair-tab-1"
-          onClick={() => setActiveTab('TAB_GARRISON_MONSTERS_FERRY')}
-          className={`flex items-center justify-between p-2.5 border-2 text-left transition-colors cursor-pointer ${
-            activeTab === 'TAB_GARRISON_MONSTERS_FERRY'
-              ? 'bg-[#251d42] border-amber-400 shadow-[inset_0_0_0_2px_#090612]'
-              : 'bg-[#0d0a1a] border-[#3d3359] hover:border-[#7868a3]'
-          }`}
-        >
-          <div className="min-w-0 pr-2">
-            <span className="font-arcade text-[8px] text-amber-300 uppercase block">
-              TAB 1 · GARRISON &amp; AIRLIFT
-            </span>
-            <span className="text-sm font-bold text-[#f8f1dc] block truncate mt-0.5">
-              1. Lair Slots, Monsters &amp; Ferrying
-            </span>
-            <span className="text-[11px] font-mono text-[#afa48f] block">
-              {settlement.garrisonDragons.length}/{spec.maxDragons} Dragons ·{' '}
-              {settlement.monsterDefenders.length}/{spec.maxMonsters} Wingmen
-            </span>
-          </div>
-          <div className="w-16 h-11 arcade-screen-bezel overflow-hidden shrink-0">
-            <PixelFxStage
-              effectId="spawn/portal-open"
-              pixelWidth={80}
-              pixelHeight={54}
-            />
-          </div>
-        </button>
-
-        <button
-          type="button"
-          data-testid="lair-tab-2"
-          onClick={() => setActiveTab('TAB_BREEDING_GENETICS')}
-          className={`flex items-center justify-between p-2.5 border-2 text-left transition-colors cursor-pointer ${
-            activeTab === 'TAB_BREEDING_GENETICS'
-              ? 'bg-[#251d42] border-amber-400 shadow-[inset_0_0_0_2px_#090612]'
-              : 'bg-[#0d0a1a] border-[#3d3359] hover:border-[#7868a3]'
-          }`}
-        >
-          <div className="min-w-0 pr-2">
-            <span className="font-arcade text-[8px] text-emerald-300 uppercase block">
-              TAB 2 · HATCHERY &amp; OSSUARY
-            </span>
-            <span className="text-sm font-bold text-[#f8f1dc] block truncate mt-0.5">
-              2. Dragon Breeding &amp; Genetics
-            </span>
-            <span className="text-[11px] font-mono text-[#afa48f] block">
-              {settlement.hatcheryEggs.length}/{spec.maxEggs} Eggs ·{' '}
-              {settlement.cryptRemains.length} Crypt Remains
-            </span>
-          </div>
-          <div className="w-16 h-11 arcade-screen-bezel overflow-hidden shrink-0">
-            <PixelFxStage
-              effectId="spawn/egg-hatch"
-              palette={sire ? DRAGON_COLOR_PIXELFX[sire.color].palette : undefined}
-              pixelWidth={80}
-              pixelHeight={54}
-            />
-          </div>
-        </button>
-
-        <button
-          type="button"
-          data-testid="lair-tab-3"
-          onClick={() => setActiveTab('TAB_DYNASTY_FORGE_INVENTORY')}
-          className={`flex items-center justify-between p-2.5 border-2 text-left transition-colors cursor-pointer ${
-            activeTab === 'TAB_DYNASTY_FORGE_INVENTORY'
-              ? 'bg-[#251d42] border-amber-400 shadow-[inset_0_0_0_2px_#090612]'
-              : 'bg-[#0d0a1a] border-[#3d3359] hover:border-[#7868a3]'
-          }`}
-        >
-          <div className="min-w-0 pr-2">
-            <span className="font-arcade text-[8px] text-sky-300 uppercase block">
-              TAB 3 · COURT, ARMORY &amp; HOARD
-            </span>
-            <span className="text-sm font-bold text-[#f8f1dc] block truncate mt-0.5">
-              3. Captives, Dynasty &amp; Forge
-            </span>
-            <span className="text-[11px] font-mono text-[#afa48f] block">
-              {settlement.hostages.length} Captives · {settlement.royalCourt.length} Royals
-            </span>
-          </div>
-          <div className="w-16 h-11 arcade-screen-bezel overflow-hidden shrink-0">
-            <PixelFxStage
-              effectId={WEAPON_PIXELFX[forgeRightWeapon]}
-              pixelWidth={80}
-              pixelHeight={54}
-            />
-          </div>
-        </button>
-      </nav>
-
       {/* =====================================================================
-          TAB 1: LAIR SLOTS, CAPTURED MONSTERS WITH SPRITES & DRAGON FERRYING
+          MAIN ASYMMETRIC STAGE-AND-LEDGER WORKSPACE (Locked 100vh, No Scroll)
          ===================================================================== */}
-      {activeTab === 'TAB_GARRISON_MONSTERS_FERRY' && (
-        <div className="grid flex-1 grid-cols-12 gap-5 p-5 overflow-y-auto">
-          {/* Left 7 Columns: 4-Slot Ordered Garrison Wave Slots + Dragon Sprites + Ferry Controls */}
-          <div className="col-span-7 space-y-4">
-            <div className="p-4 arcade-panel space-y-3">
-              <div className="flex items-center justify-between border-b border-[#3a2f59] pb-2">
-                <div>
-                  <h2 className="font-arcade text-[10px] text-amber-300 uppercase">
-                    GARRISON WAVE SLOTS (1–{spec.maxDragons})
-                  </h2>
-                  <p className="text-xs text-[#afa48f] mt-1">
-                    Reorder defense waves, feed or regurgitate stomach spoils, or airlift dragons via 2x Ferry Rebase.
-                  </p>
-                </div>
-                <span className="px-2.5 py-1 text-xs font-mono font-bold text-amber-300 arcade-subpanel">
-                  {settlement.garrisonDragons.length}/{spec.maxDragons} OCCUPIED
-                </span>
-              </div>
+      <div className="relative z-10 flex-1 grid grid-cols-12 gap-4 px-5 py-2 min-h-0 overflow-hidden">
+        {/* =================================================================
+            LEFT ~48% OPEN BACKDROP STAGE: Carved 2×4 Basalt Cliff Formation Dais
+           ================================================================= */}
+        <section
+          aria-label="Basalt Cliff Formation Stage"
+          className="col-span-6 relative flex flex-col justify-between min-h-0 px-2 py-1"
+        >
+          {/* Element-Reactive Spotlight Cone Projected from Above */}
+          <div
+            className="pointer-events-none absolute inset-x-10 top-0 bottom-10 transition-all duration-300"
+            style={{
+              background: spotlightTheme.coneGradient,
+              clipPath: 'polygon(35% 0%, 65% 0%, 96% 100%, 4% 100%)',
+            }}
+          />
 
-              <div className="space-y-3">
-                {Array.from({ length: spec.maxDragons }).map((_, slotIdx) => {
-                  const dragon = settlement.garrisonDragons[slotIdx];
-                  if (!dragon) {
+          {/* Stage Header Banner (Floating Directly Over the Open Backdrop) */}
+          <div className="relative z-10 flex items-center justify-between px-2">
+            <div>
+              <span className="dj-header-label text-xs tracking-widest block">
+                {activeTab === 'TAB_GARRISON_MONSTERS_FERRY'
+                  ? 'BASALT CLIFF FORMATION DAIS · 2×4 AERIAL GAUNTLET'
+                  : activeTab === 'TAB_BREEDING_GENETICS'
+                  ? 'BASALT SPLICE ALTAR · SIRE × OFFSPRING × DAM'
+                  : 'ROYAL PAVILION & ANVIL DAIS · COURT & CAPTIVES'}
+              </span>
+              <span className="text-xs text-[#9E927E]">
+                {spotlightTheme.badgeText}
+              </span>
+            </div>
+
+            <span className="px-2.5 py-0.5 text-xs dj-plate-notched text-[#E6C985] tabular-nums">
+              {activeTab === 'TAB_GARRISON_MONSTERS_FERRY'
+                ? `${settlement.garrisonDragons.length}/${spec.maxDragons} DRAGONS · ${settlement.monsterDefenders.length}/${spec.maxMonsters} WINGMEN`
+                : activeTab === 'TAB_BREEDING_GENETICS'
+                ? `${settlement.hatcheryEggs.length}/${spec.maxEggs} EGGS · ${settlement.cryptRemains.length} REMAINS`
+                : `${settlement.royalCourt.length}/${spec.maxRoyals} ROYALS · ${settlement.hostages.length}/${spec.maxHostages} CAPTIVES`}
+            </span>
+          </div>
+
+          {/* ---------------------------------------------------------------
+              TAB 1 STAGE: 2×4 Stepped Basalt Cliff Formation Dais
+             --------------------------------------------------------------- */}
+          {activeTab === 'TAB_GARRISON_MONSTERS_FERRY' && (
+            <div className="relative z-10 flex-1 flex flex-col justify-center gap-3 my-1 min-h-0">
+              {/* UPPER BASALT TIER: 4 Garrison Dragon Perches (Waves W1-W4) */}
+              <div className="relative pt-2 pb-4 px-3">
+                {/* Carved Stepped Basalt Ledge SVG Underlay */}
+                <div
+                  className="pointer-events-none absolute inset-x-1 bottom-0 h-16"
+                  style={{
+                    clipPath:
+                      'polygon(4% 0%, 96% 0%, 100% 38%, 95% 100%, 5% 100%, 0% 38%)',
+                    background:
+                      'linear-gradient(180deg, #27221E 0%, #181512 52%, #0D0B09 100%)',
+                    borderTop: '2px solid #8C6216',
+                    boxShadow: '0 8px 18px rgba(7, 6, 5, 0.92)',
+                  }}
+                />
+
+                <div className="relative z-10 grid grid-cols-4 gap-2.5">
+                  {Array.from({ length: 4 }).map((_, slotIdx) => {
+                    const dragon = settlement.garrisonDragons[slotIdx];
+                    const isAllowedSlot = slotIdx < spec.maxDragons;
+                    const isSelected =
+                      selectedWingmanIdx === null && effectiveSlotIdx === slotIdx && Boolean(dragon);
+                    const bondedRoyal = dragon
+                      ? settlement.royalCourt.find((r) => r.id === dragon.bondedRoyalId)
+                      : null;
+                    const riderLoadout = dragon
+                      ? bondedRoyal
+                        ? bondedRoyal.loadout
+                        : slotIdx === settlement.garrisonDragons.length - 1
+                        ? playerFaction.knight.loadout
+                        : null
+                      : null;
+
                     return (
                       <div
-                        key={`empty-slot-${slotIdx}`}
-                        className="p-4 arcade-subpanel border-dashed flex items-center justify-between"
+                        key={`dais-dragon-slot-${slotIdx}`}
+                        onClick={() => {
+                          if (dragon) {
+                            setSelectedWingmanIdx(null);
+                            setSelectedSlotIdx(slotIdx);
+                          }
+                        }}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if ((e.key === 'Enter' || e.key === ' ') && dragon) {
+                            setSelectedWingmanIdx(null);
+                            setSelectedSlotIdx(slotIdx);
+                          }
+                        }}
+                        className={`relative flex flex-col items-center justify-end h-40 pt-1 pb-2 cursor-pointer transition-transform ${
+                          isSelected ? '-translate-y-1' : 'hover:-translate-y-0.5'
+                        }`}
                       >
-                        <div>
-                          <span className="font-arcade text-[9px] text-[#7a6f96] uppercase block">
-                            WAVE SLOT {slotIdx + 1} — OPEN BERTH
-                          </span>
-                          <span className="text-xs text-[#afa48f] mt-1 block">
-                            Ready for hatched offspring, reanimated skeletons, or 2x Ferry rebased mounts.
-                          </span>
-                        </div>
-                        <div className="w-24 h-12 arcade-screen-bezel overflow-hidden shrink-0">
-                          <PixelFxStage
-                            effectId="spawn/summon-circle"
-                            pixelWidth={110}
-                            pixelHeight={56}
+                        {/* Element-Reactive Spotlight Beam on Active Perch */}
+                        {isSelected && (
+                          <div
+                            className="pointer-events-none absolute -top-6 inset-x-1 bottom-2"
+                            style={{
+                              background: spotlightTheme.coneGradient,
+                              clipPath: 'polygon(22% 0%, 78% 0%, 100% 100%, 0% 100%)',
+                            }}
                           />
-                        </div>
-                      </div>
-                    );
-                  }
+                        )}
 
-                  const cap = calculateStomachCapacity(dragon);
-                  const wt = calculateStomachCargoWeight(dragon.stomachCargo);
-                  const bondedRoyal = settlement.royalCourt.find(
-                    (r) => r.id === dragon.bondedRoyalId
-                  );
-                  const riderLoadout = bondedRoyal
-                    ? bondedRoyal.loadout
-                    : slotIdx === settlement.garrisonDragons.length - 1
-                    ? playerFaction.knight.loadout
-                    : null;
-                  const returnRange = calculateReturnHexRange(
-                    dragon,
-                    riderLoadout,
-                    hasCrownOfWest,
-                    hasCrownOfSouth
-                  );
-                  const ferryRange = returnRange * 2;
-
-                  const selectedTargetId =
-                    ferryTargetByDragon[dragon.id] ??
-                    ownedDestinationSettlements[0]?.id ??
-                    '';
-                  const targetSet = ownedDestinationSettlements.find(
-                    (s) => s.id === selectedTargetId
-                  );
-                  const targetDist = targetSet
-                    ? calculateHexDistance(
-                        settlement.hexQ,
-                        settlement.hexR,
-                        targetSet.hexQ,
-                        targetSet.hexR
-                      )
-                    : 0;
-                  const targetMaxCap = targetSet
-                    ? LAIR_ARCHETYPE_CATALOG[targetSet.archetypeId].maxDragons
-                    : 0;
-                  const targetHasRoom = targetSet
-                    ? targetSet.garrisonDragons.length < targetMaxCap
-                    : false;
-                  const canFerry =
-                    Boolean(targetSet) &&
-                    targetDist <= ferryRange &&
-                    targetHasRoom &&
-                    !dragon.hasFlownThisTurn;
-
-                  return (
-                    <div
-                      key={dragon.id}
-                      className="p-3.5 arcade-subpanel space-y-3"
-                    >
-                      <div className="flex items-start gap-4">
-                        {/* Live Sand + PixelFX Dragon & Rider Stage */}
-                        <div className="relative w-44 h-26 arcade-screen-bezel overflow-hidden shrink-0">
-                          <SandDragonSpriteStage
-                            dragon={dragon}
-                            loadout={riderLoadout}
-                            width={176}
-                            height={104}
-                            showBreathFx={true}
-                          />
-                          <span className="absolute top-1 left-1 px-1.5 py-0.5 font-arcade text-[8px] text-[#140d04] bg-amber-400">
+                        {/* Wave Number & Status Crest */}
+                        <div className="relative z-20 flex items-center justify-between w-full px-1.5 mb-auto">
+                          <span
+                            className={`px-1.5 py-0.5 text-[10px] dj-plate-notched font-bold ${
+                              isSelected
+                                ? 'border-[#FCE49C] text-[#FCE49C]'
+                                : 'text-[#E6C985]'
+                            }`}
+                          >
                             W{slotIdx + 1}
                           </span>
-                        </div>
-
-                        {/* Dragon Genetics, Stats & Wave Reorder Controls */}
-                        <div className="flex-1 min-w-0 space-y-2">
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <h3 className="text-base font-bold text-slate-100">
-                                  {dragon.name} (Lv.{dragon.level})
-                                </h3>
-                                {dragon.hasFlownThisTurn && (
-                                  <span className="px-2 py-0.5 text-[10px] font-mono text-amber-300 bg-amber-950/70 border border-amber-500/40 rounded">
-                                    Flew Today
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-xs text-slate-400">
-                                {getElementDisplayName(dragon.color, dragon.secondaryColor)}{' '}
-                                {BODY_CATALOG[dragon.body].name} ·{' '}
-                                {HEAD_CATALOG[dragon.head].name} (
-                                {HEAD_CATALOG[dragon.head].breathShape}) ·{' '}
-                                {PROPULSION_CATALOG[dragon.propulsion].name}
-                              </p>
-                              <p className="text-[11px] text-sky-300 font-mono mt-0.5">
-                                Rider:{' '}
-                                {bondedRoyal
-                                  ? `${bondedRoyal.name} (1:1 Bonded Royal)`
-                                  : slotIdx === settlement.garrisonDragons.length - 1
-                                  ? `${playerFaction.knight.name} (Dragon Knight — Final Wave P4)`
-                                  : 'Feral Wingman Mount'}
-                              </p>
-                            </div>
-
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                disabled={slotIdx === 0}
-                                onClick={() => onReorderGarrisonSlot(dragon.id, 'UP')}
-                                className="px-2.5 py-1 text-xs font-semibold bg-slate-800 border border-slate-700 rounded hover:bg-slate-700 disabled:opacity-30 cursor-pointer"
-                              >
-                                ↑ Wave Up
-                              </button>
-                              <button
-                                type="button"
-                                disabled={slotIdx === settlement.garrisonDragons.length - 1}
-                                onClick={() => onReorderGarrisonSlot(dragon.id, 'DOWN')}
-                                className="px-2.5 py-1 text-xs font-semibold bg-slate-800 border border-slate-700 rounded hover:bg-slate-700 disabled:opacity-30 cursor-pointer"
-                              >
-                                ↓ Wave Down
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* Vitals & Active Lair Feeding */}
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80 text-xs">
-                            <div className="flex items-center gap-3 font-mono">
-                              <span className="text-emerald-400">
-                                HP {dragon.hp}/{dragon.maxHp}
-                              </span>
-                              <span className="text-amber-300">XP {dragon.xp}</span>
-                              <span className="text-sky-300">
-                                Sortie {returnRange}h / Ferry {ferryRange}h
-                              </span>
-                            </div>
-
-                            <div className="flex items-center gap-1.5">
-                              {dragon.color === 'Y-M01' ? (
-                                <button
-                                  type="button"
-                                  disabled={settlement.treasury.bulkDragonBone < 1}
-                                  onClick={() => onFeedFromStores(dragon.id, 'BONE')}
-                                  className="px-2.5 py-1 text-[11px] font-semibold text-purple-200 bg-slate-800 border border-purple-500/40 rounded hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
-                                >
-                                  Feed Bulk Bone (+25 XP)
-                                </button>
-                              ) : dragon.color === 'Y-M03' ? (
-                                <button
-                                  type="button"
-                                  disabled={settlement.treasury.bronzeIngots < 1}
-                                  onClick={() => onFeedFromStores(dragon.id, 'INGOT')}
-                                  className="px-2.5 py-1 text-[11px] font-semibold text-amber-200 bg-slate-800 border border-amber-500/40 rounded hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
-                                >
-                                  Feed Ingot (+25 XP)
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  disabled={settlement.sheepCount < 1}
-                                  onClick={() => onFeedFromStores(dragon.id, 'SHEEP')}
-                                  className="px-2.5 py-1 text-[11px] font-semibold text-emerald-200 bg-slate-800 border border-emerald-500/40 rounded hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
-                                >
-                                  Feed Live Sheep (+25 XP &amp; Heal)
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Integrated 2x One-Way Dragon Ferrying Control Bar */}
-                      <div className="p-2.5 bg-[#131026] border-2 border-[#3a4a82] flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <div className="flex items-center gap-2">
-                          <span className="font-arcade text-[8px] text-sky-300 uppercase">
-                            2X FERRY ({ferryRange}H):
-                          </span>
-                          {ownedDestinationSettlements.length === 0 ? (
-                            <span className="text-[#afa48f]">
-                              Capture a second Lair or Mid-Sea Mini-Lair to ferry dragons across realms.
+                          {dragon && (
+                            <span className="px-1.5 py-0.5 text-[10px] dj-plate-notched text-[#F4EDE0] tabular-nums">
+                              Lv.{dragon.level}
                             </span>
-                          ) : (
-                            <select
-                              aria-label={`Ferry destination for ${dragon.name}`}
-                              value={selectedTargetId}
-                              onChange={(e) =>
-                                setFerryTargetByDragon((prev) => ({
-                                  ...prev,
-                                  [dragon.id]: e.target.value,
-                                }))
-                              }
-                              className="p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-xs text-[#f8f1dc]"
-                            >
-                              {ownedDestinationSettlements.map((dest) => {
-                                const d = calculateHexDistance(
-                                  settlement.hexQ,
-                                  settlement.hexR,
-                                  dest.hexQ,
-                                  dest.hexR
-                                );
-                                const destCap =
-                                  LAIR_ARCHETYPE_CATALOG[dest.archetypeId].maxDragons;
-                                return (
-                                  <option key={dest.id} value={dest.id}>
-                                    {dest.name} ({d} Hexes · {dest.garrisonDragons.length}/
-                                    {destCap} Slots)
-                                  </option>
-                                );
-                              })}
-                            </select>
                           )}
                         </div>
 
-                        {ownedDestinationSettlements.length > 0 && targetSet && (
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`text-[11px] font-mono font-bold ${
-                                targetDist <= ferryRange
-                                  ? 'text-emerald-400'
-                                  : 'text-red-400'
-                              }`}
-                            >
-                              {targetDist}h / {ferryRange}h
-                            </span>
-                            <button
-                              type="button"
-                              disabled={!canFerry}
-                              onClick={() => onFerryRebaseDragon(targetSet, dragon.id)}
-                              className="arcade-btn arcade-btn-cobalt px-2.5 py-1 text-[8px]"
-                            >
-                              Ferry to {targetSet.name}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Stomach Cargo Regurgitate vs. Digest Tray with Sand Sprite Previews */}
-                      <div className="pt-1 space-y-1.5">
-                        <div className="flex items-center justify-between text-xs text-slate-400">
-                          <span>Stomach Cargo Tray (Regurgitate to Lair or Digest for XP)</span>
-                          <span className="font-mono text-amber-300">
-                            {wt}/{cap} wt
-                          </span>
-                        </div>
-                        {dragon.stomachCargo.length === 0 ? (
-                          <div className="text-xs text-slate-500">
-                            Stomach empty — 0wt load penalty for maximum Return Flight Sortie Range.
-                          </div>
-                        ) : (
-                          <div className="grid grid-cols-2 gap-2">
-                            {dragon.stomachCargo.map((item) => (
-                              <div
-                                key={item.id}
-                                className="flex items-center justify-between gap-2 p-2 bg-slate-900 border border-slate-800 rounded text-xs"
-                              >
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <div className="w-11 h-9 rounded border border-slate-700 bg-slate-950 overflow-hidden shrink-0">
-                                    <SandResourceSpriteStage
-                                      item={item}
-                                      width={52}
-                                      height={42}
-                                    />
-                                  </div>
-                                  <div className="min-w-0">
-                                    <span className="font-semibold text-slate-100 block truncate">
-                                      {item.name}
-                                    </span>
-                                    <span className="text-[10px] font-mono text-amber-300">
-                                      {item.kind === 'DRAGON_EGG'
-                                        ? `${item.weight} wt · ${item.rarity.toUpperCase()} EGG (${item.egg.turnsRemaining}d Hatch)`
-                                        : `${item.weight} wt · ${item.kind}`}
-                                    </span>
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-1 shrink-0">
-                                  {item.kind !== 'ROAST_LAMB' && (
-                                    <button
-                                      type="button"
-                                      onClick={() => onRegurgitateItem(dragon.id, item)}
-                                      className={`px-2 py-1 text-[11px] font-semibold rounded cursor-pointer ${
-                                        item.kind === 'DRAGON_EGG'
-                                          ? 'text-slate-950 bg-amber-400 hover:bg-amber-300 font-bold'
-                                          : 'text-sky-300 bg-slate-800 hover:bg-slate-700'
-                                      }`}
-                                    >
-                                      {item.kind === 'DRAGON_EGG' ? 'Incubate Egg' : 'Regurgitate'}
-                                    </button>
-                                  )}
-                                  {(item.kind === 'SHEEP' ||
-                                    item.kind === 'ROAST_LAMB' ||
-                                    item.kind === 'ROYAL' ||
-                                    item.kind === 'GEM' ||
-                                    (item.kind === 'METAL' && dragon.color === 'Y-M03')) && (
-                                    <button
-                                      type="button"
-                                      onClick={() => onDigestItem(dragon.id, item)}
-                                      className="px-2 py-1 text-[11px] font-semibold text-amber-300 bg-slate-800 rounded hover:bg-slate-700 cursor-pointer"
-                                    >
-                                      {item.kind === 'ROAST_LAMB'
-                                        ? 'Eat Meal'
-                                        : item.kind === 'ROYAL'
-                                        ? `Feed (+${calculateRoyalFeastXp(item.royal)} XP)`
-                                        : 'Digest'}
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Right 5 Columns: Captured Monster Wingmen + Quick Ferry Network Matrix */}
-          <div className="col-span-5 space-y-4">
-            <div className="p-4 arcade-panel space-y-3">
-              <div className="flex items-center justify-between border-b border-[#3a2f59] pb-2">
-                <div>
-                  <h2 className="font-arcade text-[10px] text-amber-300 uppercase">
-                    MONSTER WINGMEN SLOTS
-                  </h2>
-                  <p className="text-xs text-[#afa48f] mt-1">
-                    Assign captured defenders to Gauntlet Waves W1–W4.
-                  </p>
-                </div>
-                <span className="px-2.5 py-1 text-xs font-mono font-bold text-amber-300 arcade-subpanel">
-                  {settlement.monsterDefenders.length}/{spec.maxMonsters}
-                </span>
-              </div>
-
-              {settlement.monsterDefenders.length === 0 ? (
-                <div className="p-4 arcade-subpanel flex items-center justify-between gap-4">
-                  <p className="text-xs text-[#afa48f]">
-                    Knock wild Monsters to 0 HP in the Joust Arena and press [S] or [E] while stunned to capture them, then Regurgitate them into your Lair.
-                  </p>
-                  <div className="w-24 h-14 arcade-screen-bezel overflow-hidden shrink-0">
-                    <PixelFxStage
-                      effectId="status/stunned"
-                      pixelWidth={110}
-                      pixelHeight={64}
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {settlement.monsterDefenders.map((mon) => {
-                    const monSpec = MONSTER_CATALOG[mon.typeId];
-                    return (
-                      <div
-                        key={mon.id}
-                        className="p-3 arcade-subpanel flex items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="relative w-28 h-18 arcade-screen-bezel overflow-hidden shrink-0">
-                            <SandMonsterSpriteStage
-                              monster={mon}
-                              width={112}
-                              height={72}
+                        {/* Upright Pixel-Art Dragon & Rider Sprite */}
+                        <div className="relative z-20 w-full h-24 flex items-center justify-center">
+                          {dragon ? (
+                            <SandDragonSpriteStage
+                              dragon={dragon}
+                              loadout={riderLoadout}
+                              width={148}
+                              height={92}
+                              showBreathFx={isSelected}
+                              className="w-full h-full pixelated"
                             />
-                          </div>
-
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-sm font-bold text-[#f8f1dc] truncate">
-                                {mon.name}
-                              </span>
-                              {mon.isBoss && (
-                                <span className="px-1.5 py-0.5 font-arcade text-[8px] text-[#140d04] bg-amber-400">
-                                  BOSS
-                                </span>
-                              )}
-                            </div>
-                            <span className="text-xs text-[#afa48f] block">
-                              {COLOR_CATALOG[mon.primaryColor].name} ·{' '}
-                              <strong className="text-[#f8f1dc]">
-                                {monSpec?.behaviorPolicy ?? 'Brawler'}
-                              </strong>
+                          ) : (
+                            <span className="dj-header-label text-[10px] text-[#9E927E]/65">
+                              {isAllowedSlot ? 'OPEN ROOST' : 'LOCKED TIER'}
                             </span>
-                            <span className="text-[11px] font-mono text-emerald-400 block">
-                              HP {mon.hp}/{mon.maxHp} · {mon.weight}wt
-                            </span>
-                          </div>
+                          )}
                         </div>
 
-                        <div className="flex flex-col items-end gap-1 shrink-0">
-                          <span className="font-arcade text-[8px] text-[#afa48f] uppercase">
-                            WAVE
+                        {/* Grounded Contact Shadow + Inlaid Brass Flight-Ring on Basalt Floor */}
+                        <div
+                          className="relative z-10 w-11/12 h-6 -mt-2 flex items-center justify-center"
+                          style={{
+                            borderRadius: '50%',
+                            background: isSelected
+                              ? spotlightTheme.ringFill
+                              : 'radial-gradient(ellipse at center, rgba(11, 9, 8, 0.85) 0%, rgba(25, 22, 19, 0.45) 70%, transparent 100%)',
+                            border: isSelected
+                              ? `2px solid ${spotlightTheme.ringBorder}`
+                              : isAllowedSlot
+                              ? '1.5px solid #8C6216'
+                              : '1px dashed #3A3530',
+                            boxShadow: 'inset 0 0 0 2px #070605, 0 2px 4px #070605',
+                          }}
+                        >
+                          <span className="text-[11px] font-bold text-[#F4EDE0] truncate px-2">
+                            {dragon ? dragon.name : isAllowedSlot ? 'Empty Ring' : '—'}
                           </span>
-                          <div className="flex items-center gap-1">
-                            {([1, 2, 3, 4] as const).map((slot) => (
-                              <button
-                                key={slot}
-                                type="button"
-                                onClick={() => onAssignMonsterWaveSlot(mon.id, slot)}
-                                className={`px-2 py-1 text-xs font-mono font-bold border cursor-pointer ${
-                                  mon.assignedWaveSlot === slot
-                                    ? 'bg-amber-400 text-[#140d04] border-amber-100'
-                                    : 'bg-[#1c1633] text-[#d4c8ae] border-[#4f4370] hover:border-amber-400'
-                                }`}
-                              >
-                                W{slot}
-                              </button>
-                            ))}
-                          </div>
                         </div>
                       </div>
                     );
                   })}
                 </div>
-              )}
-            </div>
-
-            {/* Realm Airbase Ferry Network Overview Card */}
-            <div className="p-4 arcade-panel space-y-3">
-              <div className="flex items-center justify-between gap-3 border-b border-[#3a2f59] pb-2">
-                <div>
-                  <h2 className="font-arcade text-[10px] text-sky-300 uppercase">
-                    2X FERRY AIRLIFT NETWORK
-                  </h2>
-                  <p className="text-xs text-[#afa48f] mt-1">
-                    One-way rebasing between owned Lairs, Mid-Sea Island Mini-Lairs, and Castles doubles flight range.
-                  </p>
-                </div>
-                <div className="w-20 h-12 arcade-screen-bezel overflow-hidden shrink-0">
-                  <PixelFxStage
-                    effectId="water/whirlpool"
-                    pixelWidth={100}
-                    pixelHeight={58}
-                  />
-                </div>
               </div>
 
-              <div className="space-y-1.5 text-xs">
-                {allSettlements.map((s) => {
-                  const dist = calculateHexDistance(
-                    settlement.hexQ,
-                    settlement.hexR,
-                    s.hexQ,
-                    s.hexR
-                  );
-                  const sSpec = LAIR_ARCHETYPE_CATALOG[s.archetypeId];
-                  const isOwned = s.ownerFactionId === 'PLAYER';
-                  return (
-                    <div
-                      key={s.id}
-                      className={`p-2 rounded border flex items-center justify-between ${
-                        s.id === settlement.id
-                          ? 'bg-amber-400/10 border-amber-400/50'
-                          : isOwned
-                          ? 'bg-slate-950 border-sky-500/30'
-                          : 'bg-slate-950/50 border-slate-800/80 opacity-75'
-                      }`}
-                    >
-                      <div>
-                        <span className="font-bold text-slate-100">{s.name}</span>{' '}
-                        <span className="text-[11px] text-slate-400">
-                          ({s.cardinalRealm} · Hex {s.hexQ},{s.hexR})
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 font-mono text-[11px]">
-                        <span className="text-slate-300">
-                          {s.garrisonDragons.length}/{sSpec.maxDragons} Dragons
-                        </span>
-                        <span
-                          className={
-                            s.id === settlement.id
-                              ? 'text-amber-300'
-                              : isOwned
-                              ? 'text-sky-300'
-                              : 'text-rose-400'
+              {/* LOWER BASALT TIER: 4 Wingman Monster Perches */}
+              <div className="relative pt-1 pb-3 px-5">
+                <div
+                  className="pointer-events-none absolute inset-x-3 bottom-0 h-13"
+                  style={{
+                    clipPath:
+                      'polygon(3% 0%, 97% 0%, 100% 42%, 96% 100%, 4% 100%, 0% 42%)',
+                    background:
+                      'linear-gradient(180deg, #211C18 0%, #14110F 55%, #090807 100%)',
+                    borderTop: '1.5px solid #8C6216',
+                    boxShadow: '0 8px 16px rgba(7, 6, 5, 0.95)',
+                  }}
+                />
+
+                <div className="relative z-10 grid grid-cols-4 gap-2.5">
+                  {Array.from({ length: 4 }).map((_, mIdx) => {
+                    const mon = settlement.monsterDefenders[mIdx];
+                    const isAllowedMon = mIdx < spec.maxMonsters;
+                    const isMonSelected = selectedWingmanIdx === mIdx && Boolean(mon);
+
+                    return (
+                      <div
+                        key={`dais-wingman-slot-${mIdx}`}
+                        onClick={() => {
+                          if (mon) {
+                            setSelectedWingmanIdx(mIdx);
                           }
+                        }}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if ((e.key === 'Enter' || e.key === ' ') && mon) {
+                            setSelectedWingmanIdx(mIdx);
+                          }
+                        }}
+                        className={`relative flex flex-col items-center justify-end h-28 pt-1 pb-1.5 cursor-pointer transition-transform ${
+                          isMonSelected ? '-translate-y-1' : 'hover:-translate-y-0.5'
+                        }`}
+                      >
+                        <div className="relative z-20 flex items-center justify-between w-full px-1.5 mb-auto">
+                          <span className="px-1.5 py-0.5 text-[9px] dj-plate-notched text-[#9E927E]">
+                            WING {mIdx + 1}
+                          </span>
+                          {mon && (
+                            <span className="px-1.5 py-0.5 text-[9px] dj-plate-notched text-[#FCE49C]">
+                              W{mon.assignedWaveSlot}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="relative z-20 w-full h-16 flex items-center justify-center">
+                          {mon ? (
+                            <SandMonsterSpriteStage
+                              monster={mon}
+                              width={104}
+                              height={64}
+                              className="w-full h-full pixelated"
+                            />
+                          ) : (
+                            <span className="dj-header-label text-[9px] text-[#9E927E]/55">
+                              {isAllowedMon ? 'WINGMAN RING' : 'LOCKED'}
+                            </span>
+                          )}
+                        </div>
+
+                        <div
+                          className="relative z-10 w-11/12 h-5 -mt-1 flex items-center justify-center"
+                          style={{
+                            borderRadius: '50%',
+                            background:
+                              'radial-gradient(ellipse at center, rgba(11, 9, 8, 0.85) 0%, rgba(25, 22, 19, 0.45) 70%, transparent 100%)',
+                            border: isMonSelected
+                              ? '2px solid #FCE49C'
+                              : isAllowedMon
+                              ? '1.5px solid #6E4D14'
+                              : '1px dashed #3A3530',
+                          }}
                         >
-                          {s.id === settlement.id
-                            ? 'ACTIVE'
-                            : `${dist}h (${isOwned ? 'OWNED' : 'RIVAL'})`}
-                        </span>
+                          <span className="text-[10px] text-[#E6C985] truncate px-1.5">
+                            {mon ? mon.name : isAllowedMon ? 'Unassigned' : '—'}
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          )}
 
-      {/* =====================================================================
-          TAB 2: DRAGON BREEDING WITH GENETIC DATA, LIVE SPRITES & OSSUARY
-         ===================================================================== */}
-      {activeTab === 'TAB_BREEDING_GENETICS' && (
-        <div className="grid flex-1 grid-cols-12 gap-5 p-5 overflow-y-auto">
-          {/* Left 8 Columns: Sire vs Dam Live Sprite Pair, 4-Axis Genetic Comparison Table & Odds */}
-          <div className="col-span-8 space-y-4">
-            <div className="p-4 arcade-panel space-y-4">
-              <div className="flex items-center justify-between border-b border-[#3a2f59] pb-2">
-                <div>
-                  <h2 className="font-arcade text-[10px] text-amber-300 uppercase">
-                    4-AXIS BREEDING DEN &amp; GENETICS
-                  </h2>
-                  <p className="text-xs text-[#afa48f] mt-1">
-                    Compare Sire and Dam alleles, feed Gem/Ingot catalysts, and splice offspring genetics.
-                  </p>
-                </div>
-                <span className="px-2.5 py-1 text-xs font-mono font-bold text-emerald-300 arcade-subpanel">
-                  EGGS {settlement.hatcheryEggs.length}/{spec.maxEggs}
-                </span>
-              </div>
+          {/* ---------------------------------------------------------------
+              TAB 2 STAGE: Stepped Basalt Breeding Altar & Egg/Ossuary Pedestals
+             --------------------------------------------------------------- */}
+          {activeTab === 'TAB_BREEDING_GENETICS' && (
+            <div className="relative z-10 flex-1 flex flex-col justify-center gap-3 my-1 min-h-0">
+              {/* UPPER BASALT TIER: Sire Perch (Left) × Predicted Offspring Altar (Center) × Dam Perch (Right) */}
+              <div className="relative pt-2 pb-4 px-3">
+                <div
+                  className="pointer-events-none absolute inset-x-1 bottom-0 h-16"
+                  style={{
+                    clipPath:
+                      'polygon(4% 0%, 96% 0%, 100% 38%, 95% 100%, 5% 100%, 0% 38%)',
+                    background:
+                      'linear-gradient(180deg, #27221E 0%, #181512 52%, #0D0B09 100%)',
+                    borderTop: '2px solid #8C6216',
+                    boxShadow: '0 8px 18px rgba(7, 6, 5, 0.92)',
+                  }}
+                />
 
-              {!spec.allowsBreeding && (
-                <div className="p-3 text-xs text-amber-200 arcade-subpanel border-amber-500">
-                  Castles and Mid-Sea Mini-Lairs have no Breeding Den or Hatchery. Use Tab 1 to 2x Ferry your Sire &amp; Dam to a Natural Mainland Lair or Cardinal Breeding Lair.
-                </div>
-              )}
-
-              {/* Sire x Predicted Offspring x Dam Live Showcase */}
-              <div className="grid grid-cols-3 gap-3">
-                {/* Sire Card */}
-                <div className="p-3 arcade-subpanel space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label
-                      htmlFor="sire-select"
-                      className="font-arcade text-[9px] text-amber-300 uppercase"
-                    >
-                      SIRE (A)
-                    </label>
-                    {sire && (
-                      <span className="text-[10px] font-mono text-[#afa48f]">
-                        Lv.{sire.level} · {calculateDragonScale(sire.level)}x
+                <div className="relative z-10 grid grid-cols-3 gap-3">
+                  {/* Sire Perch */}
+                  <div className="relative flex flex-col items-center justify-end h-42 pb-2">
+                    <div className="flex items-center justify-between w-full px-2 mb-auto">
+                      <span className="px-2 py-0.5 text-[10px] dj-plate-notched text-[#E6C985] font-bold">
+                        SIRE (A)
                       </span>
-                    )}
-                  </div>
-                  <select
-                    id="sire-select"
-                    value={sire?.id ?? ''}
-                    onChange={(e) => setSireId(e.target.value)}
-                    className="w-full p-1.5 text-xs bg-[#161128] border-2 border-[#453a63] text-[#f8f1dc]"
-                  >
-                    {settlement.garrisonDragons.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name} ({getElementDisplayName(d.color, d.secondaryColor)}{' '}
-                        {BODY_CATALOG[d.body].name})
-                      </option>
-                    ))}
-                  </select>
-
-                  {sire ? (
-                    <>
-                      <div className="w-full h-28 arcade-screen-bezel overflow-hidden">
+                      {sire && (
+                        <span className="text-[11px] text-[#FCE49C] tabular-nums">
+                          Lv.{sire.level} ({calculateDragonScale(sire.level)}x)
+                        </span>
+                      )}
+                    </div>
+                    <div className="w-full h-26 flex items-center justify-center">
+                      {sire ? (
                         <SandDragonSpriteStage
                           dragon={sire}
-                          width={200}
-                          height={112}
+                          width={168}
+                          height={98}
                           facing={1}
                         />
-                      </div>
-                      <div className="space-y-1 text-[11px]">
-                        <div className="flex justify-between">
-                          <span className="text-[#afa48f]">Fertility:</span>
-                          <span
-                            className={
-                              COLOR_CATALOG[sire.color].isSterile
-                                ? 'text-red-400 font-bold'
-                                : sire.breedingCooldownDays > 0
-                                ? 'text-amber-300'
-                                : 'text-emerald-400 font-bold'
-                            }
-                          >
-                            {COLOR_CATALOG[sire.color].isSterile
-                              ? 'Sterile'
-                              : sire.breedingCooldownDays > 0
-                              ? `Cooldown (${sire.breedingCooldownDays}d)`
-                              : 'Ready'}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-[#afa48f]">Catalysts:</span>
-                          <span className="font-mono text-sky-300">
-                            {sire.catalystGemDigested
-                              ? GEM_CATALOG[sire.catalystGemDigested].name
-                              : 'None'}{' '}
-                            · {sire.catalystIngotDigested ? 'Ingot ✓' : 'No Ingot'}
-                          </span>
-                        </div>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="h-28 flex items-center justify-center text-xs text-[#7a6f96]">
-                      No Sire Stationed
+                      ) : (
+                        <span className="text-xs text-[#9E927E]">No Sire</span>
+                      )}
                     </div>
-                  )}
-                </div>
-
-                {/* Center: Predicted Offspring Splice Preview */}
-                <div className="p-3 arcade-subpanel border-amber-400/70 space-y-2 flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <span className="font-arcade text-[9px] text-emerald-300 uppercase">
-                        OFFSPRING
-                      </span>
-                      <span className="text-[10px] font-mono text-amber-300">
-                        {geneticsReport ? `${geneticsReport.incubationTurns}d Hatch` : ''}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[#f8f1dc] truncate mt-1">
-                      {predictedOffspringPreview?.name ?? 'Select Sire & Dam'}
-                    </p>
-                  </div>
-
-                  {predictedOffspringPreview ? (
-                    <div className="relative w-full h-28 arcade-screen-bezel overflow-hidden">
-                      <SandDragonSpriteStage
-                        dragon={predictedOffspringPreview}
-                        width={200}
-                        height={112}
-                        facing={1}
-                      />
-                    </div>
-                  ) : (
-                    <div className="h-28 flex items-center justify-center text-xs text-[#7a6f96]">
-                      Awaiting Parent Pair
-                    </div>
-                  )}
-
-                  <div className="space-y-1.5">
-                    {!breedValidation.valid && (
-                      <div className="text-[11px] text-red-400 leading-tight">
-                        {breedValidation.reason}
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      disabled={!breedValidation.valid}
-                      onClick={() => onBreedDragons(sire?.id ?? '', dam?.id ?? '')}
-                      className="w-full arcade-btn arcade-btn-gold py-2 text-[9px]"
+                    <div
+                      className="w-11/12 h-6 -mt-1 flex items-center justify-center"
+                      style={{
+                        borderRadius: '50%',
+                        background:
+                          'radial-gradient(ellipse at center, rgba(212, 155, 42, 0.25) 0%, rgba(11, 9, 8, 0.85) 75%)',
+                        border: '1.5px solid #D49B2A',
+                      }}
                     >
-                      Splice &amp; Lay Egg (30S)
-                    </button>
-                  </div>
-                </div>
-
-                {/* Dam Card */}
-                <div className="p-3 arcade-subpanel space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label
-                      htmlFor="dam-select"
-                      className="font-arcade text-[8px] text-sky-300 uppercase"
-                    >
-                      Dam (Parent B)
-                    </label>
-                    {dam && (
-                      <span className="text-[10px] font-mono text-[#afa48f]">
-                        Lv.{dam.level} · Scale {calculateDragonScale(dam.level)}x
+                      <span className="text-xs font-bold text-[#F4EDE0] truncate px-2">
+                        {sire ? sire.name : 'Unselected'}
                       </span>
-                    )}
+                    </div>
                   </div>
-                  <select
-                    id="dam-select"
-                    value={dam?.id ?? ''}
-                    onChange={(e) => setDamId(e.target.value)}
-                    className="w-full p-1.5 text-xs bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
-                  >
-                    {settlement.garrisonDragons.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name} ({getElementDisplayName(d.color, d.secondaryColor)}{' '}
-                        {BODY_CATALOG[d.body].name})
-                      </option>
-                    ))}
-                  </select>
 
-                  {dam ? (
-                    <>
-                      <div className="w-full h-28 arcade-screen-bezel overflow-hidden">
+                  {/* Central Offspring Splice Altar */}
+                  <div className="relative flex flex-col items-center justify-end h-42 pb-2 -translate-y-1">
+                    <div
+                      className="pointer-events-none absolute -top-6 inset-x-0 bottom-2"
+                      style={{
+                        background: spotlightTheme.coneGradient,
+                        clipPath: 'polygon(20% 0%, 80% 0%, 100% 100%, 0% 100%)',
+                      }}
+                    />
+                    <div className="relative z-20 flex items-center justify-between w-full px-2 mb-auto">
+                      <span className="px-2 py-0.5 text-[10px] dj-plate-notched border-[#FCE49C] text-[#FCE49C] font-bold">
+                        SPLICE ALTAR
+                      </span>
+                      {geneticsReport && (
+                        <span className="px-1.5 py-0.5 text-[10px] dj-plate-notched text-[#E6C985] tabular-nums">
+                          {geneticsReport.incubationTurns}d Hatch
+                        </span>
+                      )}
+                    </div>
+                    <div className="relative z-20 w-full h-26 flex items-center justify-center">
+                      {predictedOffspringPreview ? (
+                        <SandDragonSpriteStage
+                          dragon={predictedOffspringPreview}
+                          width={168}
+                          height={98}
+                          facing={1}
+                          showBreathFx={true}
+                        />
+                      ) : (
+                        <span className="text-xs text-[#9E927E]">Awaiting Pair</span>
+                      )}
+                    </div>
+                    <div
+                      className="relative z-10 w-11/12 h-6 -mt-1 flex items-center justify-center"
+                      style={{
+                        borderRadius: '50%',
+                        background: spotlightTheme.ringFill,
+                        border: `2px solid ${spotlightTheme.ringBorder}`,
+                      }}
+                    >
+                      <span className="text-xs font-bold text-[#FCE49C] truncate px-2">
+                        {predictedOffspringPreview?.name ?? 'Predicted Offspring'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Dam Perch */}
+                  <div className="relative flex flex-col items-center justify-end h-42 pb-2">
+                    <div className="flex items-center justify-between w-full px-2 mb-auto">
+                      <span className="px-2 py-0.5 text-[10px] dj-plate-notched text-[#E6C985] font-bold">
+                        DAM (B)
+                      </span>
+                      {dam && (
+                        <span className="text-[11px] text-[#FCE49C] tabular-nums">
+                          Lv.{dam.level} ({calculateDragonScale(dam.level)}x)
+                        </span>
+                      )}
+                    </div>
+                    <div className="w-full h-26 flex items-center justify-center">
+                      {dam ? (
                         <SandDragonSpriteStage
                           dragon={dam}
-                          width={200}
-                          height={112}
+                          width={168}
+                          height={98}
                           facing={-1}
                         />
-                      </div>
-                      <div className="space-y-1 text-[11px]">
-                        <div className="flex justify-between">
-                          <span className="text-[#afa48f]">Fertility Status:</span>
-                          <span
-                            className={
-                              COLOR_CATALOG[dam.color].isSterile
-                                ? 'text-rose-400 font-bold'
-                                : dam.breedingCooldownDays > 0
-                                ? 'text-amber-300'
-                                : 'text-emerald-400 font-bold'
-                            }
-                          >
-                            {COLOR_CATALOG[dam.color].isSterile
-                              ? 'Sterile'
-                              : dam.breedingCooldownDays > 0
-                              ? `Cooldown (${dam.breedingCooldownDays}d)`
-                              : 'Fertile & Ready'}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-[#afa48f]">Catalysts Digested:</span>
-                          <span className="font-mono text-sky-300">
-                            {dam.catalystGemDigested
-                              ? GEM_CATALOG[dam.catalystGemDigested].name
-                              : 'No Gem'}{' '}
-                            · {dam.catalystIngotDigested ? 'Ingot ✓' : 'No Ingot'}
-                          </span>
-                        </div>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="h-28 flex items-center justify-center text-xs text-[#afa48f]">
-                      No Dam Stationed
+                      ) : (
+                        <span className="text-xs text-[#9E927E]">No Dam</span>
+                      )}
                     </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Pre-Breeding Catalyst Feeder Bar */}
-              {sire && dam && (
-                <div className="p-3 arcade-subpanel flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <div>
-                    <span className="font-arcade text-[8px] text-amber-300 uppercase block">
-                      MUTATION CATALYST FEEDER
-                    </span>
-                    <span className="text-[#afa48f] block mt-0.5">
-                      Digesting a Magic Gem biases offspring color by 40%. Both parents digesting Bronze Ingots unlocks Metal Dragon (30–50%).
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      aria-label="Select Catalyst Gem to Feed"
-                      value={catalystGemFeed}
-                      onChange={(e) => setCatalystGemFeed(e.target.value as GemSlotId)}
-                      className="p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-xs text-[#f8f1dc]"
-                    >
-                      {Object.values(GEM_CATALOG).map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {g.name} (Stock: {settlement.treasury.gems[g.id]}) →{' '}
-                          {COLOR_CATALOG[g.colorLink].name}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      disabled={settlement.treasury.gems[catalystGemFeed] < 1}
-                      onClick={() => onFeedFromStores(sire.id, catalystGemFeed)}
-                      className="arcade-btn arcade-btn-gold px-2.5 py-1.5 text-[8px]"
-                    >
-                      Feed Gem Sire
-                    </button>
-                    <button
-                      type="button"
-                      disabled={settlement.treasury.bronzeIngots < 1}
-                      onClick={() => onFeedFromStores(sire.id, 'INGOT')}
-                      className="arcade-btn arcade-btn-stone px-2.5 py-1.5 text-[8px]"
-                    >
-                      Ingot Sire ({settlement.treasury.bronzeIngots})
-                    </button>
-                    <button
-                      type="button"
-                      disabled={settlement.treasury.bronzeIngots < 1}
-                      onClick={() => onFeedFromStores(dam.id, 'INGOT')}
-                      className="arcade-btn arcade-btn-stone px-2.5 py-1.5 text-[8px]"
-                    >
-                      Ingot Dam ({settlement.treasury.bronzeIngots})
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Full 4-Axis Genetic Comparison & Mendelian Probability Matrix */}
-              {sire && dam && geneticsReport && (
-                <div className="p-3.5 arcade-subpanel space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#3a2f59] pb-2">
-                    <h3 className="font-arcade text-[9px] text-emerald-300 uppercase">
-                      4-AXIS GENETIC LOCUS MATRIX
-                    </h3>
-                    <span className="text-[11px] font-mono text-[#afa48f]">
-                      Dormant: {geneticsReport.mutationCatalysts.dormantAwakenPct}% ·
-                      Tiger: {geneticsReport.mutationCatalysts.tigerStripePct}% ·
-                      Star Void: {geneticsReport.mutationCatalysts.starVoidPct}% ·
-                      Metal: {geneticsReport.mutationCatalysts.metalDragonPct}%
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-4 gap-3 text-xs">
-                    {/* Axis X: Body Chassis */}
-                    <div className="p-2.5 bg-[#0d0a1a] border-2 border-[#3a2f59] space-y-1.5">
-                      <span className="font-arcade text-[7px] text-amber-300 uppercase block">
-                        Axis X · Body
-                      </span>
-                      <div className="text-[11px] text-[#d4c8ae]">
-                        <div>
-                          Sire: <strong className="text-[#f8f1dc]">{BODY_CATALOG[sire.body].name}</strong>
-                        </div>
-                        <div>
-                          Dam: <strong className="text-[#f8f1dc]">{BODY_CATALOG[dam.body].name}</strong>
-                        </div>
-                      </div>
-                      <div className="pt-1 border-t border-[#2b2345] space-y-1">
-                        {geneticsReport.bodyOdds.map((o) => (
-                          <div key={o.id} className="flex items-center justify-between font-mono text-[11px]">
-                            <span className="text-[#f8f1dc] truncate">{o.label}</span>
-                            <span className="text-emerald-400 font-bold">{o.pct}%</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Axis Y: Element / Mutation */}
-                    <div className="p-2.5 bg-[#0d0a1a] border-2 border-[#3a2f59] space-y-1.5">
-                      <span className="font-arcade text-[7px] text-amber-300 uppercase block">
-                        Axis Y · Element
-                      </span>
-                      <div className="text-[11px] text-[#d4c8ae]">
-                        <div>
-                          Sire:{' '}
-                          <strong className="text-[#f8f1dc]">
-                            {getElementDisplayName(sire.color, sire.secondaryColor)}
-                          </strong>{' '}
-                          (Dormant Element: {COLOR_CATALOG[sire.dormantColor].name})
-                        </div>
-                        <div>
-                          Dam:{' '}
-                          <strong className="text-[#f8f1dc]">
-                            {getElementDisplayName(dam.color, dam.secondaryColor)}
-                          </strong>{' '}
-                          (Dormant Element: {COLOR_CATALOG[dam.dormantColor].name})
-                        </div>
-                        {geneticsReport.dualComboTag && (
-                          <div className="text-amber-300 font-semibold mt-0.5">
-                            Dual Combo: {geneticsReport.dualComboTag}
-                          </div>
-                        )}
-                      </div>
-                      <div className="pt-1 border-t border-[#2b2345] space-y-1">
-                        {geneticsReport.colorOdds.map((o) => (
-                          <div key={o.id} className="flex items-center justify-between font-mono text-[11px]">
-                            <span className="text-[#f8f1dc] truncate">{o.label}</span>
-                            <span className="text-emerald-400 font-bold">{o.pct}%</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Axis Z: Head & Breath Weapon Shape */}
-                    <div className="p-2.5 bg-[#0d0a1a] border-2 border-[#3a2f59] space-y-1.5">
-                      <span className="font-arcade text-[7px] text-amber-300 uppercase block">
-                        Axis Z · Head
-                      </span>
-                      <div className="text-[11px] text-[#d4c8ae]">
-                        <div>
-                          Sire: <strong className="text-[#f8f1dc]">{HEAD_CATALOG[sire.head].name}</strong> (
-                          {HEAD_CATALOG[sire.head].breathShape})
-                        </div>
-                        <div>
-                          Dam: <strong className="text-[#f8f1dc]">{HEAD_CATALOG[dam.head].name}</strong> (
-                          {HEAD_CATALOG[dam.head].breathShape})
-                        </div>
-                      </div>
-                      <div className="pt-1 border-t border-[#2b2345] space-y-1">
-                        {geneticsReport.headOdds.map((o) => (
-                          <div key={o.id} className="flex items-center justify-between font-mono text-[11px]">
-                            <span className="text-[#f8f1dc]">
-                              {o.id} ({HEAD_CATALOG[o.id as DragonEntity['head']].breathShape})
-                            </span>
-                            <span className="text-emerald-400 font-bold">{o.pct}%</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Axis W: Propulsion & Dormant Wake */}
-                    <div className="p-2.5 bg-[#0d0a1a] border-2 border-[#3a2f59] space-y-1.5">
-                      <span className="font-arcade text-[7px] text-amber-300 uppercase block">
-                        Axis W · Wings
-                      </span>
-                      <div className="text-[11px] text-[#d4c8ae]">
-                        <div>
-                          Sire: <strong className="text-[#f8f1dc]">{PROPULSION_CATALOG[sire.propulsion].name}</strong> (Dormant:{' '}
-                          {PROPULSION_CATALOG[sire.dormantPropulsion].name})
-                        </div>
-                        <div>
-                          Dam: <strong className="text-[#f8f1dc]">{PROPULSION_CATALOG[dam.propulsion].name}</strong> (Dormant:{' '}
-                          {PROPULSION_CATALOG[dam.dormantPropulsion].name})
-                        </div>
-                      </div>
-                      <div className="pt-1 border-t border-[#2b2345] space-y-1">
-                        {geneticsReport.propulsionOdds.map((o) => (
-                          <div key={o.id} className="flex items-center justify-between font-mono text-[11px]">
-                            <span className="text-[#f8f1dc] truncate">
-                              {o.id} ({PROPULSION_CATALOG[o.id as DragonEntity['propulsion']].name})
-                            </span>
-                            <span className="text-emerald-400 font-bold">{o.pct}%</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Right 4 Columns: Incubating Eggs with Live Sand+PixelFX Egg Sprites + Crypt Remains & Necromancy */}
-          <div className="col-span-4 space-y-4">
-            {/* Hatchery Incubating Eggs */}
-            <div className="p-4 arcade-panel space-y-3">
-              <div className="flex items-center justify-between border-b border-[#3a2f59] pb-2">
-                <div>
-                  <h2 className="font-arcade text-[10px] text-amber-300 uppercase">
-                    HATCHERY NESTS
-                  </h2>
-                  <span className="text-xs text-[#afa48f] block mt-0.5">
-                    Incubating dragon eggs ready to join your roster.
-                  </span>
-                </div>
-                <span className="text-xs font-mono font-bold text-amber-300">
-                  {settlement.hatcheryEggs.length}/{spec.maxEggs}
-                </span>
-              </div>
-
-              {settlement.hatcheryEggs.length === 0 ? (
-                <div className="p-3 arcade-subpanel text-xs text-[#afa48f]">
-                  No eggs currently incubating. Splice a fertile Sire &amp; Dam pair to lay an egg.
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {settlement.hatcheryEggs.map((egg) => (
                     <div
-                      key={egg.id}
-                      className="p-3 arcade-subpanel border-amber-500/50 flex items-center gap-3"
+                      className="w-11/12 h-6 -mt-1 flex items-center justify-center"
+                      style={{
+                        borderRadius: '50%',
+                        background:
+                          'radial-gradient(ellipse at center, rgba(30, 78, 92, 0.35) 0%, rgba(11, 9, 8, 0.85) 75%)',
+                        border: '1.5px solid #5298AD',
+                      }}
                     >
-                      <div className="w-24 h-18 arcade-screen-bezel overflow-hidden shrink-0">
-                        <SandEggSpriteStage
-                          color={egg.offspringTemplate.color}
-                          secondaryColor={egg.offspringTemplate.secondaryColor}
-                          turnsRemaining={egg.turnsRemaining}
-                          width={96}
-                          height={72}
-                        />
-                      </div>
-                      <div className="flex-1 min-w-0 text-xs space-y-0.5">
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-amber-200 truncate">
-                            {egg.offspringTemplate.name} Egg
-                          </span>
-                          <span className="px-1.5 py-0.5 font-mono text-[11px] font-bold text-emerald-300 bg-[#0b2416] border border-emerald-500/50">
-                            {egg.turnsRemaining}d
-                          </span>
-                        </div>
-                        <span className="text-[#afa48f] block">
-                          Parents: {egg.sireName} × {egg.damName}
-                        </span>
-                        <span className="text-[11px] font-mono text-[#d4c8ae] block">
-                          {egg.offspringTemplate.body} · {egg.offspringTemplate.color} ·{' '}
-                          {egg.offspringTemplate.head} · {egg.offspringTemplate.propulsion}
-                        </span>
-                      </div>
+                      <span className="text-xs font-bold text-[#F4EDE0] truncate px-2">
+                        {dam ? dam.name : 'Unselected'}
+                      </span>
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Lair Crypt & Four-Way Bone Fate Necromancy */}
-            <div className="p-4 arcade-panel space-y-3">
-              <div className="flex items-center justify-between gap-3 border-b border-[#3a2f59] pb-2">
-                <div>
-                  <h2 className="font-arcade text-[10px] text-purple-300 uppercase">
-                    CRYPT OSSUARY
-                  </h2>
-                  <span className="text-xs font-mono text-[#afa48f] block mt-0.5">
-                    Bulk Bone: {settlement.treasury.bulkDragonBone} · Dark Gems:{' '}
-                    {settlement.treasury.gems['GEM-06']}
-                  </span>
-                </div>
-                <div className="w-20 h-13 arcade-screen-bezel overflow-hidden shrink-0">
-                  <PixelFxStage
-                    effectId="shadow/necro-skulls"
-                    pixelWidth={96}
-                    pixelHeight={60}
-                  />
+                  </div>
                 </div>
               </div>
 
-              <div className="space-y-2">
-                {settlement.cryptRemains.length === 0 ? (
-                  <p className="text-xs text-[#afa48f]">
-                    No Intact Remains stored. Slay living rival dragons and swallow their bones to reanimate, break down for Bulk Bone, or consecrate/desecrate at Planar POIs.
-                  </p>
-                ) : (
-                  settlement.cryptRemains.map((rem: IntactRemains) => (
-                    <div
-                      key={rem.id}
-                      className="p-2.5 arcade-subpanel space-y-2 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <div className="w-12 h-10 arcade-screen-bezel overflow-hidden shrink-0">
+              {/* LOWER BASALT TIER: 4 Incubating Egg & Ossuary Pedestals */}
+              <div className="relative pt-1 pb-3 px-5">
+                <div
+                  className="pointer-events-none absolute inset-x-3 bottom-0 h-13"
+                  style={{
+                    clipPath:
+                      'polygon(3% 0%, 97% 0%, 100% 42%, 96% 100%, 4% 100%, 0% 42%)',
+                    background:
+                      'linear-gradient(180deg, #211C18 0%, #14110F 55%, #090807 100%)',
+                    borderTop: '1.5px solid #8C6216',
+                    boxShadow: '0 8px 16px rgba(7, 6, 5, 0.95)',
+                  }}
+                />
+                <div className="relative z-10 grid grid-cols-4 gap-2.5">
+                  {Array.from({ length: 4 }).map((_, pedIdx) => {
+                    const egg = settlement.hatcheryEggs[pedIdx];
+                    const rem = !egg
+                      ? settlement.cryptRemains[pedIdx - settlement.hatcheryEggs.length]
+                      : undefined;
+                    return (
+                      <div
+                        key={`hatchery-pedestal-${pedIdx}`}
+                        className="relative flex flex-col items-center justify-end h-28 pt-1 pb-1.5"
+                      >
+                        <div className="flex items-center justify-between w-full px-1.5 mb-auto">
+                          <span className="px-1.5 py-0.5 text-[9px] dj-plate-notched text-[#E6C985]">
+                            {egg ? 'EGG NEST' : rem ? 'RELIQUARY' : `NEST ${pedIdx + 1}`}
+                          </span>
+                          {egg && (
+                            <span className="px-1.5 py-0.5 text-[9px] dj-plate-notched text-[#FCE49C] tabular-nums">
+                              {egg.turnsRemaining}d
+                            </span>
+                          )}
+                        </div>
+                        <div className="w-full h-16 flex items-center justify-center">
+                          {egg ? (
+                            <SandEggSpriteStage
+                              color={egg.offspringTemplate.color}
+                              secondaryColor={egg.offspringTemplate.secondaryColor}
+                              turnsRemaining={egg.turnsRemaining}
+                              width={88}
+                              height={62}
+                            />
+                          ) : rem ? (
                             <SandResourceSpriteStage
                               item={{
                                 id: rem.id,
@@ -1540,822 +1060,1476 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                                 name: rem.dragonName,
                                 weight: rem.weight,
                               }}
-                              width={56}
-                              height={44}
+                              width={72}
+                              height={54}
                             />
-                          </div>
-                          <div className="min-w-0">
-                            <span className="font-bold text-[#f8f1dc] block truncate">
-                              {rem.dragonName} (Lv.{rem.level} {BODY_CATALOG[rem.body].name})
+                          ) : (
+                            <span className="dj-header-label text-[9px] text-[#9E927E]/55">
+                              OPEN PEDESTAL
                             </span>
-                            <span className="text-[11px] font-mono text-[#afa48f]">
-                              {rem.body} · {rem.head} · {rem.propulsion} · {rem.weight}wt
-                            </span>
-                          </div>
+                          )}
+                        </div>
+                        <div
+                          className="w-11/12 h-5 -mt-1 flex items-center justify-center"
+                          style={{
+                            borderRadius: '50%',
+                            background:
+                              'radial-gradient(ellipse at center, rgba(11, 9, 8, 0.85) 0%, rgba(25, 22, 19, 0.45) 70%, transparent 100%)',
+                            border: egg || rem ? '1.5px solid #D49B2A' : '1px dashed #3A3530',
+                          }}
+                        >
+                          <span className="text-[10px] text-[#F4EDE0] truncate px-1.5">
+                            {egg
+                              ? egg.offspringTemplate.name
+                              : rem
+                              ? `${rem.dragonName} Bones`
+                              : 'Empty'}
+                          </span>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={
-                            settlement.treasury.gems['GEM-06'] < 1 ||
-                            settlement.garrisonDragons.length >= spec.maxDragons
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ---------------------------------------------------------------
+              TAB 3 STAGE: Stepped Basalt Royal Pavilion & Armory Dais
+             --------------------------------------------------------------- */}
+          {activeTab === 'TAB_DYNASTY_FORGE_INVENTORY' && (
+            <div className="relative z-10 flex-1 flex flex-col justify-center gap-3 my-1 min-h-0">
+              {/* UPPER BASALT TIER: Selected Rider Perch × Bonded Dragon Mount × Anvil VFX */}
+              <div className="relative pt-2 pb-4 px-3">
+                <div
+                  className="pointer-events-none absolute inset-x-1 bottom-0 h-16"
+                  style={{
+                    clipPath:
+                      'polygon(4% 0%, 96% 0%, 100% 38%, 95% 100%, 5% 100%, 0% 38%)',
+                    background:
+                      'linear-gradient(180deg, #27221E 0%, #181512 52%, #0D0B09 100%)',
+                    borderTop: '2px solid #8C6216',
+                    boxShadow: '0 8px 18px rgba(7, 6, 5, 0.92)',
+                  }}
+                />
+                <div className="relative z-10 grid grid-cols-3 gap-3">
+                  {/* Sovereign Knight / Recipient Portrait Perch */}
+                  <div className="relative flex flex-col items-center justify-end h-42 pb-2">
+                    <div className="flex items-center justify-between w-full px-2 mb-auto">
+                      <span className="px-2 py-0.5 text-[10px] dj-plate-notched text-[#FCE49C] font-bold">
+                        ARMORY RECIPIENT
+                      </span>
+                    </div>
+                    <div className="w-28 h-24 dj-inset overflow-hidden flex items-center justify-center">
+                      <SandRoyalPortraitStage
+                        royal={
+                          forgeRecipientId !== 'KNIGHT'
+                            ? settlement.royalCourt.find((r) => r.id === forgeRecipientId)
+                            : undefined
+                        }
+                        loadout={activeRecipientLoadout}
+                        bannerHex={playerFaction.bannerHex}
+                        width={112}
+                        height={92}
+                      />
+                    </div>
+                    <div
+                      className="w-11/12 h-6 mt-1 flex items-center justify-center"
+                      style={{
+                        borderRadius: '50%',
+                        background: spotlightTheme.ringFill,
+                        border: '1.5px solid #D49B2A',
+                      }}
+                    >
+                      <span className="text-xs font-bold text-[#F4EDE0] truncate px-2">
+                        {forgeRecipientId === 'KNIGHT'
+                          ? playerFaction.knight.name
+                          : settlement.royalCourt.find((r) => r.id === forgeRecipientId)?.name ??
+                            playerFaction.knight.name}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Active Dragon Mount Perch */}
+                  <div className="relative flex flex-col items-center justify-end h-42 pb-2 -translate-y-1">
+                    <div className="flex items-center justify-between w-full px-2 mb-auto">
+                      <span className="px-2 py-0.5 text-[10px] dj-plate-notched text-[#E6C985] font-bold">
+                        STATIONED MOUNT
+                      </span>
+                    </div>
+                    <div className="w-full h-26 flex items-center justify-center">
+                      {activeDragon ? (
+                        <SandDragonSpriteStage
+                          dragon={activeDragon}
+                          loadout={activeRecipientLoadout}
+                          width={168}
+                          height={98}
+                          showBreathFx={true}
+                        />
+                      ) : (
+                        <span className="text-xs text-[#9E927E]">No Mount</span>
+                      )}
+                    </div>
+                    <div
+                      className="w-11/12 h-6 -mt-1 flex items-center justify-center"
+                      style={{
+                        borderRadius: '50%',
+                        background: spotlightTheme.ringFill,
+                        border: `2px solid ${spotlightTheme.ringBorder}`,
+                      }}
+                    >
+                      <span className="text-xs font-bold text-[#FCE49C] truncate px-2">
+                        {activeDragon ? activeDragon.name : 'No Garrison Dragon'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Forge Weapon & Relic Anvil Stage */}
+                  <div className="relative flex flex-col items-center justify-end h-42 pb-2">
+                    <div className="flex items-center justify-between w-full px-2 mb-auto">
+                      <span className="px-2 py-0.5 text-[10px] dj-plate-notched text-[#E6C985] font-bold">
+                        FORGE ANVIL
+                      </span>
+                    </div>
+                    <div className="w-32 h-24 dj-inset overflow-hidden">
+                      <PixelFxStage
+                        effectId={WEAPON_PIXELFX[forgeRightWeapon]}
+                        secondaryEffectId={LEFT_HAND_PIXELFX[forgeLeftForm]}
+                        pixelWidth={128}
+                        pixelHeight={92}
+                        triggerKey={forgeReplayKey}
+                      />
+                    </div>
+                    <div
+                      className="w-11/12 h-6 mt-1 flex items-center justify-center"
+                      style={{
+                        borderRadius: '50%',
+                        background:
+                          'radial-gradient(ellipse at center, rgba(217, 68, 38, 0.35) 0%, rgba(11, 9, 8, 0.85) 75%)',
+                        border: '1.5px solid #C85A49',
+                      }}
+                    >
+                      <span className="text-xs font-bold text-[#F4EDE0] truncate px-2">
+                        {MATERIAL_CATALOG[forgeRightMaterial].name}{' '}
+                        {WEAPON_CATALOG[forgeRightWeapon].name}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* LOWER BASALT TIER: 4 Royal Court & Hostage Dungeon Perches */}
+              <div className="relative pt-1 pb-3 px-5">
+                <div
+                  className="pointer-events-none absolute inset-x-3 bottom-0 h-13"
+                  style={{
+                    clipPath:
+                      'polygon(3% 0%, 97% 0%, 100% 42%, 96% 100%, 4% 100%, 0% 42%)',
+                    background:
+                      'linear-gradient(180deg, #211C18 0%, #14110F 55%, #090807 100%)',
+                    borderTop: '1.5px solid #8C6216',
+                    boxShadow: '0 8px 16px rgba(7, 6, 5, 0.95)',
+                  }}
+                />
+                <div className="relative z-10 grid grid-cols-4 gap-2.5">
+                  {Array.from({ length: 4 }).map((_, pIdx) => {
+                    const royal = settlement.royalCourt[pIdx];
+                    const hostage = !royal
+                      ? settlement.hostages[pIdx - settlement.royalCourt.length]
+                      : undefined;
+                    const person = royal ?? hostage;
+                    const isCaptive = Boolean(hostage);
+
+                    return (
+                      <div
+                        key={`court-perch-${pIdx}`}
+                        onClick={() => {
+                          if (royal && royal.rank !== 'BIO-02') {
+                            setForgeRecipientId(royal.id);
+                            if (!royal.bondedDragonId) setBondRoyalId(royal.id);
                           }
-                          onClick={() => onReanimateIntactRemains(rem.id)}
-                          className="arcade-btn arcade-btn-violet px-2.5 py-1 text-[8px]"
+                        }}
+                        className="relative flex flex-col items-center justify-end h-28 pt-1 pb-1.5 cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between w-full px-1.5 mb-auto">
+                          <span
+                            className={`px-1.5 py-0.5 text-[9px] dj-plate-notched ${
+                              isCaptive ? 'text-[#E07A6A]' : 'text-[#E6C985]'
+                            }`}
+                          >
+                            {royal ? 'COURT' : hostage ? 'CAPTIVE' : `COURT ${pIdx + 1}`}
+                          </span>
+                        </div>
+                        <div className="w-18 h-14 dj-inset overflow-hidden flex items-center justify-center">
+                          {person ? (
+                            <SandRoyalPortraitStage
+                              royal={person}
+                              loadout={person.loadout}
+                              isHostage={isCaptive}
+                              bannerHex={
+                                isCaptive
+                                  ? FACTION_TEMPLATES[person.originFactionId]?.bannerHex ?? '#9E3328'
+                                  : playerFaction.bannerHex
+                              }
+                              width={76}
+                              height={58}
+                            />
+                          ) : (
+                            <span className="dj-header-label text-[9px] text-[#9E927E]/55">
+                              VACANT
+                            </span>
+                          )}
+                        </div>
+                        <div
+                          className="w-11/12 h-5 mt-0.5 flex items-center justify-center"
+                          style={{
+                            borderRadius: '50%',
+                            background:
+                              'radial-gradient(ellipse at center, rgba(11, 9, 8, 0.85) 0%, rgba(25, 22, 19, 0.45) 70%, transparent 100%)',
+                            border: person ? '1.5px solid #D49B2A' : '1px dashed #3A3530',
+                          }}
                         >
-                          Reanimate (1 Gem)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onBreakDownIntactRemains(rem.id)}
-                          className="arcade-btn arcade-btn-stone px-2.5 py-1 text-[8px] text-amber-200"
-                        >
-                          +{rem.level * 2} Bone
-                        </button>
+                          <span className="text-[10px] text-[#F4EDE0] truncate px-1.5">
+                            {person ? person.name : 'Unoccupied'}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Bottom-Left Stage Action Bar (Unicorn Overlord Tactile Prompt Strip) */}
+          <div className="relative z-10 flex items-center justify-between gap-2 px-3 py-2 dj-panel-iron">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (onOpenMatrixInspector) {
+                    onOpenMatrixInspector();
+                  } else {
+                    setActiveTab('TAB_BREEDING_GENETICS');
+                  }
+                }}
+                className="dj-pennant-spear dj-pennant-brass text-xs"
+              >
+                <span className="dj-diamond-tag !w-4 !h-4 !text-[9px]">X</span>
+                <span>Edit</span>
+              </button>
+
+              {activeDragon && (
+                <>
+                  <button
+                    type="button"
+                    disabled={effectiveSlotIdx === 0}
+                    onClick={() => {
+                      onReorderGarrisonSlot(activeDragon.id, 'UP');
+                      setSelectedSlotIdx(Math.max(0, effectiveSlotIdx - 1));
+                    }}
+                    className="dj-pennant-spear dj-pennant-slate text-xs"
+                  >
+                    <span>↑ Wave Up</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={effectiveSlotIdx >= settlement.garrisonDragons.length - 1}
+                    onClick={() => {
+                      onReorderGarrisonSlot(activeDragon.id, 'DOWN');
+                      setSelectedSlotIdx(
+                        Math.min(settlement.garrisonDragons.length - 1, effectiveSlotIdx + 1)
+                      );
+                    }}
+                    className="dj-pennant-spear dj-pennant-slate text-xs"
+                  >
+                    <span>↓ Reposition</span>
+                  </button>
+                </>
+              )}
+            </div>
+
+            <button
+              type="button"
+              disabled={settlement.garrisonDragons.length <= 1}
+              onClick={() => {
+                setSelectedWingmanIdx(null);
+                setSelectedSlotIdx(
+                  (effectiveSlotIdx + 1) % Math.max(1, settlement.garrisonDragons.length)
+                );
+              }}
+              className="dj-pennant-spear dj-pennant-sky text-xs"
+            >
+              <span className="dj-diamond-tag !w-4 !h-4 !text-[9px]">Y</span>
+              <span>Inspect Next</span>
+            </button>
+          </div>
+        </section>
+
+        {/* =================================================================
+            RIGHT ~52% CHAMFERED IRON & FORGED-GOLD LEDGERS
+           ================================================================= */}
+        <section
+          aria-label="Lair Command Ledgers"
+          className="col-span-6 flex flex-col gap-3 min-h-0 overflow-hidden"
+        >
+          {/* ===============================================================
+              TAB 1 LEDGERS: Upper-Right Unit Inspector & Belly Hoard + Lower-Right Sky Routes
+             =============================================================== */}
+          {activeTab === 'TAB_GARRISON_MONSTERS_FERRY' && (
+            <>
+              {/* UPPER-RIGHT: Unit Inspector & Belly Hoard */}
+              <div className="dj-panel p-3.5 flex flex-col gap-2.5 shrink-0">
+                {activeDragon ? (
+                  <>
+                    {/* Header: Recessed Pixel Portrait Alcove + Cinzel Title + Rider & Shard Pips */}
+                    <div className="flex items-start gap-3.5">
+                      <div className="relative w-28 h-20 dj-inset overflow-hidden shrink-0">
+                        <SandDragonSpriteStage
+                          dragon={activeDragon}
+                          loadout={activeRiderLoadout}
+                          width={120}
+                          height={82}
+                          showBreathFx={true}
+                          className="w-full h-full pixelated"
+                        />
+                        <span className="absolute top-1 left-1 px-1.5 py-0.5 text-[9px] dj-plate-notched text-[#FCE49C] font-bold">
+                          W{effectiveSlotIdx + 1}
+                        </span>
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h2 className="dj-title-crest text-base md:text-lg leading-tight truncate">
+                              {activeDragon.name.toUpperCase()} (Lv. {activeDragon.level})
+                            </h2>
+                            <p className="text-xs text-[#E6C985] truncate">
+                              {getElementDisplayName(
+                                activeDragon.color,
+                                activeDragon.secondaryColor
+                              )}{' '}
+                              ({BODY_CATALOG[activeDragon.body].name}) ·{' '}
+                              {HEAD_CATALOG[activeDragon.head].name} (
+                              {HEAD_CATALOG[activeDragon.head].breathShape})
+                            </p>
+                            <p className="text-xs text-[#F4EDE0] mt-0.5 truncate">
+                              Rider:{' '}
+                              <strong className="text-[#FCE49C]">
+                                {activeBondedRoyal
+                                  ? activeBondedRoyal.name
+                                  : effectiveSlotIdx === settlement.garrisonDragons.length - 1
+                                  ? `${playerFaction.knight.name} (Sovereign Knight)`
+                                  : 'Feral Wingman Mount'}
+                              </strong>
+                            </p>
+                          </div>
+
+                          {/* Faceted Shard Gem Pips & Store Feeding Action */}
+                          <div className="flex flex-col items-end gap-1.5 shrink-0">
+                            <div className="flex items-center gap-1" title="Growth & Catalyst Shards">
+                              {Array.from({ length: 5 }).map((_, pipIdx) => {
+                                const filled = pipIdx < Math.ceil(activeDragon.level / 2);
+                                return (
+                                  <span
+                                    key={`pip-${pipIdx}`}
+                                    className="w-2.5 h-2.5 inline-block"
+                                    style={{
+                                      clipPath: 'polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)',
+                                      backgroundColor: filled ? '#FCE49C' : '#23201E',
+                                      border: '1px solid #D49B2A',
+                                    }}
+                                  />
+                                );
+                              })}
+                            </div>
+
+                            {activeDragon.color === 'Y-M01' ? (
+                              <button
+                                type="button"
+                                disabled={settlement.treasury.bulkDragonBone < 1}
+                                onClick={() => onFeedFromStores(activeDragon.id, 'BONE')}
+                                className="dj-pennant-spear dj-pennant-brass text-[10px] !py-1"
+                              >
+                                Feed Bulk Bone (+25 XP)
+                              </button>
+                            ) : activeDragon.color === 'Y-M03' ? (
+                              <button
+                                type="button"
+                                disabled={settlement.treasury.bronzeIngots < 1}
+                                onClick={() => onFeedFromStores(activeDragon.id, 'INGOT')}
+                                className="dj-pennant-spear dj-pennant-brass text-[10px] !py-1"
+                              >
+                                Feed Ingot (+25 XP)
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={settlement.sheepCount < 1}
+                                onClick={() => onFeedFromStores(activeDragon.id, 'SHEEP')}
+                                className="dj-pennant-spear dj-pennant-brass text-[10px] !py-1"
+                              >
+                                Feed Live Sheep (+25 XP)
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Tabular Vitals Strip */}
+                        <div className="flex items-center gap-4 mt-1.5 pt-1.5 border-t border-[#3A3530] text-xs tabular-nums">
+                          <span>
+                            HP:{' '}
+                            <strong className="text-[#FCE49C]">
+                              {activeDragon.hp}/{activeDragon.maxHp}
+                            </strong>
+                          </span>
+                          <span>
+                            XP: <strong className="text-[#E6C985]">{activeDragon.xp}</strong>
+                          </span>
+                          <span>
+                            Sortie: <strong className="text-[#FCE49C]">{activeReturnRange}h</strong>
+                          </span>
+                          <span>
+                            2x Ferry: <strong className="text-[#87C4D8]">{activeFerryRange}h</strong>
+                          </span>
+                        </div>
                       </div>
                     </div>
-                  ))
+
+                    {/* BELLY HOARD (wt/cap wt) with Segmented Brass Ribcage/Chevron Weight Gauge */}
+                    <div className="pt-2 border-t border-[#3A3530] space-y-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="dj-header-label text-xs">
+                          BELLY HOARD ({activeStomachWt}/{activeStomachCap} wt)
+                        </span>
+
+                        {/* 12-Segment Brass Ribcage / Chevron Weight Gauge */}
+                        <div
+                          className="flex items-center gap-1 flex-1 max-w-xs"
+                          aria-label={`Belly Hoard Weight Gauge ${activeStomachWt} of ${activeStomachCap}`}
+                        >
+                          {Array.from({ length: 12 }).map((_, segIdx) => {
+                            const segThreshold = ((segIdx + 1) / 12) * activeStomachCap;
+                            const isFilled =
+                              activeStomachWt > 0 &&
+                              activeStomachWt >= segThreshold - activeStomachCap / 24;
+                            const isHeavy = segIdx >= 9 && isFilled;
+                            return (
+                              <div
+                                key={`rib-seg-${segIdx}`}
+                                className="h-3 flex-1"
+                                style={{
+                                  clipPath:
+                                    'polygon(0 0, calc(100% - 3px) 0, 100% 50%, calc(100% - 3px) 100%, 0 100%, 3px 50%)',
+                                  background: isHeavy
+                                    ? 'linear-gradient(180deg, #E06B3C 0%, #7A231D 100%)'
+                                    : isFilled
+                                    ? 'linear-gradient(180deg, #FCE49C 0%, #D49B2A 55%, #8C6216 100%)'
+                                    : '#171513',
+                                  border: '1px solid #452E0A',
+                                }}
+                              />
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Stored Belly Hoard Cargo Items as Chamfered Dark-Slate Plates + DIGEST / REGURGITATE Spear Pennants */}
+                      {activeDragon.stomachCargo.length === 0 ? (
+                        <div className="px-3 py-2 dj-plate-notched text-xs text-[#9E927E] flex items-center justify-between">
+                          <span>
+                            Belly Hoard empty — 0wt load penalty for maximum Return Sortie range.
+                          </span>
+                          <span className="text-[#E6C985] tabular-nums">0/{activeStomachCap} wt</span>
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                          {activeDragon.stomachCargo.map((item) => {
+                            const canDigest =
+                              item.kind === 'SHEEP' ||
+                              item.kind === 'ROAST_LAMB' ||
+                              item.kind === 'ROYAL' ||
+                              item.kind === 'GEM' ||
+                              (item.kind === 'METAL' && activeDragon.color === 'Y-M03');
+                            return (
+                              <div
+                                key={item.id}
+                                className="flex items-center justify-between gap-2 px-2.5 py-1.5 dj-plate-notched text-xs"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <div className="w-9 h-7 dj-inset overflow-hidden shrink-0">
+                                    <SandResourceSpriteStage
+                                      item={item}
+                                      width={44}
+                                      height={34}
+                                    />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <span className="font-bold text-[#F4EDE0] truncate block">
+                                      {item.name} ({item.weight}wt)
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {canDigest && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onDigestItem(activeDragon.id, item)}
+                                      className="dj-pennant-spear dj-pennant-ember text-[11px] !py-1"
+                                    >
+                                      {item.kind === 'ROYAL'
+                                        ? `DIGEST (+${calculateRoyalFeastXp(item.royal)} XP)`
+                                        : 'DIGEST'}
+                                    </button>
+                                  )}
+                                  {item.kind !== 'ROAST_LAMB' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onRegurgitateItem(activeDragon.id, item)}
+                                      className="dj-pennant-spear dj-pennant-sky text-[11px] !py-1"
+                                    >
+                                      {item.kind === 'DRAGON_EGG' ? 'INCUBATE' : 'REGURGITATE'}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="py-6 text-center text-sm text-[#9E927E]">
+                    No garrison dragons stationed at {settlement.name}. Hatch an egg, reanimate remains, or 2x Ferry a mount here.
+                  </div>
                 )}
               </div>
 
-              {/* Scratch-Built Skeleton Assembly */}
-              <div className="pt-2 border-t border-[#3a2f59] flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-mono">
-                  <span>Scratch Lv:</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={10}
-                    value={scratchLevel}
-                    onChange={(e) =>
-                      setScratchLevel(Math.max(1, Math.min(10, Number(e.target.value))))
-                    }
-                    className="w-14 p-1 bg-[#0d0a1a] border-2 border-[#453a63] text-center font-mono text-[#f8f1dc]"
-                  />
-                </div>
-                <button
-                  type="button"
-                  disabled={
-                    settlement.treasury.bulkDragonBone < scratchLevel * 4 ||
-                    settlement.treasury.gems['GEM-06'] < 1 ||
-                    settlement.garrisonDragons.length >= spec.maxDragons
-                  }
-                  onClick={() => onAssembleScratchSkeleton(scratchLevel)}
-                  className="arcade-btn arcade-btn-violet px-2.5 py-1.5 text-[8px]"
-                >
-                  Assemble ({scratchLevel * 4}B + 1G)
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =====================================================================
-          TAB 3: ROYAL CAPTIVES, FACTION DYNASTY, LEFT & RIGHT WEAPON CRAFTING & INVENTORY
-         ===================================================================== */}
-      {activeTab === 'TAB_DYNASTY_FORGE_INVENTORY' && (
-        <div className="grid flex-1 grid-cols-12 gap-5 p-5 overflow-y-auto">
-          {/* Column 1 (4 Cols): Faction Dynasty Leader, Royal Court & 1:1 Bonding + Hostage Dungeon Captives */}
-          <div className="col-span-4 space-y-4">
-            {/* Faction Dynasty & Royal Court */}
-            <div className="p-4 arcade-panel space-y-3">
-              <div className="flex items-center justify-between border-b border-[#3a2f59] pb-2">
-                <div>
-                  <h2 className="font-arcade text-[10px] text-amber-300 uppercase">
-                    ROYAL COURT &amp; BONDING
-                  </h2>
-                  <span className="text-xs text-[#afa48f] block mt-0.5">
-                    Court {settlement.royalCourt.length}/{spec.maxRoyals} · 1:1 Dragon-Bonding
-                  </span>
-                </div>
-              </div>
-
-              {/* Faction Leader Dragon Knight Card with Live Sand+PixelFX Portrait */}
-              <div className="p-3 arcade-subpanel border-amber-500/60 flex items-center gap-3">
-                <div className="w-20 h-16 arcade-screen-bezel overflow-hidden shrink-0">
-                  <SandRoyalPortraitStage
-                    loadout={playerFaction.knight.loadout}
-                    bannerHex={playerFaction.bannerHex}
-                    width={88}
-                    height={70}
-                  />
-                </div>
-                <div className="min-w-0 flex-1 text-xs space-y-0.5">
-                  <span className="font-arcade text-[7px] text-amber-300 uppercase block">
-                    Sovereign Dragon Knight
-                  </span>
-                  <span className="text-sm font-bold text-[#f8f1dc] block truncate">
-                    {playerFaction.knight.name}
-                  </span>
-                  <span className="text-[11px] text-[#afa48f] block">
-                    Right: {MATERIAL_CATALOG[playerFaction.knight.loadout.weaponMaterial].name}{' '}
-                    {WEAPON_CATALOG[playerFaction.knight.loadout.weapon].name} · Left:{' '}
-                    {playerFaction.knight.loadout.leftHandElement}{' '}
-                    {LEFT_HAND_CATALOG[playerFaction.knight.loadout.leftHandForm].name}
-                  </span>
-                  <span className="text-[11px] text-[#afa48f] block">
-                    Armour: {MATERIAL_CATALOG[playerFaction.knight.loadout.armourMaterial].name}{' '}
-                    {ARMOUR_CATALOG[playerFaction.knight.loadout.armour].name} ·{' '}
-                    {HELMET_CATALOG[playerFaction.knight.loadout.helmet].name}
-                  </span>
-                </div>
-              </div>
-
-              {/* Royal Court Members with Live Sand+PixelFX Portraits */}
-              <div className="space-y-2">
-                {settlement.royalCourt.map((royal: RoyalPerson) => {
-                  const bondedMount = settlement.garrisonDragons.find(
-                    (d) => d.id === royal.bondedDragonId
-                  );
-                  return (
-                    <div
-                      key={royal.id}
-                      className="p-2.5 arcade-subpanel flex items-center gap-3 text-xs"
-                    >
-                      <div className="w-18 h-14 arcade-screen-bezel overflow-hidden shrink-0">
-                        <SandRoyalPortraitStage
-                          royal={royal}
-                          loadout={royal.loadout}
-                          bannerHex={playerFaction.bannerHex}
-                          width={80}
-                          height={64}
-                        />
-                      </div>
-                      <div className="flex-1 min-w-0 space-y-0.5">
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-[#f8f1dc] truncate">
-                            {royal.name}
-                          </span>
-                          <span className="text-[10px] font-mono text-amber-300">
-                            {royal.rank === 'BIO-04'
-                              ? 'King/Queen'
-                              : royal.rank === 'BIO-03'
-                              ? 'Prince/Princess'
-                              : `Child (${royal.maturationDaysRemaining}d)`}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-sky-300">
-                          {bondedMount
-                            ? `Bonded Mount: ${bondedMount.name} (Lv.${bondedMount.level})`
-                            : 'Unbonded — Eligible for Arcane Gem Bonding'}
-                        </div>
-                        <div className="text-[10px] text-[#afa48f]">
-                          Gear: {MATERIAL_CATALOG[royal.loadout.weaponMaterial].name}{' '}
-                          {WEAPON_CATALOG[royal.loadout.weapon].name} &amp;{' '}
-                          {royal.loadout.leftHandElement}{' '}
-                          {LEFT_HAND_CATALOG[royal.loadout.leftHandForm].name}
-                        </div>
-                      </div>
+              {/* LOWER-RIGHT: SKY ROUTES LEDGER (Asymmetric Spear-Tipped Lance Pennants, Zero <select>) */}
+              <div className="dj-panel p-3.5 flex-1 flex flex-col justify-between min-h-0 overflow-hidden">
+                <div className="space-y-2 min-h-0 flex flex-col flex-1">
+                  <div className="flex items-center justify-between border-b border-[#3A3530] pb-1.5 shrink-0">
+                    <div>
+                      <h2 className="dj-header-label text-sm">SKY ROUTES</h2>
+                      <p className="text-xs text-[#9E927E]">
+                        Click a storm-teal lance pennant to 2x Ferry rebase or an ember-crimson pennant to launch a siege sortie.
+                      </p>
                     </div>
-                  );
-                })}
-              </div>
-
-              {/* 1:1 Dragon-Bonding Ritual Controls */}
-              <div className="pt-2 border-t border-[#3a2f59] space-y-2">
-                <div className="text-xs font-semibold text-[#f8f1dc]">
-                  Dragon-Bonding Ritual (1 Arcane Gem — Stock:{' '}
-                  {settlement.treasury.gems['GEM-07']})
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    aria-label="Select Royal to Bond"
-                    value={bondRoyalId}
-                    onChange={(e) => setBondRoyalId(e.target.value)}
-                    className="p-1.5 text-xs bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
-                  >
-                    {settlement.royalCourt
-                      .filter((r) => r.rank !== 'BIO-02' && !r.bondedDragonId)
-                      .map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name}
-                        </option>
-                      ))}
-                  </select>
-                  <select
-                    aria-label="Select Dragon to Bond"
-                    value={bondDragonId}
-                    onChange={(e) => setBondDragonId(e.target.value)}
-                    className="p-1.5 text-xs bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
-                  >
-                    {settlement.garrisonDragons
-                      .filter((d) => !d.bondedRoyalId)
-                      .map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.name}
-                        </option>
-                      ))}
-                  </select>
-                </div>
-                <button
-                  type="button"
-                  disabled={
-                    !bondRoyalId ||
-                    !bondDragonId ||
-                    settlement.treasury.gems['GEM-07'] < 1
-                  }
-                  onClick={() => onBondRoyalToDragon(bondRoyalId, bondDragonId, 'GEM-07')}
-                  className="w-full arcade-btn arcade-btn-cobalt py-2 text-[9px]"
-                >
-                  Bond Royal &amp; Mount (1 Gem)
-                </button>
-              </div>
-            </div>
-
-            {/* Hostage Dungeon & Royal Captives */}
-            <div className="p-4 arcade-panel-crimson space-y-3">
-              <div className="flex items-center justify-between border-b border-rose-500/30 pb-2">
-                <div>
-                  <h2 className="font-arcade text-[10px] text-rose-300 uppercase">
-                    HOSTAGE DUNGEON
-                  </h2>
-                  <span className="text-xs text-[#afa48f] block mt-0.5">
-                    Feed to Dragons for massive XP, Strip Regalia, Ransom for Silver, or Force-Wed.
-                  </span>
-                </div>
-                <span className="text-xs font-mono font-bold text-rose-300">
-                  {settlement.hostages.length}/{spec.maxHostages}
-                </span>
-              </div>
-
-              {settlement.hostages.length === 0 ? (
-                <div className="p-3 arcade-subpanel text-xs text-[#afa48f]">
-                  No captive Royals in Dungeon. Capture Castle Royal defenders in sorties and Regurgitate them into your Lair to feed to Dragons (+450–650 XP), ransom, strip regalia, or force-wed.
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {settlement.garrisonDragons.length > 0 && (
-                    <div className="flex items-center gap-2 p-2 arcade-subpanel border-amber-500/40 text-xs">
-                      <span className="font-arcade text-[7px] text-amber-300 uppercase whitespace-nowrap">
-                        FEED TO:
+                    {activeDragon && (
+                      <span className="px-2.5 py-0.5 text-xs dj-plate-notched text-[#FCE49C] tabular-nums">
+                        FERRY {activeFerryRange}H · SORTIE {activeReturnRange}H
                       </span>
-                      <select
-                        aria-label="Select Dragon to Feed Captive Royal"
-                        value={resolvedHostageFeedDragonId}
-                        onChange={(e) => setHostageFeedDragonId(e.target.value)}
-                        className="flex-1 p-1 bg-[#0d0a1a] border-2 border-[#453a63] text-xs text-[#f8f1dc]"
-                      >
-                        {settlement.garrisonDragons.map((d) => (
-                          <option key={d.id} value={d.id}>
-                            {d.name} (Lv {d.level} · {d.hp}/{d.maxHp} HP)
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                  {settlement.hostages.map((hostage) => {
-                    const feastXp = calculateRoyalFeastXp(hostage);
-                    return (
-                      <div
-                        key={hostage.id}
-                        className="p-2.5 arcade-subpanel border-rose-500/50 space-y-2 text-xs"
-                      >
-                        <div className="flex items-center gap-3">
-                          <div className="w-18 h-14 arcade-screen-bezel overflow-hidden shrink-0">
-                            <SandRoyalPortraitStage
-                              royal={hostage}
-                              loadout={hostage.loadout}
-                              isHostage={true}
-                              bannerHex={
-                                FACTION_TEMPLATES[hostage.originFactionId]?.bannerHex ?? '#ef4444'
-                              }
-                              width={80}
-                              height={64}
-                            />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center justify-between">
-                              <span className="font-bold text-[#f8f1dc] truncate">
-                                {hostage.name}
-                              </span>
-                              <span className="text-amber-300 font-mono text-[11px]">
-                                {hostage.hasTiara ? 'Wearing Tiara' : 'Stripped'}
-                              </span>
-                            </div>
-                            <span className="text-[11px] text-[#afa48f] block">
-                              Origin:{' '}
-                              {FACTION_TEMPLATES[hostage.originFactionId]?.name ??
-                                hostage.originFactionId}
-                            </span>
-                          </div>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {resolvedHostageFeedDragonId && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onFeedHostageToDragon(hostage.id, resolvedHostageFeedDragonId)
-                              }
-                              className="arcade-btn arcade-btn-crimson px-2.5 py-1 text-[8px]"
-                            >
-                              Feed Dragon (+{feastXp} XP)
-                            </button>
-                          )}
-                          {hostage.hasTiara && (
-                            <button
-                              type="button"
-                              onClick={() => onStripHostageRegalia(hostage.id)}
-                              className="arcade-btn arcade-btn-gold px-2.5 py-1 text-[8px]"
-                            >
-                              Strip (+5G)
-                            </button>
-                          )}
+                    )}
+                  </div>
+
+                  {/* Asymmetric Spear-Tipped Lance Pennant Destination List */}
+                  <div className="grid grid-cols-2 gap-2 overflow-y-auto pr-1 pt-0.5">
+                    {allSettlements
+                      .filter((dest) => dest.id !== settlement.id)
+                      .map((dest) => {
+                        const dist = calculateHexDistance(
+                          settlement.hexQ,
+                          settlement.hexR,
+                          dest.hexQ,
+                          dest.hexR
+                        );
+                        const destCap = LAIR_ARCHETYPE_CATALOG[dest.archetypeId].maxDragons;
+                        const isOwned = dest.ownerFactionId === 'PLAYER';
+                        const hasRoom = dest.garrisonDragons.length < destCap;
+                        const inRange = activeDragon
+                          ? isOwned
+                            ? dist <= activeFerryRange
+                            : dist <= activeReturnRange
+                          : false;
+                        const canAct =
+                          Boolean(activeDragon) &&
+                          !activeDragon?.hasFlownThisTurn &&
+                          inRange &&
+                          (isOwned ? hasRoom : true);
+
+                        return (
                           <button
+                            key={dest.id}
                             type="button"
-                            onClick={() => onRansomHostage(hostage.id)}
-                            className="arcade-btn arcade-btn-emerald px-2.5 py-1 text-[8px]"
-                          >
-                            Ransom (+120S)
-                          </button>
-                          {settlement.royalCourt.length > 0 && (
-                            <button
-                              type="button"
-                              disabled={settlement.treasury.silverCoins < 50}
-                              onClick={() =>
-                                onWedRoyals(settlement.royalCourt[0].id, hostage.id, true)
+                            disabled={!canAct}
+                            onClick={() => {
+                              if (!activeDragon) return;
+                              if (isOwned) {
+                                onFerryRebaseDragon(dest, activeDragon.id);
+                              } else if (onLaunchManualSortieToSettlement) {
+                                onLaunchManualSortieToSettlement(dest);
+                              } else {
+                                onClose();
                               }
-                              className="arcade-btn arcade-btn-sky px-2.5 py-1 text-[8px]"
-                            >
-                              Force-Wed (50S)
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Column 2 (4 Cols): Right-Hand Weapon & Armour Forge + Left-Hand Elemental Relic Forge */}
-          <div className="col-span-4 space-y-4">
-            {/* Forge Recipient Selector */}
-            <div className="p-3 arcade-panel flex items-center justify-between gap-3 text-xs">
-              <span className="font-arcade text-[8px] text-amber-300 uppercase whitespace-nowrap">
-                RECIPIENT:
-              </span>
-              <select
-                aria-label="Select Armory Recipient"
-                value={forgeRecipientId}
-                onChange={(e) => setForgeRecipientId(e.target.value)}
-                className="flex-1 p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-xs text-[#f8f1dc]"
-              >
-                <option value="KNIGHT">
-                  {playerFaction.knight.name} (Dragon Knight Leader)
-                </option>
-                {settlement.royalCourt
-                  .filter((r) => r.rank !== 'BIO-02')
-                  .map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name} (Dynasty Rider)
-                    </option>
-                  ))}
-              </select>
-            </div>
-
-            {/* Right-Hand Weapon & Armour Metallurgy Forge */}
-            <div className="p-4 arcade-panel space-y-3">
-              <div className="flex items-center justify-between gap-3 border-b border-[#3a2f59] pb-2">
-                <div>
-                  <h2 className="font-arcade text-[10px] text-amber-300 uppercase">
-                    WEAPON &amp; ARMOUR FORGE
-                  </h2>
-                  <span className="text-xs text-[#afa48f] block mt-0.5">
-                    {WEAPON_CATALOG[forgeRightWeapon].name} · {MATERIAL_CATALOG[forgeRightMaterial].name}
-                  </span>
-                </div>
-                <div className="w-26 h-16 arcade-screen-bezel overflow-hidden shrink-0">
-                  <PixelFxStage
-                    effectId={WEAPON_PIXELFX[forgeRightWeapon]}
-                    pixelWidth={128}
-                    pixelHeight={76}
-                    triggerKey={forgeReplayKey}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div>
-                  <label className="text-[#afa48f] block mb-1" htmlFor="forge-rh-weapon">
-                    Right-Hand Weapon
-                  </label>
-                  <select
-                    id="forge-rh-weapon"
-                    value={forgeRightWeapon}
-                    onChange={(e) => {
-                      setForgeRightWeapon(e.target.value as WeaponSlotId);
-                      setForgeReplayKey((k) => k + 1);
-                    }}
-                    className="w-full p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
-                  >
-                    {Object.values(WEAPON_CATALOG).map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.name} (Dmg {w.baseDamage} · Reach +{w.reachBonus})
-                      </option>
-                    ))}
-                  </select>
+                            }}
+                            className={`w-full dj-pennant-spear text-xs ${
+                              isOwned ? 'dj-pennant-sky' : 'dj-pennant-ember'
+                            }`}
+                          >
+                            <span className="truncate">
+                              {dest.name} ({dist}h)
+                            </span>
+                            <span className="text-[10px] text-[#FCE49C] tabular-nums shrink-0 pr-1">
+                              {isOwned
+                                ? `[FERRY ${dest.garrisonDragons.length}/${destCap}]`
+                                : `[SIEGE ${dest.garrisonDragons.length}W]`}
+                            </span>
+                          </button>
+                        );
+                      })}
+                  </div>
                 </div>
 
-                <div>
-                  <label className="text-[#afa48f] block mb-1" htmlFor="forge-rh-mat">
-                    Metallurgy / Bone Tier
-                  </label>
-                  <select
-                    id="forge-rh-mat"
-                    value={forgeRightMaterial}
-                    onChange={(e) => {
-                      setForgeRightMaterial(e.target.value as MaterialSlotId);
-                      setForgeReplayKey((k) => k + 1);
-                    }}
-                    className="w-full p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
-                  >
-                    {Object.values(MATERIAL_CATALOG).map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name} ({m.powerMultiplier}x Power · {m.weightMultiplier}x Wt)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-[#afa48f] block mb-1" htmlFor="forge-armour">
-                    Rider Armour
-                  </label>
-                  <select
-                    id="forge-armour"
-                    value={forgeArmour}
-                    onChange={(e) => setForgeArmour(e.target.value as ArmourSlotId)}
-                    className="w-full p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
-                  >
-                    {Object.values(ARMOUR_CATALOG).map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name} (+{a.poiseBonus} Poise · {a.baseWeight}wt)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-[#afa48f] block mb-1" htmlFor="forge-helmet">
-                    Helmet / Regalia
-                  </label>
-                  <select
-                    id="forge-helmet"
-                    value={forgeHelmet}
-                    onChange={(e) => setForgeHelmet(e.target.value as HelmetSlotId)}
-                    className="w-full p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
-                  >
-                    {Object.values(HELMET_CATALOG)
-                      .filter((h) => !h.isCrown)
-                      .map((h) => (
-                        <option key={h.id} value={h.id}>
-                          {h.name} (+{h.poiseBonus} Poise)
-                        </option>
-                      ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="p-2 arcade-subpanel text-[11px] text-[#d4c8ae] flex items-center justify-between">
-                <span>
-                  {WEAPON_CATALOG[forgeRightWeapon].description}
-                </span>
-                <span className="font-mono text-amber-300 shrink-0 ml-2">
-                  Stock: {getMaterialStock(forgeRightMaterial).count}{' '}
-                  {getMaterialStock(forgeRightMaterial).label}
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  onForgeRightHandWeapon(
-                    forgeRightWeapon,
-                    forgeRightMaterial,
-                    forgeArmour,
-                    forgeHelmet,
-                    forgeRecipientId
-                  );
-                  setForgeReplayKey((k) => k + 1);
-                }}
-                className="w-full arcade-btn arcade-btn-gold py-2 text-[9px]"
-              >
-                Forge &amp; Equip Right-Hand Gear
-              </button>
-            </div>
-
-            {/* Left-Hand Elemental Relic Forge */}
-            <div className="p-4 arcade-panel space-y-3">
-              <div className="flex items-center justify-between gap-3 border-b border-[#3a2f59] pb-2">
-                <div>
-                  <h2 className="font-arcade text-[10px] text-sky-300 uppercase">
-                    LEFT-HAND RELIC FORGE
-                  </h2>
-                  <span className="text-xs text-[#afa48f] block mt-0.5">
-                    {forgeLeftElement} {LEFT_HAND_CATALOG[forgeLeftForm].name}
-                  </span>
-                </div>
-                <div className="w-26 h-16 arcade-screen-bezel overflow-hidden shrink-0">
-                  <PixelFxStage
-                    effectId={LEFT_HAND_PIXELFX[forgeLeftForm]}
-                    pixelWidth={128}
-                    pixelHeight={76}
-                    triggerKey={forgeReplayKey}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 text-xs">
-                <div>
-                  <label className="text-[#afa48f] block mb-1" htmlFor="forge-lh-form">
-                    Relic Form
-                  </label>
-                  <select
-                    id="forge-lh-form"
-                    aria-label="Relic Form"
-                    value={forgeLeftForm}
-                    onChange={(e) => {
-                      setForgeLeftForm(e.target.value as LeftHandFormId);
-                      setForgeReplayKey((k) => k + 1);
-                    }}
-                    className="w-full p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
-                  >
-                    {Object.values(LEFT_HAND_CATALOG).map((lh) => (
-                      <option key={lh.id} value={lh.id}>
-                        {lh.name} ({lh.focusCost} FO)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="text-[#afa48f] block mb-1" htmlFor="forge-lh-elem">
-                    Gem Element
-                  </label>
-                  <select
-                    id="forge-lh-elem"
-                    aria-label="Gem Element"
-                    value={forgeLeftElement}
-                    onChange={(e) => {
-                      setForgeLeftElement(e.target.value as GemElement);
-                      setForgeReplayKey((k) => k + 1);
-                    }}
-                    className="w-full p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
-                  >
-                    {Object.values(GEM_CATALOG).map((g) => (
-                      <option key={g.id} value={g.element}>
-                        {formatGemElementLabel(g.element)} ({settlement.treasury.gems[g.id]})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="text-[#afa48f] block mb-1" htmlFor="forge-lh-mat">
-                    Frame Tier
-                  </label>
-                  <select
-                    id="forge-lh-mat"
-                    aria-label="Frame Material"
-                    value={forgeLeftMaterial}
-                    onChange={(e) => {
-                      setForgeLeftMaterial(e.target.value as MaterialSlotId);
-                      setForgeReplayKey((k) => k + 1);
-                    }}
-                    className="w-full p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
-                  >
-                    {Object.values(MATERIAL_CATALOG).map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name} ({m.weightMultiplier}x wt)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="p-2 arcade-subpanel text-[11px] text-[#d4c8ae]">
-                Requires 1 {formatGemElementLabel(forgeLeftElement)} Gem + {MATERIAL_CATALOG[forgeLeftMaterial].name}{' '}
-                Frame + 1{' '}
-                <strong>
-                  {INGREDIENT_CATALOG[LEFT_HAND_CATALOG[forgeLeftForm].secondaryIng].name}
-                </strong>{' '}
-                (Stock:{' '}
-                {
-                  settlement.treasury.ingredients[
-                    LEFT_HAND_CATALOG[forgeLeftForm].secondaryIng
-                  ]
-                }
-                )
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  onForgeLeftHandRelic(
-                    forgeLeftForm,
-                    forgeLeftElement,
-                    forgeLeftMaterial,
-                    forgeRecipientId
-                  );
-                  setForgeReplayKey((k) => k + 1);
-                }}
-                className="w-full arcade-btn arcade-btn-cobalt py-2 text-[9px]"
-              >
-                Forge &amp; Equip Left-Hand Relic
-              </button>
-            </div>
-          </div>
-
-          {/* Column 3 (4 Cols): Lair Treasury Inventory */}
-          <div className="col-span-4 space-y-4">
-            <div className="p-4 arcade-panel space-y-3">
-              <div className="flex items-center justify-between border-b border-[#3a2f59] pb-2">
-                <div>
-                  <h2 className="font-arcade text-[10px] text-amber-300 uppercase">
-                    TREASURY &amp; HOARD VAULT
-                  </h2>
-                  <p className="text-xs text-[#afa48f] mt-0.5">
-                    Metals, Elemental Gems, Pastured Sheep, Bulk Bone &amp; Sovereign Crowns.
-                  </p>
-                </div>
-              </div>
-
-              {/* 1. Invulnerable Metals (Coins & Ingots) + Pastured Sheep + Bulk Bone */}
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  {
-                    label: 'Bronze / Silver / Gold Coins',
-                    val: `${settlement.treasury.bronzeCoins}B / ${settlement.treasury.silverCoins}S / ${settlement.treasury.goldCoins}G`,
-                    item: {
-                      id: 'inv-coins',
-                      kind: 'METAL' as const,
-                      metalId: 'MET-03' as const,
-                      name: 'Treasury Coins',
-                      weight: 1,
-                      quantity: 1,
-                    },
-                  },
-                  {
-                    label: 'Bronze / Silver / Gold Ingots',
-                    val: `${settlement.treasury.bronzeIngots}B / ${settlement.treasury.silverIngots}S / ${settlement.treasury.goldIngots}G`,
-                    item: {
-                      id: 'inv-ingots',
-                      kind: 'METAL' as const,
-                      metalId: 'MET-05' as const,
-                      name: 'Forge Ingots',
-                      weight: 4,
-                      quantity: 1,
-                    },
-                  },
-                  {
-                    label: 'Pastured Live Wool Sheep',
-                    val: `${settlement.sheepCount} / ${spec.maxSheep} Pens`,
-                    item: {
-                      id: 'inv-sheep',
-                      kind: 'SHEEP' as const,
-                      name: 'Live Sheep',
-                      weight: 3 as const,
-                    },
-                  },
-                  {
-                    label: 'Ossuary Bulk Dragon Bone',
-                    val: `${settlement.treasury.bulkDragonBone} Units`,
-                    item: {
-                      id: 'inv-bone',
-                      kind: 'BULK_BONE' as const,
-                      name: 'Bulk Bone',
-                      weight: 2 as const,
-                      quantity: 1,
-                    },
-                  },
-                ].map((entry) => (
-                  <div
-                    key={entry.label}
-                    className="p-2 arcade-subpanel flex items-center gap-2.5 text-xs"
-                  >
-                    <div className="w-14 h-11 arcade-screen-bezel overflow-hidden shrink-0">
-                      <SandResourceSpriteStage
-                        item={entry.item}
-                        width={64}
-                        height={48}
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <span className="text-[11px] text-[#afa48f] block truncate">
-                        {entry.label}
-                      </span>
-                      <strong className="text-xs font-mono text-amber-300 block">
-                        {entry.val}
-                      </strong>
+                {/* Captured Wingman Wave Assignment Bar (if any wingmen are stationed) */}
+                {settlement.monsterDefenders.length > 0 && (
+                  <div className="pt-2 mt-2 border-t border-[#3A3530] flex items-center justify-between gap-2 shrink-0">
+                    <span className="dj-header-label text-xs truncate">
+                      WINGMAN WAVE:{' '}
+                      {
+                        (
+                          settlement.monsterDefenders[selectedWingmanIdx ?? 0] ??
+                          settlement.monsterDefenders[0]
+                        ).name
+                      }
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {([1, 2, 3, 4] as const).map((slot) => {
+                        const targetMon =
+                          settlement.monsterDefenders[selectedWingmanIdx ?? 0] ??
+                          settlement.monsterDefenders[0];
+                        return (
+                          <button
+                            key={`wing-wave-${slot}`}
+                            type="button"
+                            onClick={() => onAssignMonsterWaveSlot(targetMon.id, slot)}
+                            className={`px-2 py-0.5 text-xs dj-plate-notched cursor-pointer ${
+                              targetMon.assignedWaveSlot === slot
+                                ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                                : 'text-[#9E927E]'
+                            }`}
+                          >
+                            W{slot}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
-                ))}
+                )}
+              </div>
+            </>
+          )}
+
+          {/* ===============================================================
+              TAB 2 LEDGERS: Hatchery 4-Axis Genetic Locus Matrix & Crypt Ossuary
+             =============================================================== */}
+          {activeTab === 'TAB_BREEDING_GENETICS' && (
+            <>
+              {/* UPPER-RIGHT: Parent Pair Chamfered Selector Plates, Catalyst Feeder & 4-Axis Locus Matrix */}
+              <div className="dj-panel p-3.5 flex flex-col gap-2.5 shrink-0">
+                <div className="flex items-center justify-between border-b border-[#3A3530] pb-1.5">
+                  <div>
+                    <h2 className="dj-header-label text-sm">
+                      4-AXIS GENETIC LOCUS MATRIX &amp; CATALYSTS
+                    </h2>
+                    <p className="text-xs text-[#9E927E]">
+                      Select Sire and Dam via chamfered iron plates, feed Gem/Ingot catalysts, and splice offspring alleles.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!breedValidation.valid}
+                    onClick={() => onBreedDragons(sire?.id ?? '', dam?.id ?? '')}
+                    className="dj-pennant-spear dj-pennant-brass text-xs"
+                  >
+                    <span>SPLICE &amp; LAY EGG (30S)</span>
+                  </button>
+                </div>
+
+                {/* Sire & Dam Chamfered Iron Selector Strips (Zero <select>) */}
+                <div className="grid grid-cols-2 gap-2.5 text-xs">
+                  <div className="p-2 dj-panel-iron space-y-1">
+                    <span className="dj-header-label text-[11px] block">SIRE (PARENT A)</span>
+                    <div className="flex flex-wrap gap-1">
+                      {settlement.garrisonDragons.map((d) => (
+                        <button
+                          key={`sire-btn-${d.id}`}
+                          type="button"
+                          onClick={() => setSireId(d.id)}
+                          className={`px-2 py-0.5 text-xs dj-plate-notched cursor-pointer ${
+                            sire?.id === d.id
+                              ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                              : 'text-[#9E927E]'
+                          }`}
+                        >
+                          {d.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="p-2 dj-panel-iron space-y-1">
+                    <span className="dj-header-label text-[11px] block">DAM (PARENT B)</span>
+                    <div className="flex flex-wrap gap-1">
+                      {settlement.garrisonDragons.map((d) => (
+                        <button
+                          key={`dam-btn-${d.id}`}
+                          type="button"
+                          onClick={() => setDamId(d.id)}
+                          className={`px-2 py-0.5 text-xs dj-plate-notched cursor-pointer ${
+                            dam?.id === d.id
+                              ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                              : 'text-[#9E927E]'
+                          }`}
+                        >
+                          {d.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Catalyst Gem & Bronze Ingot Feeder Strip */}
+                {sire && dam && (
+                  <div className="p-2 dj-panel-iron flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className="dj-header-label text-[10px] mr-1">CATALYST GEM:</span>
+                      {Object.values(GEM_CATALOG).map((g) => (
+                        <button
+                          key={`cat-gem-${g.id}`}
+                          type="button"
+                          onClick={() => setCatalystGemFeed(g.id)}
+                          className={`px-1.5 py-0.5 text-[11px] dj-plate-notched cursor-pointer tabular-nums ${
+                            catalystGemFeed === g.id
+                              ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                              : 'text-[#9E927E]'
+                          }`}
+                        >
+                          {formatGemElementLabel(g.element)} ({settlement.treasury.gems[g.id]})
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={settlement.treasury.gems[catalystGemFeed] < 1}
+                        onClick={() => onFeedFromStores(sire.id, catalystGemFeed)}
+                        className="dj-pennant-spear dj-pennant-brass text-[10px] !py-1"
+                      >
+                        Feed Gem Sire
+                      </button>
+                      <button
+                        type="button"
+                        disabled={settlement.treasury.bronzeIngots < 1}
+                        onClick={() => onFeedFromStores(sire.id, 'INGOT')}
+                        className="dj-pennant-spear dj-pennant-slate text-[10px] !py-1"
+                      >
+                        Ingot Sire ({settlement.treasury.bronzeIngots})
+                      </button>
+                      <button
+                        type="button"
+                        disabled={settlement.treasury.bronzeIngots < 1}
+                        onClick={() => onFeedFromStores(dam.id, 'INGOT')}
+                        className="dj-pennant-spear dj-pennant-slate text-[10px] !py-1"
+                      >
+                        Ingot Dam
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* 4-Axis Mendelian Probability Cards */}
+                {sire && dam && geneticsReport && (
+                  <div className="grid grid-cols-4 gap-2 text-xs">
+                    <div className="p-2 dj-inset space-y-1">
+                      <span className="dj-header-label text-[10px] block">AXIS X · BODY</span>
+                      {geneticsReport.bodyOdds.slice(0, 3).map((o) => (
+                        <div key={o.id} className="flex justify-between tabular-nums">
+                          <span className="truncate">{o.label}</span>
+                          <strong className="text-[#FCE49C]">{o.pct}%</strong>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="p-2 dj-inset space-y-1">
+                      <span className="dj-header-label text-[10px] block">AXIS Y · ELEMENT</span>
+                      {geneticsReport.colorOdds.slice(0, 3).map((o) => (
+                        <div key={o.id} className="flex justify-between tabular-nums">
+                          <span className="truncate">{o.label}</span>
+                          <strong className="text-[#FCE49C]">{o.pct}%</strong>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="p-2 dj-inset space-y-1">
+                      <span className="dj-header-label text-[10px] block">AXIS Z · HEAD</span>
+                      {geneticsReport.headOdds.slice(0, 3).map((o) => (
+                        <div key={o.id} className="flex justify-between tabular-nums">
+                          <span className="truncate">
+                            {HEAD_CATALOG[o.id as DragonEntity['head']].breathShape}
+                          </span>
+                          <strong className="text-[#FCE49C]">{o.pct}%</strong>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="p-2 dj-inset space-y-1">
+                      <span className="dj-header-label text-[10px] block">AXIS W · WINGS</span>
+                      {geneticsReport.propulsionOdds.slice(0, 3).map((o) => (
+                        <div key={o.id} className="flex justify-between tabular-nums">
+                          <span className="truncate">
+                            {PROPULSION_CATALOG[o.id as DragonEntity['propulsion']].name}
+                          </span>
+                          <strong className="text-[#FCE49C]">{o.pct}%</strong>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {/* 2. 8 Elemental Magic Gems Grid with Live Sand Crystal Sprites */}
-              <div className="space-y-1.5">
-                <span className="font-arcade text-[8px] text-amber-200 uppercase block">
-                  8 ELEMENTAL MAGIC GEMS
-                </span>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {Object.values(GEM_CATALOG).map((gem) => {
-                    const count = settlement.treasury.gems[gem.id];
-                    return (
-                      <div
-                        key={gem.id}
-                        className="p-1.5 arcade-subpanel text-center space-y-1"
-                      >
-                        <div className="w-full h-10 arcade-screen-bezel overflow-hidden">
-                          <SandResourceSpriteStage
-                            item={{
-                              id: `inv-${gem.id}`,
-                              kind: 'GEM',
-                              gemId: gem.id,
-                              name: gem.name,
-                              weight: 2,
-                            }}
-                            palette={DRAGON_COLOR_PIXELFX[gem.colorLink].palette}
-                            width={56}
-                            height={42}
-                          />
+              {/* LOWER-RIGHT: Hatchery Nests & Crypt Ossuary Ledger */}
+              <div className="dj-panel p-3.5 flex-1 flex flex-col justify-between min-h-0 overflow-hidden">
+                <div className="grid grid-cols-2 gap-3 min-h-0 flex-1 overflow-hidden">
+                  {/* Hatchery Incubating Eggs */}
+                  <div className="flex flex-col space-y-2 min-h-0">
+                    <div className="flex items-center justify-between border-b border-[#3A3530] pb-1">
+                      <span className="dj-header-label text-xs">
+                        HATCHERY NESTS ({settlement.hatcheryEggs.length}/{spec.maxEggs})
+                      </span>
+                    </div>
+                    <div className="space-y-1.5 overflow-y-auto pr-1">
+                      {settlement.hatcheryEggs.length === 0 ? (
+                        <div className="p-2.5 dj-plate-notched text-xs text-[#9E927E]">
+                          No eggs incubating. Splice a fertile Sire &amp; Dam pair or steal a wild clutch.
                         </div>
-                        <span className="text-[10px] font-semibold text-[#f8f1dc] block truncate">
-                          {formatGemElementLabel(gem.element)}
-                        </span>
-                        <span className="text-xs font-mono font-bold text-amber-300 block">
-                          ×{count}
+                      ) : (
+                        settlement.hatcheryEggs.map((egg) => (
+                          <div
+                            key={egg.id}
+                            className="p-2 dj-plate-notched flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-bold text-[#FCE49C] block truncate">
+                                {egg.offspringTemplate.name} Egg
+                              </span>
+                              <span className="text-[11px] text-[#9E927E] block truncate">
+                                {egg.sireName} × {egg.damName}
+                              </span>
+                            </div>
+                            <span className="px-2 py-0.5 dj-inset text-[#FCE49C] font-bold tabular-nums shrink-0">
+                              {egg.turnsRemaining}d
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Crypt Ossuary & Necromancy */}
+                  <div className="flex flex-col justify-between space-y-2 min-h-0">
+                    <div className="space-y-1.5 min-h-0 flex flex-col">
+                      <div className="flex items-center justify-between border-b border-[#3A3530] pb-1">
+                        <span className="dj-header-label text-xs">CRYPT OSSUARY</span>
+                        <span className="text-xs text-[#E6C985] tabular-nums">
+                          Bone: {settlement.treasury.bulkDragonBone} · Dark Gem:{' '}
+                          {settlement.treasury.gems['GEM-06']}
                         </span>
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
 
-              {/* 3. Secondary Crafting Ingredients & Sovereign Crowns Registry */}
-              <div className="space-y-1.5 pt-2 border-t border-[#3a2f59]">
-                <span className="font-arcade text-[8px] text-amber-200 uppercase block">
-                  INGREDIENTS &amp; CROWN VAULT
-                </span>
-                <div className="grid grid-cols-2 gap-1.5 text-xs">
-                  {(Object.keys(INGREDIENT_CATALOG) as IngredientSlotId[]).map((ingId) => {
-                    const ing = INGREDIENT_CATALOG[ingId];
-                    return (
-                      <div
-                        key={ingId}
-                        className="p-2 arcade-subpanel flex items-center justify-between"
-                      >
-                        <span className="text-[#f8f1dc]">{ing.name}</span>
-                        <strong className="font-mono text-emerald-400">
-                          ×{settlement.treasury.ingredients[ingId]}
+                      <div className="space-y-1.5 overflow-y-auto pr-1">
+                        {settlement.cryptRemains.length === 0 ? (
+                          <div className="p-2.5 dj-plate-notched text-xs text-[#9E927E]">
+                            No Intact Remains stored. Swallow fallen dragon bones in the arena to reanimate or break down.
+                          </div>
+                        ) : (
+                          settlement.cryptRemains.map((rem: IntactRemains) => (
+                            <div
+                              key={rem.id}
+                              className="p-2 dj-plate-notched flex items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <span className="font-bold text-[#F4EDE0] block truncate">
+                                  {rem.dragonName} (Lv.{rem.level})
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={
+                                    settlement.treasury.gems['GEM-06'] < 1 ||
+                                    settlement.garrisonDragons.length >= spec.maxDragons
+                                  }
+                                  onClick={() => onReanimateIntactRemains(rem.id)}
+                                  className="dj-pennant-spear dj-pennant-brass text-[10px] !py-0.5"
+                                >
+                                  Reanimate
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onBreakDownIntactRemains(rem.id)}
+                                  className="dj-pennant-spear dj-pennant-slate text-[10px] !py-0.5"
+                                >
+                                  +{rem.level * 2} Bone
+                                </button>
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Scratch Skeleton Stepper */}
+                    <div className="pt-1.5 border-t border-[#3A3530] flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[#9E927E]">Scratch Lv:</span>
+                        <button
+                          type="button"
+                          onClick={() => setScratchLevel((lv) => Math.max(1, lv - 1))}
+                          className="px-2 py-0.5 dj-plate-notched text-[#FCE49C] cursor-pointer"
+                        >
+                          -
+                        </button>
+                        <strong className="text-[#FCE49C] tabular-nums px-1">
+                          {scratchLevel}
                         </strong>
+                        <button
+                          type="button"
+                          onClick={() => setScratchLevel((lv) => Math.min(10, lv + 1))}
+                          className="px-2 py-0.5 dj-plate-notched text-[#FCE49C] cursor-pointer"
+                        >
+                          +
+                        </button>
                       </div>
-                    );
-                  })}
-                </div>
-
-                {/* Sovereign Crowns Held by Player Faction */}
-                <div className="space-y-1.5 pt-1">
-                  {crowns
-                    .filter(
-                      (c) =>
-                        (c.location.type === 'WORN' || c.location.type === 'VAULT') &&
-                        c.location.factionId === 'PLAYER'
-                    )
-                    .map((crown) => (
-                      <div
-                        key={crown.id}
-                        className="p-2 arcade-subpanel border-amber-500/60 flex items-center gap-2.5 text-xs"
+                      <button
+                        type="button"
+                        disabled={
+                          settlement.treasury.bulkDragonBone < scratchLevel * 4 ||
+                          settlement.treasury.gems['GEM-06'] < 1 ||
+                          settlement.garrisonDragons.length >= spec.maxDragons
+                        }
+                        onClick={() => onAssembleScratchSkeleton(scratchLevel)}
+                        className="dj-pennant-spear dj-pennant-brass text-[10px] !py-1"
                       >
-                        <div className="w-12 h-10 arcade-screen-bezel overflow-hidden shrink-0">
-                          <SandResourceSpriteStage
-                            item={{
-                              id: crown.id,
-                              kind: 'CROWN',
-                              crownId: crown.id,
-                              name: crown.name,
-                              weight: 1,
-                            }}
-                            width={52}
-                            height={42}
-                          />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <span className="font-bold text-amber-300 block truncate">
-                            {crown.name}
-                          </span>
-                          <span className="text-[10px] font-mono text-[#afa48f] block">
-                            Status: {crown.location.type} · Linked Castle: {crown.linkedCastleId}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
+                        Assemble ({scratchLevel * 4}B + 1G)
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
+            </>
+          )}
+
+          {/* ===============================================================
+              TAB 3 LEDGERS: Royal Court / Hostage Dungeon + Draconic Armory & Hoard Vault
+             =============================================================== */}
+          {activeTab === 'TAB_DYNASTY_FORGE_INVENTORY' && (
+            <>
+              {/* UPPER-RIGHT: Royal Court 1:1 Bonding & Hostage Dungeon */}
+              <div className="dj-panel p-3.5 flex flex-col gap-2.5 shrink-0">
+                <div className="grid grid-cols-2 gap-3">
+                  {/* 1:1 Arcane Gem Bonding */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between border-b border-[#3A3530] pb-1">
+                      <span className="dj-header-label text-xs">
+                        1:1 ARCANE BONDING (GEM: {settlement.treasury.gems['GEM-07']})
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5 text-xs">
+                      <div className="flex flex-wrap gap-1">
+                        <span className="text-[#9E927E] mr-1">Royal:</span>
+                        {unbondedRoyals.length === 0 ? (
+                          <span className="text-[#9E927E]">No unbonded adult royals</span>
+                        ) : (
+                          unbondedRoyals.map((r) => (
+                            <button
+                              key={`bond-royal-${r.id}`}
+                              type="button"
+                              onClick={() => setBondRoyalId(r.id)}
+                              className={`px-2 py-0.5 dj-plate-notched cursor-pointer ${
+                                resolvedBondRoyal?.id === r.id
+                                  ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                                  : 'text-[#9E927E]'
+                              }`}
+                            >
+                              {r.name}
+                            </button>
+                          ))
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap gap-1">
+                        <span className="text-[#9E927E] mr-1">Mount:</span>
+                        {unbondedDragons.length === 0 ? (
+                          <span className="text-[#9E927E]">No unbonded mounts</span>
+                        ) : (
+                          unbondedDragons.map((d) => (
+                            <button
+                              key={`bond-drg-${d.id}`}
+                              type="button"
+                              onClick={() => setBondDragonId(d.id)}
+                              className={`px-2 py-0.5 dj-plate-notched cursor-pointer ${
+                                resolvedBondDragon?.id === d.id
+                                  ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                                  : 'text-[#9E927E]'
+                              }`}
+                            >
+                              {d.name}
+                            </button>
+                          ))
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={
+                          !resolvedBondRoyal ||
+                          !resolvedBondDragon ||
+                          settlement.treasury.gems['GEM-07'] < 1
+                        }
+                        onClick={() =>
+                          resolvedBondRoyal &&
+                          resolvedBondDragon &&
+                          onBondRoyalToDragon(
+                            resolvedBondRoyal.id,
+                            resolvedBondDragon.id,
+                            'GEM-07'
+                          )
+                        }
+                        className="w-full dj-pennant-spear dj-pennant-sky text-xs"
+                      >
+                        <span>BOND ROYAL &amp; MOUNT (1 ARCANE GEM)</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Hostage Dungeon */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between border-b border-[#3A3530] pb-1">
+                      <span className="dj-header-label text-xs">
+                        HOSTAGE DUNGEON ({settlement.hostages.length}/{spec.maxHostages})
+                      </span>
+                      {settlement.garrisonDragons.length > 0 && (
+                        <div className="flex items-center gap-1">
+                          {settlement.garrisonDragons.map((d) => (
+                            <button
+                              key={`feed-hostage-drg-${d.id}`}
+                              type="button"
+                              onClick={() => setHostageFeedDragonId(d.id)}
+                              className={`px-1.5 py-0.5 text-[10px] dj-plate-notched cursor-pointer ${
+                                resolvedHostageFeedDragonId === d.id
+                                  ? 'border-[#FCE49C] text-[#FCE49C]'
+                                  : 'text-[#9E927E]'
+                              }`}
+                            >
+                              {d.name}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {settlement.hostages.length === 0 ? (
+                      <div className="p-2 dj-plate-notched text-xs text-[#9E927E]">
+                        No captive royals in dungeon. Swallow defending castle royals and regurgitate them here.
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5 max-h-24 overflow-y-auto pr-1">
+                        {settlement.hostages.map((hostage) => (
+                          <div
+                            key={hostage.id}
+                            className="p-1.5 dj-plate-notched flex items-center justify-between gap-2 text-xs"
+                          >
+                            <span className="font-bold text-[#F4EDE0] truncate">
+                              {hostage.name}
+                            </span>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {resolvedHostageFeedDragonId && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onFeedHostageToDragon(
+                                      hostage.id,
+                                      resolvedHostageFeedDragonId
+                                    )
+                                  }
+                                  className="dj-pennant-spear dj-pennant-ember text-[10px] !py-0.5"
+                                >
+                                  Feed (+{calculateRoyalFeastXp(hostage)} XP)
+                                </button>
+                              )}
+                              {hostage.hasTiara && (
+                                <button
+                                  type="button"
+                                  onClick={() => onStripHostageRegalia(hostage.id)}
+                                  className="dj-pennant-spear dj-pennant-brass text-[10px] !py-0.5"
+                                >
+                                  Strip (+5G)
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => onRansomHostage(hostage.id)}
+                                className="dj-pennant-spear dj-pennant-sky text-[10px] !py-0.5"
+                              >
+                                Ransom (+120S)
+                              </button>
+                              {settlement.royalCourt.length > 0 && (
+                                <button
+                                  type="button"
+                                  disabled={settlement.treasury.silverCoins < 50}
+                                  onClick={() =>
+                                    onWedRoyals(settlement.royalCourt[0].id, hostage.id, true)
+                                  }
+                                  className="dj-pennant-spear dj-pennant-slate text-[10px] !py-0.5"
+                                >
+                                  Wed (50S)
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* LOWER-RIGHT: Draconic Metallurgy Armory & Hoard Vault (Zero <select>) */}
+              <div className="dj-panel p-3.5 flex-1 flex flex-col justify-between min-h-0 overflow-hidden">
+                <div className="space-y-2 overflow-y-auto pr-1">
+                  {/* Recipient Selector Plates */}
+                  <div className="flex items-center justify-between gap-2 border-b border-[#3A3530] pb-1.5">
+                    <span className="dj-header-label text-xs">DRACONIC ARMORY &amp; RELIC FORGE</span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setForgeRecipientId('KNIGHT')}
+                        className={`px-2 py-0.5 text-xs dj-plate-notched cursor-pointer ${
+                          forgeRecipientId === 'KNIGHT'
+                            ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                            : 'text-[#9E927E]'
+                        }`}
+                      >
+                        {playerFaction.knight.name}
+                      </button>
+                      {settlement.royalCourt
+                        .filter((r) => r.rank !== 'BIO-02')
+                        .map((r) => (
+                          <button
+                            key={`rec-${r.id}`}
+                            type="button"
+                            onClick={() => setForgeRecipientId(r.id)}
+                            className={`px-2 py-0.5 text-xs dj-plate-notched cursor-pointer ${
+                              forgeRecipientId === r.id
+                                ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                                : 'text-[#9E927E]'
+                            }`}
+                          >
+                            {r.name}
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+
+                  {/* Right-Hand Weapon & Armour Forge Row */}
+                  <div className="p-2 dj-panel-iron space-y-1.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="text-[#9E927E] mr-1">Weapon:</span>
+                        {Object.values(WEAPON_CATALOG).map((w) => (
+                          <button
+                            key={w.id}
+                            type="button"
+                            onClick={() => {
+                              setForgeRightWeapon(w.id);
+                              setForgeReplayKey((k) => k + 1);
+                            }}
+                            className={`px-2 py-0.5 dj-plate-notched cursor-pointer ${
+                              forgeRightWeapon === w.id
+                                ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                                : 'text-[#9E927E]'
+                            }`}
+                          >
+                            {w.name}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        <span className="text-[#9E927E] mr-1">Tier:</span>
+                        {Object.values(MATERIAL_CATALOG).map((m) => (
+                          <button
+                            key={`rh-mat-${m.id}`}
+                            type="button"
+                            onClick={() => {
+                              setForgeRightMaterial(m.id);
+                              setForgeReplayKey((k) => k + 1);
+                            }}
+                            className={`px-1.5 py-0.5 dj-plate-notched cursor-pointer ${
+                              forgeRightMaterial === m.id
+                                ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                                : 'text-[#9E927E]'
+                            }`}
+                          >
+                            {m.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <div className="flex items-center gap-1">
+                        <span className="text-[#9E927E] mr-1">Armour:</span>
+                        {Object.values(ARMOUR_CATALOG).map((a) => (
+                          <button
+                            key={a.id}
+                            type="button"
+                            onClick={() => setForgeArmour(a.id)}
+                            className={`px-1.5 py-0.5 dj-plate-notched cursor-pointer ${
+                              forgeArmour === a.id
+                                ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                                : 'text-[#9E927E]'
+                            }`}
+                          >
+                            {a.name}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        <span className="text-[#9E927E] mr-1">Helm:</span>
+                        {Object.values(HELMET_CATALOG)
+                          .filter((h) => !h.isCrown)
+                          .map((h) => (
+                            <button
+                              key={h.id}
+                              type="button"
+                              onClick={() => setForgeHelmet(h.id)}
+                              className={`px-1.5 py-0.5 dj-plate-notched cursor-pointer ${
+                                forgeHelmet === h.id
+                                  ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                                  : 'text-[#9E927E]'
+                              }`}
+                            >
+                              {h.name}
+                            </button>
+                          ))}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onForgeRightHandWeapon(
+                            forgeRightWeapon,
+                            forgeRightMaterial,
+                            forgeArmour,
+                            forgeHelmet,
+                            forgeRecipientId
+                          );
+                          setForgeReplayKey((k) => k + 1);
+                        }}
+                        className="dj-pennant-spear dj-pennant-brass text-[11px] !py-1"
+                      >
+                        Forge Right-Hand ({getMaterialStock(forgeRightMaterial).count}{' '}
+                        {getMaterialStock(forgeRightMaterial).label})
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Left-Hand Relic Forge Row */}
+                  <div className="p-2 dj-panel-iron space-y-1.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <div className="flex items-center gap-1">
+                        <span className="text-[#9E927E] mr-1">Relic:</span>
+                        {Object.values(LEFT_HAND_CATALOG).map((lh) => (
+                          <button
+                            key={lh.id}
+                            type="button"
+                            onClick={() => {
+                              setForgeLeftForm(lh.id);
+                              setForgeReplayKey((k) => k + 1);
+                            }}
+                            className={`px-2 py-0.5 dj-plate-notched cursor-pointer ${
+                              forgeLeftForm === lh.id
+                                ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                                : 'text-[#9E927E]'
+                            }`}
+                          >
+                            {lh.name}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        <span className="text-[#9E927E] mr-1">Frame:</span>
+                        {Object.values(MATERIAL_CATALOG).map((m) => (
+                          <button
+                            key={`lh-mat-${m.id}`}
+                            type="button"
+                            onClick={() => {
+                              setForgeLeftMaterial(m.id);
+                              setForgeReplayKey((k) => k + 1);
+                            }}
+                            className={`px-1.5 py-0.5 dj-plate-notched cursor-pointer ${
+                              forgeLeftMaterial === m.id
+                                ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                                : 'text-[#9E927E]'
+                            }`}
+                          >
+                            {m.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="text-[#9E927E] mr-1">Element:</span>
+                        {Object.values(GEM_CATALOG).map((g) => (
+                          <button
+                            key={`lh-gem-${g.id}`}
+                            type="button"
+                            onClick={() => {
+                              setForgeLeftElement(g.element);
+                              setForgeReplayKey((k) => k + 1);
+                            }}
+                            className={`px-1.5 py-0.5 dj-plate-notched cursor-pointer tabular-nums ${
+                              forgeLeftElement === g.element
+                                ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                                : 'text-[#9E927E]'
+                            }`}
+                          >
+                            {formatGemElementLabel(g.element)} ({settlement.treasury.gems[g.id]})
+                          </button>
+                        ))}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onForgeLeftHandRelic(
+                            forgeLeftForm,
+                            forgeLeftElement,
+                            forgeLeftMaterial,
+                            forgeRecipientId
+                          );
+                          setForgeReplayKey((k) => k + 1);
+                        }}
+                        className="dj-pennant-spear dj-pennant-sky text-[11px] !py-1"
+                      >
+                        Forge Left Relic
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Hoard Vault Compact Summary Strip */}
+                <div className="pt-2 border-t border-[#3A3530] flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums shrink-0">
+                  <span>
+                    Ingots:{' '}
+                    <strong className="text-[#FCE49C]">
+                      {settlement.treasury.bronzeIngots}B / {settlement.treasury.silverIngots}S /{' '}
+                      {settlement.treasury.goldIngots}G
+                    </strong>
+                  </span>
+                  <span>
+                    Ingredients:{' '}
+                    <strong className="text-[#E6C985]">
+                      {(Object.keys(INGREDIENT_CATALOG) as IngredientSlotId[])
+                        .map((id) => `${INGREDIENT_CATALOG[id].name} ×${settlement.treasury.ingredients[id]}`)
+                        .join(' · ')}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+            </>
+          )}
+        </section>
+      </div>
+
+      {/* =====================================================================
+          BOTTOM FULL-WIDTH TREASURY FOOTER BAR (Riveted Blackened-Iron & Gold)
+         ===================================================================== */}
+      <footer className="relative z-20 flex items-center justify-between px-6 py-2 dj-panel border-x-0 border-b-0 shrink-0 text-xs tabular-nums">
+        <div className="flex items-center gap-6">
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-5 dj-inset overflow-hidden shrink-0">
+              <SandResourceSpriteStage
+                item={{
+                  id: 'ftr-silv',
+                  kind: 'METAL',
+                  metalId: 'MET-02',
+                  name: 'Silver',
+                  weight: 1,
+                  quantity: 1,
+                }}
+                width={28}
+                height={22}
+              />
             </div>
+            <span className="text-[#9E927E]">Silver:</span>
+            <strong className="text-sm text-[#F4EDE0]">{settlement.treasury.silverCoins}</strong>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-5 dj-inset overflow-hidden shrink-0">
+              <SandResourceSpriteStage
+                item={{
+                  id: 'ftr-gold',
+                  kind: 'METAL',
+                  metalId: 'MET-03',
+                  name: 'Gold',
+                  weight: 1,
+                  quantity: 1,
+                }}
+                width={28}
+                height={22}
+              />
+            </div>
+            <span className="text-[#9E927E]">Gold:</span>
+            <strong className="text-sm text-[#FCE49C]">{settlement.treasury.goldCoins}</strong>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-5 dj-inset overflow-hidden shrink-0">
+              <SandResourceSpriteStage
+                item={{ id: 'ftr-sheep', kind: 'SHEEP', name: 'Sheep', weight: 3 }}
+                width={28}
+                height={22}
+              />
+            </div>
+            <span className="text-[#9E927E]">Sheep:</span>
+            <strong className="text-sm text-[#F4EDE0]">
+              {settlement.sheepCount}/{spec.maxSheep}
+            </strong>
           </div>
         </div>
-      )}
+
+        <div className="flex items-center gap-6">
+          <div>
+            <span className="text-[#9E927E]">Hoard Threat: </span>
+            <strong className="text-sm text-[#FCE49C]">
+              {hoard.score} ({hoard.tier})
+            </strong>
+          </div>
+
+          <span className="text-[#8C6216]">|</span>
+
+          {spec.isCastle ? (
+            <div>
+              <span className="text-[#9E927E]">Castle Tax: </span>
+              <strong className="text-sm text-[#E6C985]">+{weeklyTax} Silver/wk</strong>
+            </div>
+          ) : (
+            <div>
+              <span className="text-[#9E927E]">Incubation Bonus: </span>
+              <strong className="text-sm text-[#E6C985]">
+                -{spec.incubationBonus} Turn(s)
+              </strong>
+            </div>
+          )}
+        </div>
+      </footer>
     </div>
   );
 };

@@ -1628,7 +1628,7 @@ export default function App() {
   };
 
   return (
-    <main className="relative w-screen h-screen overflow-hidden bg-[#0a0814]">
+    <main className="relative w-screen h-screen overflow-hidden dj-backdrop">
       {activeLayer === 'TITLE' && (
         <TitleScreen
           onStartGame={handleStartCampaign}
@@ -1684,6 +1684,8 @@ export default function App() {
           crowns={world.crowns}
           initialTab={lairDashboardTab}
           onClose={() => setActiveLayer('WORLD_MAP')}
+          onOpenMatrixInspector={() => setActiveLayer('MATRIX_INSPECTOR')}
+          onLaunchManualSortieToSettlement={handleLaunchManualSortieToSettlement}
           onSelectSettlement={(settlementId: string) =>
             setWorld((prev) => {
               const target = prev.settlements.find((s) => s.id === settlementId);
@@ -1739,26 +1741,26 @@ export default function App() {
         />
       )}
 
-      {/* Single Focused Arcade Pause Modal */}
+      {/* Single Focused Forged Draconic Pause Modal */}
       {isPaused && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center"
-          style={{ backgroundColor: 'rgba(10, 8, 20, 0.86)' }}
+          style={{ backgroundColor: 'rgba(11, 9, 8, 0.88)' }}
         >
-          <div className="w-full max-w-md p-6 arcade-panel space-y-5 text-center">
-            <h2 className="font-arcade text-xl text-amber-300">
+          <div className="w-full max-w-md p-6 dj-panel space-y-5 text-center">
+            <h2 className="dj-title-crest text-xl text-[#FCE49C]">
               PAUSED
             </h2>
             <div className="grid grid-cols-2 gap-3 text-xs">
-              <div className="p-3 arcade-subpanel">
-                <span className="font-arcade text-[8px] text-[#afa48f] block">CAMPAIGN DAY</span>
-                <strong className="text-base font-mono text-amber-300 tabular-nums mt-1 block">
+              <div className="p-3 dj-plate-notched">
+                <span className="dj-header-label text-[10px] block">CAMPAIGN DAY</span>
+                <strong className="text-base text-[#FCE49C] tabular-nums mt-1 block">
                   Day {world.day} (Wk {world.week})
                 </strong>
               </div>
-              <div className="p-3 arcade-subpanel">
-                <span className="font-arcade text-[8px] text-[#afa48f] block">ACTIVE MOUNT</span>
-                <strong className="text-base font-mono text-emerald-400 tabular-nums mt-1 block truncate">
+              <div className="p-3 dj-plate-notched">
+                <span className="dj-header-label text-[10px] block">ACTIVE MOUNT</span>
+                <strong className="text-base text-[#E6C985] tabular-nums mt-1 block truncate">
                   {selectedDragon?.name ?? 'None'}
                 </strong>
               </div>
@@ -1767,7 +1769,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setIsPaused(false)}
-                className="arcade-btn arcade-btn-gold px-4 py-2.5 text-[10px]"
+                className="dj-pennant-spear dj-pennant-brass text-xs"
               >
                 Resume
               </button>
@@ -1777,7 +1779,7 @@ export default function App() {
                   setIsPaused(false);
                   setActiveLayer('WORLD_MAP');
                 }}
-                className="arcade-btn arcade-btn-cobalt px-3.5 py-2.5 text-[9px]"
+                className="dj-pennant-spear dj-pennant-sky text-xs"
               >
                 World Map
               </button>
@@ -1787,7 +1789,7 @@ export default function App() {
                   setIsPaused(false);
                   setActiveLayer('TITLE');
                 }}
-                className="arcade-btn arcade-btn-stone px-3.5 py-2.5 text-[9px]"
+                className="dj-pennant-spear dj-pennant-slate text-xs"
               >
                 Title
               </button>
@@ -1796,18 +1798,18 @@ export default function App() {
         </div>
       )}
 
-      {/* Single Focused Arcade Sortie Outcome / Victory / Defeat Status Modal */}
+      {/* Single Focused Sortie Outcome / Victory / Defeat Status Modal */}
       {lastOutcomeSummary && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center"
-          style={{ backgroundColor: 'rgba(10, 8, 20, 0.86)' }}
+          style={{ backgroundColor: 'rgba(11, 9, 8, 0.88)' }}
         >
-          <div className="w-full max-w-md p-6 arcade-panel space-y-5">
+          <div className="w-full max-w-md p-6 dj-panel space-y-5">
             <div>
-              <span className="font-arcade text-[9px] text-amber-300 uppercase block">
+              <span className="dj-header-label text-xs block">
                 STAGE RESULT · {lastOutcomeSummary.title}
               </span>
-              <h2 className="font-arcade text-lg text-[#f8f1dc] mt-2">
+              <h2 className="dj-title-crest text-xl text-[#FCE49C] mt-1">
                 {lastOutcomeSummary.status === 'VICTORY'
                   ? 'VICTORY!'
                   : lastOutcomeSummary.status === 'RETREATED'
@@ -1817,21 +1819,21 @@ export default function App() {
             </div>
 
             <div className="grid grid-cols-2 gap-3 text-xs">
-              <div className="p-3 arcade-subpanel">
-                <span className="font-arcade text-[8px] text-[#afa48f] block">XP EARNED</span>
-                <strong className="text-xl font-mono text-emerald-400 tabular-nums mt-1 block">
+              <div className="p-3 dj-plate-notched">
+                <span className="dj-header-label text-[10px] block">XP EARNED</span>
+                <strong className="text-xl text-[#FCE49C] tabular-nums mt-1 block">
                   +{lastOutcomeSummary.xpEarned} XP
                 </strong>
               </div>
-              <div className="p-3 arcade-subpanel">
-                <span className="font-arcade text-[8px] text-[#afa48f] block">CARGO SPOILS</span>
-                <strong className="text-xl font-mono text-amber-300 tabular-nums mt-1 block">
+              <div className="p-3 dj-plate-notched">
+                <span className="dj-header-label text-[10px] block">BELLY HOARD SPOILS</span>
+                <strong className="text-xl text-[#E6C985] tabular-nums mt-1 block">
                   {lastOutcomeSummary.cargoCount} Items
                 </strong>
               </div>
             </div>
 
-            <p className="text-sm text-[#d4c8ae] leading-relaxed">
+            <p className="text-sm text-[#F4EDE0] leading-relaxed">
               {lastOutcomeSummary.details}
             </p>
 
@@ -1842,15 +1844,15 @@ export default function App() {
                   setLastOutcomeSummary(null);
                   setActiveLayer('LAIR_DASHBOARD');
                 }}
-                className="arcade-btn arcade-btn-stone px-3.5 py-2.5 text-[9px] text-amber-200"
+                className="dj-pennant-spear dj-pennant-sky text-xs"
               >
-                Lair Tray
+                Belly Hoard
               </button>
               <button
                 type="button"
                 data-start="true"
                 onClick={() => setLastOutcomeSummary(null)}
-                className="arcade-btn arcade-btn-gold px-4 py-2.5 text-[10px]"
+                className="dj-pennant-spear dj-pennant-brass text-xs"
               >
                 Continue
               </button>

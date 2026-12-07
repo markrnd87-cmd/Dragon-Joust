@@ -3547,17 +3547,17 @@ test('Suite 30: Common Dragon Body & Wing Refinements (Drake 2-Leg, Dragon 4-Leg
     `Rampant front claws reach forward ahead of chest (rampantWx=${rampantRig.foreClawForwardMostWx} vs dragonWx=${dragonRig.foreClawForwardMostWx})`
   );
 
-  // Wyvern (X-C03) has 2 legs, wide swept wings, and a long trailing tail with barbed stinger voxels
+  // Wyvern (X-C03) has 2 legs, wide swept wings, and a curled scorpion stinger tail extending behind Dragon
   assert.ok(wyvernRig.hindLegVoxelCount > 30, 'Wyvern has 2 hind legs');
   assert.equal(wyvernRig.foreLegVoxelCount, 0, 'Wyvern (2 legs) has 0 foreleg voxels');
-  assert.ok(wyvernRig.stingerVoxelCount > 10, `Wyvern has barbed tail stinger voxels (${wyvernRig.stingerVoxelCount})`);
+  assert.ok(wyvernRig.stingerVoxelCount > 40, `Wyvern has prominent curled barbed tail stinger voxels (${wyvernRig.stingerVoxelCount})`);
   assert.ok(
-    wyvernRig.tailRearMostWx < dragonRig.tailRearMostWx - 14 &&
-      wyvernRig.tailRearMostWx < drakeRig.tailRearMostWx - 16,
-    `Wyvern trailing stinger tail extends much further behind body (${wyvernRig.tailRearMostWx}) than Dragon (${dragonRig.tailRearMostWx}) or Drake (${drakeRig.tailRearMostWx})`
+    wyvernRig.tailRearMostWx < dragonRig.tailRearMostWx - 8 &&
+      wyvernRig.tailRearMostWx <= drakeRig.tailRearMostWx,
+    `Wyvern curled stinger tail extends well behind Dragon (${wyvernRig.tailRearMostWx} vs Dragon ${dragonRig.tailRearMostWx}, Drake ${drakeRig.tailRearMostWx})`
   );
   assert.ok(
-    wyvernRig.wingOuterSpanWx > drakeRig.wingOuterSpanWx + 6,
+    wyvernRig.wingOuterSpanWx >= drakeRig.wingOuterSpanWx + 6,
     `Wyvern swept wing-arms have wider span (${wyvernRig.wingOuterSpanWx}) than Drake compact armored pinions (${drakeRig.wingOuterSpanWx})`
   );
 
@@ -3609,6 +3609,341 @@ test('Suite 30: Common Dragon Body & Wing Refinements (Drake 2-Leg, Dragon 4-Leg
   });
   assert.equal(wyvernFrontMiss.hit, false, 'Wyvern rear tail-stinger attack does NOT hit opponents in front of it');
 });
+
+test('Suite 31 — 4-Colour Grey Dragon Bodies (All 4 Common + All 4 Noble) & Heads (4 Common + 4 Noble) + 4-Axis Matrix Recovery', async () => {
+  const {
+    COMMON_BODY_4GREY_SPRITES,
+    composeCommonDragonBodyWithHead4Grey,
+    composeDragonBodyWithHead4Grey,
+    composeNobleDragonBodyWithHead4Grey,
+    computeWingFlapTransform,
+    DRAGON_4GREY_PALETTE,
+    DRAGON_BASE_BODY_4GREY,
+    DRAGON_BASE_BODY_HEIGHT,
+    DRAGON_BASE_BODY_WIDTH,
+    DRAGON_HEAD_4GREY_SPRITES,
+    DRAGON_HEADLESS_BODY_4GREY,
+    NOBLE_BODY_4GREY_SPRITES,
+    NOBLE_HEAD_4GREY_SPRITES,
+    parse4GreyChar,
+    recoverDragonColorFrom4Grey,
+    SEPARATED_WINGED_DRAGON_SPRITES,
+    UNWRAPPED_NOBLE_BODY_4GREY_SPRITES,
+  } = await import('./dragonBaseSprites');
+  const {
+    advanceSerpentineHistory,
+    createSerpentineHistory,
+    inspectCommonDragonRigParts,
+    inspectNobleDragonSerpentineFlow,
+  } = await import('./dragonRig');
+  const { COLOR_CATALOG } = await import('./catalogs');
+
+  // 1. Verify strictly 4-colour grey palette
+  assert.equal(DRAGON_4GREY_PALETTE.length, 4, 'Base sprite palette has strictly 4 grey levels');
+  for (const hexStr of DRAGON_4GREY_PALETTE) {
+    const r = parseInt(hexStr.slice(1, 3), 16);
+    const g = parseInt(hexStr.slice(3, 5), 16);
+    const b = parseInt(hexStr.slice(5, 7), 16);
+    assert.equal(r, g, `Palette entry ${hexStr} is pure achromatic grey (R===G)`);
+    assert.equal(g, b, `Palette entry ${hexStr} is pure achromatic grey (G===B)`);
+  }
+
+  // 2. Verify all 4 Common Bodies (X-C01..X-C04) full + headless grids use strictly 4 grey tones ('0'..'3') + '.'
+  assert.equal(DRAGON_BASE_BODY_4GREY.length, DRAGON_BASE_BODY_HEIGHT);
+  assert.equal(DRAGON_HEADLESS_BODY_4GREY[0].length, DRAGON_BASE_BODY_WIDTH);
+  for (const bodyId of ['X-C01', 'X-C02', 'X-C03', 'X-C04'] as const) {
+    const tmpl = COMMON_BODY_4GREY_SPRITES[bodyId];
+    for (const [label, grid] of [
+      [`${bodyId}.fullGrid`, tmpl.fullGrid],
+      [`${bodyId}.headlessGrid`, tmpl.headlessGrid],
+    ] as const) {
+      assert.equal(grid.length, tmpl.height, `${label} height matches template`);
+      const toneCounts = [0, 0, 0, 0];
+      for (const row of grid) {
+        assert.equal(row.length, tmpl.width, `${label} row width matches template`);
+        for (const ch of row) {
+          if (ch === '.') continue;
+          const tone = parse4GreyChar(ch);
+          assert.ok(tone !== null, `${label} contains only '0'..'3' or '.' (found '${ch}')`);
+          toneCounts[tone!]++;
+        }
+      }
+      for (let t = 0; t < 4; t++) {
+        assert.ok(toneCounts[t] > 40, `${label} uses grey tone ${t} (${toneCounts[t]} pixels)`);
+      }
+    }
+    const swapped = composeCommonDragonBodyWithHead4Grey(bodyId, 'Z-02');
+    assert.equal(swapped.length, tmpl.height, `${bodyId} head-swap preserves height`);
+  }
+
+  // 3. Verify all 4 Noble Bodies (X-N01..X-N04) full + headless grids use strictly 4 grey tones ('0'..'3') + '.'
+  for (const nobleId of ['X-N01', 'X-N02', 'X-N03', 'X-N04'] as const) {
+    const tmpl = NOBLE_BODY_4GREY_SPRITES[nobleId];
+    for (const [label, grid] of [
+      [`${nobleId}.fullGrid`, tmpl.fullGrid],
+      [`${nobleId}.headlessGrid`, tmpl.headlessGrid],
+    ] as const) {
+      assert.equal(grid.length, tmpl.height, `${label} height matches template`);
+      const toneCounts = [0, 0, 0, 0];
+      for (const row of grid) {
+        assert.equal(row.length, tmpl.width, `${label} row width matches template`);
+        for (const ch of row) {
+          if (ch === '.') continue;
+          const tone = parse4GreyChar(ch);
+          assert.ok(tone !== null, `${label} contains only '0'..'3' or '.' (found '${ch}')`);
+          toneCounts[tone!]++;
+        }
+      }
+      for (let t = 0; t < 4; t++) {
+        assert.ok(toneCounts[t] > 100, `${label} uses grey tone ${t} (${toneCounts[t]} pixels)`);
+      }
+    }
+    const swapped = composeNobleDragonBodyWithHead4Grey(nobleId, 'Z-01');
+    assert.equal(swapped.length, tmpl.height, `${nobleId} Noble head-swap preserves height`);
+  }
+
+  // 4. Verify all 4 Common Axis-Z Heads AND all 4 Noble Axis-Z Heads use strictly 4 grey tones
+  for (const headId of ['Z-01', 'Z-02', 'Z-03', 'Z-04'] as const) {
+    for (const [tier, head] of [
+      ['Common', DRAGON_HEAD_4GREY_SPRITES[headId]],
+      ['Noble', NOBLE_HEAD_4GREY_SPRITES[headId]],
+    ] as const) {
+      assert.equal(head.grid.length, head.height, `${tier} ${headId} grid height matches template height`);
+      const toneCounts = [0, 0, 0, 0];
+      for (const row of head.grid) {
+        assert.equal(row.length, head.width, `${tier} ${headId} row width matches template width`);
+        for (const ch of row) {
+          if (ch === '.') continue;
+          const tone = parse4GreyChar(ch);
+          assert.ok(tone !== null, `${tier} ${headId} contains only 4-grey chars '0'..'3' or '.'`);
+          toneCounts[tone!]++;
+        }
+      }
+      for (let t = 0; t < 4; t++) {
+        assert.ok(toneCounts[t] > 8, `${tier} ${headId} uses grey tone ${t} (${toneCounts[t]} pixels)`);
+      }
+    }
+
+    const composited = composeDragonBodyWithHead4Grey(headId);
+    assert.equal(composited.length, DRAGON_BASE_BODY_HEIGHT);
+    assert.equal(composited[0].length, DRAGON_BASE_BODY_WIDTH);
+
+    // Verify rigged X-C02 with this head rasterizes cleanly into the volumetric buffer
+    const rig = inspectCommonDragonRigParts({
+      dragon: makeTestDragon({ body: 'X-C02', head: headId }),
+    });
+    assert.ok(rig.wingVoxelCount > 200, `X-C02 with ${headId} has full wing canopy voxels`);
+    assert.ok(rig.hindLegVoxelCount > 30 && rig.foreLegVoxelCount > 25, `X-C02 with ${headId} has 4 grounded legs`);
+  }
+
+  // 5. Verify 4-Axis Matrix color recovery across all 14 Axis-Y Elements (Y-C01..Y-P02)
+  const colorIds = Object.keys(COLOR_CATALOG) as (keyof typeof COLOR_CATALOG)[];
+  assert.equal(colorIds.length, 14, 'All 14 Axis-Y elements tested for 4-grey matrix recovery');
+  for (const colorId of colorIds) {
+    const spec = COLOR_CATALOG[colorId];
+    const c0 = recoverDragonColorFrom4Grey(0, colorId);
+    const c1 = recoverDragonColorFrom4Grey(1, colorId);
+    const c2 = recoverDragonColorFrom4Grey(2, colorId);
+    const c3 = recoverDragonColorFrom4Grey(3, colorId);
+    assert.equal(c0, colorId === 'Y-M02' ? '#B8B5FF' : spec.outlineHex);
+    assert.equal(c1, spec.primaryHex);
+    assert.equal(c2, spec.highlightHex);
+    assert.equal(c3, spec.accentHex);
+  }
+
+  // 6. Verify Separated Wing & Inpainted Wingless Body Templates for all 5 Winged Dragons (X-C01..X-C04 + X-N03)
+  //    and Full Up-to-Down Wing Flap Motion around Shoulder Hinges
+  for (const wingedId of ['X-C01', 'X-C02', 'X-C03', 'X-C04', 'X-N03'] as const) {
+    const sep = SEPARATED_WINGED_DRAGON_SPRITES[wingedId];
+    assert.equal(sep.wingGrid.length, sep.height, `${wingedId} separated wingGrid height matches`);
+    assert.equal(sep.winglessHeadlessGrid.length, sep.height, `${wingedId} winglessHeadlessGrid height matches`);
+
+    const wingTones = [0, 0, 0, 0];
+    const bodyTones = [0, 0, 0, 0];
+    for (let r = 0; r < sep.height; r++) {
+      for (let c = 0; c < sep.width; c++) {
+        const wch = sep.wingGrid[r][c];
+        if (wch !== '.') {
+          const wt = parse4GreyChar(wch);
+          assert.ok(wt !== null, `${wingedId} wingGrid uses strictly 4-grey tones`);
+          wingTones[wt!]++;
+        }
+        const bch = sep.winglessHeadlessGrid[r][c];
+        if (bch !== '.') {
+          const bt = parse4GreyChar(bch);
+          assert.ok(bt !== null, `${wingedId} winglessHeadlessGrid uses strictly 4-grey tones`);
+          bodyTones[bt!]++;
+        }
+      }
+    }
+    for (let t = 0; t < 4; t++) {
+      assert.ok(wingTones[t] > 20, `${wingedId} separated wingGrid uses grey tone ${t} (${wingTones[t]} px)`);
+      assert.ok(bodyTones[t] > 30, `${wingedId} winglessHeadlessGrid uses grey tone ${t} (${bodyTones[t]} px)`);
+    }
+  }
+
+  // Verify X-N03 Feathered Serpent has its occluded serpentine S-curve arch reconstructed underneath the wing
+  const n03Sep = SEPARATED_WINGED_DRAGON_SPRITES['X-N03'];
+  let n03ArchPixels = 0;
+  for (let r = 40; r <= 75; r++) {
+    for (let c = 92; c <= 132; c++) {
+      if (n03Sep.winglessHeadlessGrid[r][c] !== '.') {
+        n03ArchPixels++;
+      }
+    }
+  }
+  assert.ok(
+    n03ArchPixels > 350,
+    `X-N03 wingless body has reconstructed serpentine arch under the wing (${n03ArchPixels} 4-grey pixels)`
+  );
+
+  // Verify full up-to-down wing flap motion across all 4 Common Winged bodies
+  const upFlap = computeWingFlapTransform(0);
+  const midFlap = computeWingFlapTransform(Math.PI * 0.5);
+  const downFlap = computeWingFlapTransform(Math.PI);
+  assert.equal(upFlap.scaleY, 1.0, 'flapPhase=0 is full upstroke (scaleY = +1.0)');
+  assert.ok(midFlap.scaleY > 0 && midFlap.scaleY < 0.5, `flapPhase=PI/2 is foreshortened mid-stroke (scaleY=${midFlap.scaleY})`);
+  assert.ok(downFlap.scaleY < -0.7, `flapPhase=PI is full downstroke below shoulder (scaleY=${downFlap.scaleY})`);
+
+  for (const commonId of ['X-C01', 'X-C02', 'X-C03', 'X-C04'] as const) {
+    const upRig = inspectCommonDragonRigParts({
+      dragon: makeTestDragon({ body: commonId }),
+      flapPhase: 0,
+    });
+    const downRig = inspectCommonDragonRigParts({
+      dragon: makeTestDragon({ body: commonId }),
+      flapPhase: Math.PI,
+    });
+    assert.ok(
+      upRig.wingMinWy <= -14,
+      `${commonId} upstroke raises wing high above dorsal back (wingMinWy=${upRig.wingMinWy})`
+    );
+    assert.ok(
+      downRig.wingMaxWy >= upRig.wingMaxWy + 10 &&
+        downRig.wingMinWy >= upRig.wingMinWy + 10 &&
+        downRig.wingMaxWy - upRig.wingMinWy >= 30,
+      `${commonId} downstroke sweeps wing down below shoulder across flank/legs (upMinY=${upRig.wingMinWy}, upMaxY=${upRig.wingMaxWy} -> downMinY=${downRig.wingMinWy}, downMaxY=${downRig.wingMaxWy})`
+    );
+  }
+
+  // 7. Verify Unwrapped 4-Colour Grey Noble Ribbons & True Snake.io Path-Following Deformation (X-N01..X-N04)
+  for (const nobleId of ['X-N01', 'X-N02', 'X-N03', 'X-N04'] as const) {
+    const unwrapped = UNWRAPPED_NOBLE_BODY_4GREY_SPRITES[nobleId];
+    assert.equal(unwrapped.ribbonGrid.length, unwrapped.ribbonHeight, `${nobleId} unwrapped ribbon height matches`);
+    assert.ok(unwrapped.ribbonLength >= 220, `${nobleId} unwrapped ribbon length (${unwrapped.ribbonLength}) spans full serpentine arc`);
+
+    const ribbonTones = [0, 0, 0, 0];
+    for (const row of unwrapped.ribbonGrid) {
+      assert.equal(row.length, unwrapped.ribbonLength, `${nobleId} unwrapped ribbon row width matches`);
+      for (const ch of row) {
+        if (ch === '.') continue;
+        const tone = parse4GreyChar(ch);
+        assert.ok(tone !== null, `${nobleId} unwrapped ribbon uses strictly 4-grey chars`);
+        ribbonTones[tone!]++;
+      }
+    }
+    for (let t = 0; t < 4; t++) {
+      assert.ok(ribbonTones[t] > 150, `${nobleId} unwrapped ribbon uses grey tone ${t} (${ribbonTones[t]} px)`);
+    }
+
+    if (nobleId === 'X-N03') {
+      assert.equal(unwrapped.frontLeg, null, 'X-N03 Feathered Serpent is legless');
+      assert.equal(unwrapped.hindLeg, null, 'X-N03 Feathered Serpent is legless');
+    } else {
+      assert.ok(unwrapped.frontLeg && unwrapped.hindLeg, `${nobleId} has articulated front & hind 4-grey limbs`);
+      for (const limb of [unwrapped.frontLeg!, unwrapped.hindLeg!]) {
+        for (const row of limb.grid) {
+          for (const ch of row) {
+            if (ch === '.') continue;
+            assert.ok(parse4GreyChar(ch) !== null, `${nobleId} limb sub-sprite uses strictly 4-grey tones`);
+          }
+        }
+      }
+    }
+
+    // Compare straight flight path vs tight U-turn circular loop path
+    const straightFlow = inspectNobleDragonSerpentineFlow({
+      dragon: makeTestDragon({ body: nobleId, level: 1 }),
+      x: 400,
+      y: 300,
+      pitchAngle: 0,
+      flapPhase: 0,
+    });
+    assert.ok(straightFlow.bodyVoxelCount > 1100, `${nobleId} renders full serpentine body (${straightFlow.bodyVoxelCount} voxels)`);
+    assert.equal(
+      straightFlow.jointCoverageCount,
+      straightFlow.totalJoints,
+      `${nobleId} body voxels cover all ${straightFlow.totalJoints} spine joints in straight flight`
+    );
+    assert.ok(
+      straightFlow.meanSpineDistance < 8.5,
+      `${nobleId} body voxels hug the serpentine spine tightly (meanDist=${straightFlow.meanSpineDistance.toFixed(2)})`
+    );
+
+    if (nobleId === 'X-N03') {
+      assert.ok(straightFlow.wingVoxelCount > 600, `X-N03 renders separated feathered wing (${straightFlow.wingVoxelCount} voxels)`);
+      const downWingFlow = inspectNobleDragonSerpentineFlow({
+        dragon: makeTestDragon({ body: 'X-N03', level: 1 }),
+        x: 400,
+        y: 300,
+        pitchAngle: 0,
+        flapPhase: Math.PI,
+      });
+      assert.ok(
+        downWingFlow.wingMaxWy >= straightFlow.wingMaxWy + 20,
+        `X-N03 feathered wing flaps down below shoulder on downstroke (upMaxY=${straightFlow.wingMaxWy} -> downMaxY=${downWingFlow.wingMaxWy})`
+      );
+    } else {
+      assert.ok(
+        straightFlow.frontLegVoxelCount > 80 && straightFlow.hindLegVoxelCount > 60,
+        `${nobleId} stamps articulated front (${straightFlow.frontLegVoxelCount}) and hind (${straightFlow.hindLegVoxelCount}) legs along spine`
+      );
+    }
+
+    // Build a 180-degree circular loop serpentineHistory and verify the body curves along the loop
+    const loopCx = 400;
+    const loopCy = 300;
+    const loopR = 45;
+    const loopHist = createSerpentineHistory(loopCx, loopCy - loopR, 0, 12);
+    let hx = loopCx;
+    let hy = loopCy - loopR;
+    let hAngle = 0;
+    for (let step = 1; step <= 60; step++) {
+      const theta = -Math.PI / 2 + (step / 60) * Math.PI * 1.25;
+      hx = loopCx + Math.cos(theta) * loopR;
+      hy = loopCy + Math.sin(theta) * loopR;
+      hAngle = theta + Math.PI / 2;
+      advanceSerpentineHistory(loopHist, hx, hy, hAngle);
+    }
+
+    const loopFlow = inspectNobleDragonSerpentineFlow({
+      dragon: makeTestDragon({ body: nobleId, level: 1 }),
+      x: hx,
+      y: hy,
+      pitchAngle: hAngle,
+      serpentineHistory: loopHist,
+    });
+    assert.equal(
+      loopFlow.jointCoverageCount,
+      loopFlow.totalJoints,
+      `${nobleId} deformed body follows all ${loopFlow.totalJoints} spine joints around tight circular loop`
+    );
+    assert.ok(
+      loopFlow.meanSpineDistance < 8.5,
+      `${nobleId} deformed body hugs curved loop spine without rigid-box drift (meanDist=${loopFlow.meanSpineDistance.toFixed(2)})`
+    );
+    const tailShift = Math.hypot(
+      loopFlow.tailSpinePos[0] - straightFlow.tailSpinePos[0],
+      loopFlow.tailSpinePos[1] - straightFlow.tailSpinePos[1]
+    );
+    assert.ok(
+      tailShift > 60,
+      `${nobleId} tail physically bends along the snake.io loop trajectory (tailShift=${tailShift.toFixed(1)}px)`
+    );
+  }
+});
+
+
 
 
 

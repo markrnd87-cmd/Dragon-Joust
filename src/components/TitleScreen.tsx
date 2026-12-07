@@ -338,15 +338,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         />
       </div>
 
-      {/* 16-Bit Arcade Cabinet Control Deck Footer */}
-      <footer className="relative z-20 flex items-center justify-between gap-4 px-5 py-3 arcade-bar border-t-2">
+      {/* Forged Draconic Metallurgy Heraldry Control Deck Footer */}
+      <footer className="relative z-20 flex items-center justify-between gap-4 px-6 py-3 dj-panel border-x-0 border-b-0">
         <div className="flex items-center gap-3 min-w-0">
-          <span className="font-arcade text-[10px] text-amber-300 arcade-blink whitespace-nowrap shrink-0">
-            1P / FREE PLAY
+          <span className="dj-title-crest text-xs text-[#FCE49C] arcade-blink whitespace-nowrap shrink-0">
+            SOVEREIGN JOUST
           </span>
-          <span className="hidden md:inline text-[#6e628a] font-mono text-xs">|</span>
-          <span className="hidden md:inline font-mono text-[11px] font-bold tracking-wider text-[#d4c8ae] uppercase truncate">
-            Dragon Joust · Arcade Edition
+          <span className="hidden md:inline text-[#8C6216] text-xs">|</span>
+          <span className="hidden md:inline dj-header-label text-xs truncate">
+            Dragon Joust · Forged Draconic Metallurgy &amp; Heraldry
           </span>
         </div>
 
@@ -359,9 +359,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               e.currentTarget.blur();
               onStartGame();
             }}
-            className="arcade-btn arcade-btn-gold px-5 py-2.5 text-[11px]"
+            className="dj-pennant-spear dj-pennant-brass px-5 py-2 text-xs"
           >
-            1P Campaign [Enter]
+            <span>1P Campaign [Enter]</span>
           </button>
 
           <button
@@ -372,14 +372,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               e.currentTarget.blur();
               onStartInfiniteMode();
             }}
-            className="arcade-btn arcade-btn-crimson px-5 py-2.5 text-[11px]"
+            className="dj-pennant-spear dj-pennant-ember px-5 py-2 text-xs"
             title="Endless 4-wave random dragon gauntlets across rotating biomes; respawn on a new random dragon whenever you fall"
           >
-            Infinite Dragons [I]
+            <span>Infinite Dragons [I]</span>
           </button>
         </div>
 
-        <div className="hidden xl:block text-[11px] font-mono tracking-wide text-[#b5aa95] whitespace-nowrap truncate">
+        <div className="hidden xl:block text-xs text-[#E6C985] whitespace-nowrap truncate">
           WASD Flap · F Breath · S/E Grab · C Bow/Hammer · Shift Relic · Q Drop
         </div>
       </footer>

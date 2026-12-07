@@ -27,17 +27,22 @@ Dragon Joust combines classic arcade aerial jousting with a strategic multi-plan
 
 ## Core Features
 
-- **16-Bit Fantasy Arcade Cabinet UI & PixelFX-Animated Title Screen (`titleScreenPixelFx.ts`):**
-  - Classic fantasy arcade cabinet presentation with beveled gold/crimson/cobalt panels, tactile arcade buttons, crisp pixel typography, and full-bleed illustrated title artwork brought to life with landmark-aligned procedural PixelFX fire plumes, magical star bursts, floating embers, and atmospheric glow layers—launching directly into **Campaign**, **Infinite Dragons**, and the **Matrix Inspector**.
+- **Forged Draconic Metallurgy & Jousting Heraldry UI/UX (`index.css`, `LairDashboard.tsx`, `WorldHexMap.tsx`, `MatrixInspector.tsx`, `TitleScreen.tsx`):**
+  - Locked `100vh` 16:9 **Stage-and-Ledger** layout inspired by *Unicorn Overlord*'s structural discipline, replacing generic fantasy/neon defaults with forged gold (`#FCE49C` → `#D49B2A` → `#8C6216`), blackened iron (`#171513`), `#070605` ink outlines, a storm-charcoal to hearth-bronze backdrop (`#0E1318` → `#151210` → `#2B150E`) layered with a 4% overlapping dragon-scale watermark, and `Cinzel` / `Marcellus` / `Alegreya` (`tabular-nums`) typography.
+  - **Open Left Basalt Cliff Formation Dais & Element-Reactive Lighting:** The left ~48% of the Lair Command remains free of outer card frames so a carved isometric **2×4 stepped basalt cliff dais** with inlaid brass flight-rings sits directly on the backdrop, illuminated by an **element-reactive spotlight cone** (storm-gold/slate crackle for Lightning, forge-amber/white-gold rim for Metal, ember-crimson for Fire, frost-slate for Ice).
+  - **Tactile Lance Pennants & Brass Ribcage Gauges:** Replaces native HTML `<select>` dropdowns and pill badges with 45° chamfered iron plates (`.dj-plate-notched`), asymmetric spear-tipped lance pennants (`.dj-pennant-spear`), a **Top-Right Lance Tab Rail** with `LB`/`RB` diamond shoulder bumpers, a **12-segment brass ribcage Belly Hoard weight gauge**, and a full-width bottom **Treasury Footer Bar**.
+  - **PixelFX-Animated Title Screen (`titleScreenPixelFx.ts`):** Full-bleed illustrated title artwork brought to life with landmark-aligned procedural PixelFX fire plumes, elemental breath roars, magical star bursts, and heat-shimmer border slices—launching directly into **Campaign**, **Infinite Dragons**, and the **Matrix Inspector**.
 - **Real-Time Aerial Jousting Arena (`1200×680` canvas):**
-  - Dual flight kinematics: **Flap-and-Glide** physics for Common winged dragons (`X-C01`–`X-C04`) and **360° Serpentine Loop** path-following (Snake.io-style articulated spine) for Noble dragons (`X-N01`–`X-N04`).
-  - **Distinct Common Dragon Anatomy, Wings & Signature Attacks:** Each of the 4 Common bodies has its own skeletal stance, leg count, wing architecture, and combat role: **Drake (`X-C01`)** stands on 2 heavy legs with compact armored pinion wings; **Dragon (`X-C02`)** stands grounded on 4 legs with broad royal bat wings; **Wyvern (`X-C03`)** rides on 2 legs with wide swept wing-arms and a long trailing **barbed stinger tail** that auto-lashes opponents behind it; and **Rampant (`X-C04`)** rears upright on 2 hind legs with tall heraldic mantle wings while raking enemies ahead with its **front-leg claw slash**.
+  - Dual flight kinematics: **Flap-and-Glide** physics for Common winged dragons (`X-C01`–`X-C04`) and **360° Serpentine Loop** path-following (`snake.io`-style articulated spine) for Noble dragons (`X-N01`–`X-N04`).
+  - **Articulated Separated Wing Flapping (`dragonBaseSprites.ts`, `dragonRig.ts`):** The 4 Common dragon bodies (`X-C01`–`X-C04`) and the West Feathered Serpent (`X-N03`) dynamically separate their wing sprites from their torso templates so both near and far wings pivot around the shoulder socket through a full `-65°` upstroke to `+55°` downstroke flap cycle with vertical stretch/foreshortening.
+  - **Continuous `snake.io` Serpentine Spine Flow (`drawNobleSerpentine4GreySprite`):** All 4 Noble bodies (`X-N01` East Lung, `X-N02` South Sea Dragon, `X-N03` West Feathered Serpent, `X-N04` North Thick Linnorm) and their 4 matching Noble heads uncurl along an arc-length parameterized centerline and deform smoothly along the live `SerpentineHistory` trail (`snake.io` motion) while preserving 4-colour grey Matrix element recovery and physical Dragon Sand collision masks.
+  - **Distinct Common Dragon Anatomy & Signature Attacks:** **Drake (`X-C01`)** stands on 2 heavy legs with compact armored pinion wings; **Dragon (`X-C02`)** stands grounded on 4 legs with broad royal bat wings; **Wyvern (`X-C03`)** rides on 2 legs with wide swept wing-arms and a long trailing **barbed stinger tail** that auto-lashes opponents behind it; and **Rampant (`X-C04`)** rears upright on 2 hind legs with tall heraldic mantle wings while raking enemies ahead with its **front-leg claw slash**.
   - **Match Pacing Timers:** 3-second pre-joust countdown to position before combat starts and a 5-second post-victory loot collection timer after defeating all waves so you can scoop up remaining crowns, royals, bones, sheep, and metals.
   - **Hitbox-Locked PixelFX Breath Weapons & Left-Hand Relics** aligned to every dragon head/body rig—including upward and downward 360° Noble shots—depositing reactive cellular sand into the arena.
   - **Active Right-Hand Weapon Mechanics:**
     - **Ballistic Auto-Targeting Warbow (`WP-02`):** Automatically tracks the nearest active enemy and fires balanced miniature physical sand arrows stamped directly into `WorkbookSandMatrix` that arc naturally under **gravity**, **global wind drift**, and **local thermal updrafts** (with optional manual `[C]` / click shots).
     - **360° Returning Warhammer (`WP-03`):** Spins 360° around the knight, then launches as a short-range auto-targeting returning projectile that homes onto nearby enemies before arcing cleanly back to the knight's hand.
-  - **Instant Single-Button Item Pickup:** Tap `[S]` / `[ArrowDown]` / `[E]` to swallow Floating Crowns, Dragon Eggs, Defending Royals, Gems, Live Sheep, Roast Lamb, Metals, Intact Dragon Bones, or stunned Monster Eggs directly into your dragon's biological stomach cargo.
+  - **Instant Single-Button Item Pickup:** Tap `[S]` / `[ArrowDown]` / `[E]` to swallow Floating Crowns, Dragon Eggs, Defending Royals, Gems, Live Sheep, Roast Lamb, Metals, Intact Dragon Bones, or stunned Monster Eggs directly into your dragon's biological Belly Hoard.
 - **Elemental & Falling-Sand Chemistry Overhaul (`WorkbookSandMatrix` & `DRAGON_ELEMENTS`):**
   - Unified `Uint32Array` `300×170` cellular grid (`[8-bit MaterialID | 8-bit Owner | 8-bit Life | 1-bit Clock]`) synced 1:1 with the PixelFX framebuffer, supporting horizontal sand-column scrolling during side-scroll egg escapes and **22 interactive falling-sand materials** with a data-driven **Reaction LUT** centered on the **Water Hub**.
   - **14 Element-First Dragon Lineages & Procedural Scale Shaders:** Every dragon color (`Y-C01`–`Y-P02`) uses element-first naming (**Fire, Ice, Lightning, Acid, Holy, Dark, Arcane, Ghost, Skeleton, Star Void, Metal, Dual-Element, Angel, Demon**) with custom per-pixel scale shaders (`arcVeins`, `haloGlow`, `oilGlint`, `alphaDither`, `ribMask`, `starfield`, `specularSweep`, `tigerStripe`, `magmaCracks`) and 7 named **Dual-Element Combo** reactions.
@@ -144,14 +149,18 @@ Dragons are defined by four independent genetic axes (active + dormant alleles) 
 
 ## Strategic Hex World & 3-Tab Lair Command
 
-The **World Hex Map (`WorldHexMap.tsx` + `WorldHexCanvas.tsx`)** renders procedural PixelFX biome hex tiles with animated flying dragon sorties, clickable/zoomable realm cameras, Fog of War toggles, return/2× ferry range rings, live Sand+PixelFX garrison dragon & treasury cards, and direct quick-launch buttons into the **3-Tab Lair & Royal Court Command (`LairDashboard.tsx`)**:
+The **World Hex Map (`WorldHexMap.tsx` + `WorldHexCanvas.tsx`)** renders procedural PixelFX biome hex tiles with animated flying dragon sorties, clickable/zoomable realm cameras, Fog of War toggles, forged-gold return / storm-teal 2× ferry range rings, live Sand+PixelFX garrison dragon & treasury plates, and a top **Forged Lance Tab Rail** into the **Stage-and-Ledger Lair Command (`LairDashboard.tsx`)**:
 
-1. **Tab 1 — Lair Slots, Captured Monsters & 2× Dragon Ferrying**
-   - Live Sand+PixelFX dragon & monster wingman stages, garrison wave-slot ordering (Waves 1–4), monster wave assignment (`P13` atomic banner flip & even spread), stomach cargo tray (Regurgitate to stores vs. Digest for XP/Heal/Catalysts, plus incubating stolen Dragon Eggs), and one-click **2× One-Way Ferry Rebase** controls with animated map flights between owned Lairs and Castles.
-2. **Tab 2 — Dragon Breeding, 4-Axis Genetics & Crypt**
-   - Deterministic Mendelian & Catalyst probability calculator (`computeBreedingGeneticsOdds`) displaying active vs. dormant alleles, pre-breeding catalyst feeding (Magic Gems & Bronze Ingots), dual-ingot **Metal Dragon (`Y-M03`)**, Rare×Rare **Star Void (`Y-M02`)**, **Tiger Stripe (`Y-M04`)**, and Noble Realm resonance odds, live incubating voxel eggs, plus Crypt Intact Bone reanimation & scratch Skeleton assembly.
-3. **Tab 3 — Royal Captives, Faction Dynasty, Left & Right-Hand Forge & Lair Inventory**
-   - Dungeon hostage portraits behind iron sand bars (**Feed to Dragon for +450–650 XP**, Ransom, Strip Regalia, Forced Wedding), Sovereign Dragon Knight & Royal Court portraits with **1:1 Dragon-Bonding**, unified **Right-Hand Weapon/Armour/Helmet Forge** + **Left-Hand Elemental Relic Forge** with recipient selector and live PixelFX previews, and a full **Lair Treasury Inventory** with live sand sprites for Coins, Ingots, Sheep, Bulk Bone, all 8 Magic Gems, Ingredients, and Sovereign Crowns.
+1. **Tab 1 — Garrison Formation Dais, Belly Hoard & Sky Routes**
+   - **Left ~48% Open Backdrop Stage:** Carved isometric **2×4 stepped basalt cliff formation dais** with inlaid brass flight-rings (4 front-row Dragon Wave perches `W1`–`W4` + 4 back-row Wingman Monster perches), an element-reactive spotlight cone, upright pixel-art sprites with grounded shadows, and tactile bottom prompts (`[X] Edit`, `↑ Wave Up`, `↓ Reposition`, `[Y] Inspect Next`).
+   - **Upper-Right Unit Inspector & Belly Hoard Ledger:** Recessed `#0B0908` portrait alcove, `Cinzel` dragon title & level, shard gem pips, store feeding buttons, a **12-segment brass ribcage weight gauge**, and chamfered dark-slate cargo plates paired with `DIGEST` (ember-crimson spear pennant) and `REGURGITATE` / `INCUBATE` (storm-teal spear pennant) actions.
+   - **Lower-Right Sky Routes Ledger:** Lists destinations as full-width asymmetric spear-tipped lance pennants (`.dj-pennant-spear`)—storm-teal `[FERRY]` pennants for one-click 2× one-way rebasing between owned roosts and ember-crimson `[SIEGE]` pennants for rival citadels—plus Wingman wave (`W1`–`W4`) notched plate assignment.
+2. **Tab 2 — Hatchery Splice Altar, 4-Axis Genetic Locus Matrix & Crypt Ossuary**
+   - **Left Stage:** Stepped basalt breeding dais showcasing the Sire perch, central Offspring Splice Altar under the element-reactive spotlight, Dam perch, and 4 lower-tier Egg & Ossuary Reliquary pedestals.
+   - **Right Ledgers:** Chamfered iron Sire/Dam selector strips and Gem/Ingot catalyst feeders (zero native `<select>` dropdowns), deterministic 4-Axis Mendelian & Catalyst probability cards (`computeBreedingGeneticsOdds`), incubating egg timers, and Crypt Intact Bone reanimation & scratch Skeleton assembly.
+3. **Tab 3 — Royal Pavilion, Hostage Dungeon, Draconic Armory & Hoard Vault**
+   - **Left Stage:** Stepped basalt Royal Pavilion showcasing the selected Armory Recipient portrait, stationed Dragon Mount, live Forge Anvil weapon/relic `PixelFxStage`, and 4 Royal Court / Captive Dungeon perches.
+   - **Right Ledgers:** 1:1 Arcane Gem Dragon-Bonding ritual plates, Hostage Dungeon action pennants (**Feed to Dragon for +450–650 XP**, Strip Regalia, Ransom, Force-Wed), unified **Right-Hand Weapon/Armour/Helmet Forge** + **Left-Hand Elemental Relic Forge** driven by chamfered iron selector plates, and the full-width bottom **Treasury Footer Bar** (`Silver`, `Gold`, `Sheep`, `Hoard Threat`, and `Incubation Bonus` / `Castle Tax`).
 
 ---
 
@@ -172,25 +181,25 @@ The **World Hex Map (`WorldHexMap.tsx` + `WorldHexCanvas.tsx`)** renders procedu
 
 ## Sprite Catalog & Visual Reference
 
-All **108 sprites** below are exported directly from Dragon Joust's live procedural PixelFX 3D IK rigs, cellular `WorkbookSandMatrix` resource rasterizers, and world-map diorama modules via `src/game/spriteCatalogExporter.ts` into [`docs/sprites/`](docs/sprites/) so future visual iterations can be audited side by side.
+All **113 sprites** below are exported directly from Dragon Joust's live procedural PixelFX 3D IK rigs, 4-colour grey base templates (`src/game/dragonBaseSprites.ts`), cellular `WorkbookSandMatrix` resource rasterizers, and world-map diorama modules via `src/game/spriteCatalogExporter.ts` into [`docs/sprites/`](docs/sprites/) so future visual iterations can be audited side by side.
 
 ### 1. Axis X — Common Winged Dragon Bodies, Wings & Anatomical Attacks (`src/game/dragonRig.ts`)
 
 | Preview | ID & Name | Legs & Stance | Wing Archetype | Signature Combat Trait |
 |---|---|---|---|---|
-| ![X-C01 Drake](docs/sprites/body-X-C01.png) | `X-C01` **Drake** | **2 thick hind legs** (stocky bipedal stance) | `ARMORED_PINION` — compact upright armored wing pinions | Heavy knockback resistance; dive smashes `CrackedBasalt` ledges. |
-| ![X-C02 Dragon](docs/sprites/body-X-C02.png) | `X-C02` **Dragon** | **4 legs grounded** (classic quadruped stance) | `ROYAL_BROAD_BAT` — wide classic dragon bat wings | Balanced all-rounder with clean climb-to-dive recovery. |
-| ![X-C03 Wyvern](docs/sprites/body-X-C03.png) | `X-C03` **Wyvern** | **2 hind legs** + **long trailing whip tail** | `SWEPT_WING_ARM` — wide swept wing-arms with wrist thumb-claw | Highest Common agility & hex range; protects its rear flank. |
-| ![X-C03 Wyvern Stinger Attack](docs/sprites/body-X-C03-stinger-attack.png) | `X-C03` **Wyvern (Stinger Lash)** | Extended rear tail strike pose | `SWEPT_WING_ARM` | Auto-triggered **rear tail-stinger lash** hits pursuing opponents behind the Wyvern. |
-| ![X-C04 Rampant](docs/sprites/body-X-C04.png) | `X-C04` **Rampant** | **4 legs — rearing upright on 2 hind legs** | `HERALDIC_MANTLE` — tall, steeply flared heraldic mantle wings | Elevated frontal posture; keeps front forelimbs raised to slash. |
+| ![X-C01 Drake](docs/sprites/body-X-C01.png) | `X-C01` **Drake** | **2 thick hind legs** (stocky bipedal stance) | `ARMORED_PINION` — compact armored wing pinions | Recovered from `96×51` 4-colour grey base template (`X-C01`); heavy knockback resistance & dive smashes `CrackedBasalt`. |
+| ![X-C02 Dragon](docs/sprites/body-X-C02.png) | `X-C02` **Dragon** | **4 legs grounded** (classic quadruped stance) | `ROYAL_BROAD_BAT` — wide classic dragon bat wings | Recovered from `85×59` 4-colour grey base template (`X-C02`); balanced all-rounder. |
+| ![X-C03 Wyvern](docs/sprites/body-X-C03.png) | `X-C03` **Wyvern** | **2 hind legs** + **curled scorpion-stinger tail** | `SWEPT_WING_ARM` — wide swept wing-arms | Recovered from `96×57` 4-colour grey base template (`X-C03`); highest Common agility & rear flank defense. |
+| ![X-C03 Wyvern Stinger Attack](docs/sprites/body-X-C03-stinger-attack.png) | `X-C03` **Wyvern (Stinger Lash)** | Active rear scorpion-tail stinger lash pose | `SWEPT_WING_ARM` | Auto-triggered **rear tail-stinger lash** hits pursuing opponents behind the Wyvern. |
+| ![X-C04 Rampant](docs/sprites/body-X-C04.png) | `X-C04` **Rampant** | **4 legs — rearing upright on 2 hind legs** | `HERALDIC_MANTLE` — tall, steeply flared heraldic wings | Recovered from `73×62` 4-colour grey base template (`X-C04`); elevated posture with raised slashing forelimbs. |
 | ![X-C04 Rampant Claw Attack](docs/sprites/body-X-C04-claw-attack.png) | `X-C04` **Rampant (Front-Claw Slash)** | Upright hind-leg stance + slashing forelegs | `HERALDIC_MANTLE` | Auto-triggered **front-leg claw slash** rakes opponents directly ahead of the chest/jaw. |
 
-### 2. Axis X — Wingless Noble Serpentine Dragon Bodies (`src/game/dragonRig.ts`)
+### 2. Axis X — Wingless Noble Serpentine Dragon Bodies (`src/game/dragonExtendedSprites.ts` · 4-Colour Grey 2× Detail)
 
-| `X-N01` East (Asian Lung) | `X-N02` South (Sea Dragon) | `X-N03` West (Feathered Serpent) | `X-N04` North (Thick Linnorm) |
+| `X-N01` East Lung (`209×114`) | `X-N02` South Sea Dragon (`213×116`) | `X-N03` West Feathered Serpent (`197×109`) | `X-N04` North Linnorm (`205×111`) |
 |---|---|---|---|
 | ![X-N01 East Lung](docs/sprites/body-X-N01.png) | ![X-N02 South Sea Dragon](docs/sprites/body-X-N02.png) | ![X-N03 West Feathered Serpent](docs/sprites/body-X-N03.png) | ![X-N04 North Thick Linnorm](docs/sprites/body-X-N04.png) |
-| Tightest 360° loop turn radius · whiskers & dorsal spines | Low dive drag · aquatic fins & fluid tail ribbon | Highest loop speed · plumed crest & rapid Focus gain | Heaviest Noble hauler · thick body smashes cracked ledges |
+| Tightest 360° loop turn radius · paired with Noble Horned Lung (`Z-01`) | Low dive drag · aquatic fins · paired with Noble Frilled Sea (`Z-02`) | Highest loop speed · plumed crest · paired with Noble Plumed Crest (`Z-04`) | Heaviest Noble hauler · thick coiled armor · paired with Noble Heavy Maw (`Z-03`) |
 
 ### 3. Axis Y — Dragon Elements, Coats & Procedural Scale Shaders (`src/game/catalogs.ts` · `DRAGON_ELEMENTS`)
 
@@ -210,9 +219,16 @@ All **108 sprites** below are exported directly from Dragon Joust's live procedu
 |---|---|
 | ![Y-P01 Angel](docs/sprites/color-Y-P01.png)<br>`Y-P01` **Angel** *(Alabaster · `haloGlow` + Celestial Halo)* | ![Y-P02 Demon](docs/sprites/color-Y-P02.png)<br>`Y-P02` **Demon** *(Obsidian Magma · `magmaCracks` + Demon Horns)* |
 
-### 4. Axis Z — Dragon Heads & Axis W — Wing Overrides (`src/game/dragonRig.ts`)
+### 4. Axis Z — Dragon Heads, 4-Colour Grey Base Templates (`src/game/dragonBaseSprites.ts` & `src/game/dragonExtendedSprites.ts`) & Axis W — Wing Overrides
 
-| `Z-01` Horned (Cone) | `Z-02` Frilled (Beam) | `Z-03` Heavy Maw (Mortar Orb) | `Z-04` Armored Crest (Cloud) |
+> All **8 Dragon Bodies** (`X-C01`–`X-C04` Common, `X-N01`–`X-N04` Noble) and **8 Interchangeable Axis-Z Heads** (4 Common `Z-01`–`Z-04` + 4 matching Noble `Z-01`–`Z-04`) are stored in strictly 4-colour grey (`#242424`, `#6b6b6b`, `#adadad`, `#f0f0f0`) and dynamically recovered across all 14 Axis-Y elemental palettes and scale shaders by the 4-Axis Dragon Matrix.
+
+| 4-Colour Grey Base Body (`X-C02`) | `Z-01` Base Grey (`24×20`) | `Z-02` Base Grey (`26×30`) | `Z-03` Base Grey (`25×18`) | `Z-04` Base Grey (`26×22`) |
+|---|---|---|---|---|
+| ![4-Grey Base Body](docs/sprites/base-grey-body-X-C02.png) | ![Z-01 4-Grey](docs/sprites/base-grey-head-Z-01.png) | ![Z-02 4-Grey](docs/sprites/base-grey-head-Z-02.png) | ![Z-03 4-Grey](docs/sprites/base-grey-head-Z-03.png) | ![Z-04 4-Grey](docs/sprites/base-grey-head-Z-04.png) |
+| Tone `0..3`: `#242424` · `#6b6b6b` · `#adadad` · `#f0f0f0` | `Z-01` **Horned (Cone)** | `Z-02` **Frilled (Beam)** | `Z-03` **Heavy Maw (Mortar Orb)** | `Z-04` **Armored Crest (Cloud)** |
+
+| `Z-01` Horned (Matrix Recovered) | `Z-02` Frilled (Matrix Recovered) | `Z-03` Heavy Maw (Matrix Recovered) | `Z-04` Armored Crest (Matrix Recovered) |
 |---|---|---|---|
 | ![Z-01 Horned](docs/sprites/head-Z-01.png) | ![Z-02 Frilled](docs/sprites/head-Z-02.png) | ![Z-03 Heavy Maw](docs/sprites/head-Z-03.png) | ![Z-04 Armored Crest](docs/sprites/head-Z-04.png) |
 
@@ -296,15 +312,15 @@ All **108 sprites** below are exported directly from Dragon Joust's live procedu
 |---|---|---|---|---|
 | ![LAIR-06](docs/sprites/lair-LAIR-06.png) | ![LAIR-07](docs/sprites/lair-LAIR-07.png) | ![LAIR-M01](docs/sprites/lair-LAIR-M01.png) | ![LAIR-P01](docs/sprites/lair-LAIR-P01.png) | ![LAIR-P02](docs/sprites/lair-LAIR-P02.png) |
 
-> **Regenerating the Sprite Catalog:** After editing any procedural renderer (`dragonRig.ts`, `resourceSprites.ts`, `hexTilePixelFx.ts`, `poiSpritePixelFx.ts`, or `lairSpritePixelFx.ts`), call `exportAllSpriteCatalogPngs()` from `src/game/spriteCatalogExporter.ts` in a running browser session to re-export all 108 PNGs into `docs/sprites/`.
+> **Regenerating the Sprite Catalog:** After editing any procedural renderer (`dragonRig.ts`, `resourceSprites.ts`, `hexTilePixelFx.ts`, `poiSpritePixelFx.ts`, or `lairSpritePixelFx.ts`), call `exportAllSpriteCatalogPngs()` from `src/game/spriteCatalogExporter.ts` in a running browser session to re-export all 113 PNGs into `docs/sprites/`.
 
 ---
 
 ## Project Architecture
 
 ```text
-├── docs/sprites/                     # 108 exported PNG sprite snapshots for README visual reference
-├── index.html                        # HTML entry point & fonts
+├── docs/sprites/                     # 113 exported PNG sprite snapshots for README visual reference
+├── index.html                        # HTML entry point & Cinzel / Marcellus / Alegreya fonts
 ├── metadata.json                     # App title & description metadata
 ├── package.json                      # Scripts & dependencies (React 19, Vite 8, Tailwind 4, pixelfx)
 ├── public/assets/aistudio/           # Title screen artwork asset
@@ -326,7 +342,9 @@ All **108 sprites** below are exported directly from Dragon Joust's live procedu
 │   │   ├── catalogs.ts               # All Dragon (X/Y/Z/W + DRAGON_ELEMENTS), Rider (A/WP/LH/H/MAT), Biome, Lair & Gem catalogs
 │   │   ├── rules.ts                  # Pure domain rules & Prism invariants (P1–P13), breeding, bonding & auto-battle
 │   │   ├── worldInit.ts              # Initial multi-plane world state, factions, settlements, POIs & turn advancement
-│   │   ├── dragonRig.ts              # PixelFX 3D IK skeleton rigging, 4 Common body/wing silhouettes, claw/stinger attacks & Noble spine
+│   │   ├── dragonBaseSprites.ts      # 4-colour grey base templates (X-C02 + 4 Common Z-heads), unified registries & Matrix recovery
+│   │   ├── dragonExtendedSprites.ts  # 4-colour grey RLE templates for X-C01/C03/C04, X-N01..N04 Noble bodies & 4 Noble Z-heads
+│   │   ├── dragonRig.ts              # PixelFX 3D IK rig rendering all 8 4-grey bodies + 8 heads, claw/stinger attacks & Noble 360° loops
 │   │   ├── renderSprites.ts          # Physical sand pixel dragon, rider & monster rasterization
 │   │   ├── resourceSprites.ts        # Sand sprites for Royals + Magic Shield bubble, Gems, Wool Sheep, Roast Lamb, Metals, Bones & Eggs
 │   │   ├── bow.ts                    # Balanced WP-02 Warbow auto-targeting & gravity/wind-affected sand arrow ballistics
@@ -340,8 +358,8 @@ All **108 sprites** below are exported directly from Dragon Joust's live procedu
 │   │   ├── titleScreenPixelFx.ts     # Landmark-aligned PixelFX animator for the illustrated Title Screen
 │   │   ├── customJoustPixelFx.ts     # Hitbox-locked breath, relic, aura, weapon & 8 full-screen biome weather PixelFX modules
 │   │   ├── pixelfxMaps.ts            # Unified registry mapping workbook entities to stock & custom PixelFX modules
-│   │   ├── spriteCatalogExporter.ts  # Automated 108-sprite PNG exporter backing README.md's Sprite Catalog
-│   │   └── rules.test.ts             # 30 automated test suites covering all invariants, chemistry, body attacks, royals & dioramas
+│   │   ├── spriteCatalogExporter.ts  # Automated PNG sprite catalog exporter backing README.md's Sprite Catalog
+│   │   └── rules.test.ts             # 31 automated test suites covering all invariants, chemistry, 4-grey sprites, royals & dioramas
 │   └── types/
 │       └── pixelfx.d.ts              # TypeScript declarations for pixelfx
 ```
@@ -369,7 +387,7 @@ npm install
 | `npm run build` | Builds the production bundle into `dist/`. |
 | `npm run preview` | Serves the production build locally for preview. |
 | `npm run lint` | Runs strict TypeScript type-checking (`tsc --noEmit`). |
-| `npx tsx --test src/game/rules.test.ts` | Runs all 30 automated domain, physics, chemistry, anatomy, PixelFX, and gameplay test suites. |
+| `npx tsx --test src/game/rules.test.ts` | Runs all 31 automated domain, physics, chemistry, 4-grey sprite matrix, anatomy, PixelFX, and gameplay test suites. |
 
 > **Tip:** Append `?autostart=1` to the dev URL (`http://localhost:3000/?autostart=1`) to jump straight past the Title Screen onto the World Hex Map.
 
@@ -377,7 +395,7 @@ npm install
 
 ## Automated Test Suite
 
-The test suite (`src/game/rules.test.ts`) verifies **30 end-to-end suites** covering core invariants and simulation guarantees:
+The test suite (`src/game/rules.test.ts`) verifies **31 end-to-end suites** covering core invariants and simulation guarantees:
 
 1. Level-to-size scaling formulas (Scale, Stomach Capacity, Hex Range)
 2. `P1`: Bone & Afterlife Conservation (living drops once; Skeleton/Angel/Demon drop 0)
@@ -409,6 +427,7 @@ The test suite (`src/game/rules.test.ts`) verifies **30 end-to-end suites** cove
 28. Castle 4-Member Royal Families, Animated Royal Resource Sprites, Golden Magic Royal Shield Bubble & Feast XP
 29. Elemental Overhaul: 14 Element-First Palettes & Scale Shaders, 22-Material Chemistry LUT, Water Hub, Zero-G Arcane & Dual-Element Combos
 30. Common Dragon Body & Wing Refinements: Distinct 2-Leg/4-Leg Silhouettes, Wing Profiles, Rampant Front-Claw Slash & Wyvern Rear Stinger Lash
+31. 4-Colour Grey Dragon Base Sprites (All 4 Common Bodies + All 4 Noble Bodies + 4 Common Heads + 4 Noble Heads) & 4-Axis Dragon Matrix Color Recovery across all 14 Elements
 
 ---
 

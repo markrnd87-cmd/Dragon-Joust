@@ -201,7 +201,7 @@ function drawPixelSettlement(
 
   // Active staging airbase animated pulsing ring
   if (isSelected) {
-    ctx.strokeStyle = '#facc15';
+    ctx.strokeStyle = '#FCE49C';
     ctx.lineWidth = 2;
     ctx.setLineDash([5, 3]);
     ctx.beginPath();
@@ -211,7 +211,7 @@ function drawPixelSettlement(
   }
 
   // Soft ground shadow beneath structure
-  ctx.fillStyle = 'rgba(4, 6, 12, 0.56)';
+  ctx.fillStyle = 'rgba(7, 6, 5, 0.62)';
   ctx.beginPath();
   ctx.ellipse(px, py + 13, spec.isCastle ? 22 : 19, 6.5, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -239,26 +239,26 @@ function drawPixelSettlement(
   for (let i = 0; i < spec.maxDragons; i++) {
     const occupied = i < settlement.garrisonDragons.length;
     const ox = (i - (spec.maxDragons - 1) / 2) * 6;
-    ctx.fillStyle = '#090b10';
+    ctx.fillStyle = '#070605';
     ctx.fillRect(px + ox - 2, py + 14, 5, 5);
-    ctx.fillStyle = occupied ? '#4ade80' : '#334155';
+    ctx.fillStyle = occupied ? '#FCE49C' : '#3A3530';
     ctx.fillRect(px + ox - 1, py + 15, 3, 3);
   }
 
-  // Arcade Pixel Name Plaque
+  // Forged Iron & Brass Name Plaque
   const label =
     settlement.name.length > 22 ? `${settlement.name.slice(0, 20)}..` : settlement.name;
-  ctx.font = '700 8.5px "JetBrains Mono", monospace';
+  ctx.font = '700 8.5px "Cinzel", Georgia, serif';
   const tw = Math.max(66, ctx.measureText(label).width + 12);
   const plaqueY = spec.isCastle ? py - 42 : py - 39;
-  ctx.fillStyle = '#0c0914';
+  ctx.fillStyle = '#070605';
   ctx.fillRect(px - tw / 2 - 1, plaqueY - 1, tw + 2, 16);
-  ctx.fillStyle = '#181326';
+  ctx.fillStyle = '#171513';
   ctx.fillRect(px - tw / 2, plaqueY, tw, 14);
-  ctx.strokeStyle = isSelected ? '#f5b82e' : fac.bannerHex;
+  ctx.strokeStyle = isSelected ? '#FCE49C' : '#D49B2A';
   ctx.lineWidth = 1.4;
   ctx.strokeRect(px - tw / 2, plaqueY, tw, 14);
-  ctx.fillStyle = isSelected ? '#fef08a' : '#f8f1dc';
+  ctx.fillStyle = isSelected ? '#FCE49C' : '#F4EDE0';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(label, px, plaqueY + 7);
@@ -341,21 +341,21 @@ function drawPixelPoi(
     ctx.fillRect(px - 1, cy - 5, 2, 1);
   }
 
-  // Arcade Beveled Label Plaque
+  // Forged Beveled Label Plaque
   const shortName = poi.name.split(' (')[0];
   const label = shortName.length > 18 ? `${shortName.slice(0, 16)}..` : shortName;
-  ctx.font = '700 8px "JetBrains Mono", monospace';
+  ctx.font = '700 8px "Marcellus", Georgia, serif';
   const tw = Math.max(58, ctx.measureText(label).width + 12);
   const plaqueY = py - 35;
-  ctx.fillStyle = '#0c0914';
+  ctx.fillStyle = '#070605';
   ctx.fillRect(px - tw / 2 - 1, plaqueY - 1, tw + 2, 15);
-  ctx.fillStyle = '#181326';
+  ctx.fillStyle = '#171513';
   ctx.fillRect(px - tw / 2, plaqueY, tw, 13);
   ctx.strokeStyle = hasStolenCrown
-    ? '#f5b82e'
+    ? '#FCE49C'
     : poi.archetypeId === 'POI-09'
-    ? '#f59e0b'
-    : '#8b7355';
+    ? '#D49B2A'
+    : '#8C6216';
   ctx.lineWidth = 1.2;
   ctx.strokeRect(px - tw / 2, plaqueY, tw, 13);
   ctx.fillStyle = hasStolenCrown ? '#fef08a' : '#f8f1dc';
@@ -673,16 +673,16 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
       // Cardinal Realm banners on Mortal World
       if (P.plane === 'Mortal') {
         ctx.save();
-        ctx.globalAlpha = 0.78;
+        ctx.globalAlpha = 0.82;
         ctx.textAlign = 'center';
-        ctx.font = '800 11px "Plus Jakarta Sans", system-ui, sans-serif';
-        ctx.fillStyle = '#7dd3fc';
+        ctx.font = '700 11px "Cinzel", Georgia, serif';
+        ctx.fillStyle = '#87C4D8';
         ctx.fillText('NORTH REALM · FROST-ASH WASTES (THICK LINNORM)', MAP_CX, 40);
-        ctx.fillStyle = '#86efac';
+        ctx.fillStyle = '#88C478';
         ctx.fillText('SOUTH REALM · CORAL & ACID ATOLLS (SEA DRAGON)', MAP_CX, 646);
-        ctx.fillStyle = '#fde047';
+        ctx.fillStyle = '#FCE49C';
         ctx.fillText('EAST REALM · CLOUD-SPIRE', 865, 138);
-        ctx.fillStyle = '#fdba74';
+        ctx.fillStyle = '#E08A54';
         ctx.fillText('WEST REALM · SUN-PLUME MESAS', 155, 524);
         ctx.restore();
       }
@@ -740,29 +740,29 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
           ctx.stroke();
         } else if (inReturnRange) {
           tracePointyHexPath(ctx, x, y, MAP_HEX_R - 1.6);
-          ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)';
+          ctx.strokeStyle = 'rgba(212, 155, 42, 0.45)';
           ctx.lineWidth = 1.25;
           ctx.stroke();
         } else if (inFerryRange) {
           tracePointyHexPath(ctx, x, y, MAP_HEX_R - 1.6);
-          ctx.strokeStyle = 'rgba(56, 189, 248, 0.28)';
+          ctx.strokeStyle = 'rgba(82, 152, 173, 0.34)';
           ctx.lineWidth = 1.0;
           ctx.stroke();
         }
 
         // Subtle axial coordinate footer on empty hexes
         if (!cell.settlement && !cell.poi && !isDimmedByFog) {
-          ctx.font = '600 7px "JetBrains Mono", monospace';
+          ctx.font = '600 7px "Alegreya", Georgia, serif';
           ctx.textAlign = 'center';
           ctx.fillStyle = inReturnRange
-            ? 'rgba(254, 240, 138, 0.72)'
-            : 'rgba(203, 213, 225, 0.36)';
+            ? 'rgba(252, 228, 156, 0.72)'
+            : 'rgba(158, 146, 126, 0.38)';
           ctx.fillText(`${cell.q},${cell.r}`, x, y + 23);
         }
       }
       ctx.imageSmoothingEnabled = prevSmooth;
 
-      // Layer 2: Return Flight Ring (Solid Amber) & 2x Ferry Rebase Ring (Dashed Cyan)
+      // Layer 2: Return Flight Ring (Forged Gold) & 2x Ferry Rebase Ring (Storm Teal)
       const originPx = axialToMapPixel(P.activeSettlement.hexQ, P.activeSettlement.hexR);
       if (P.selectedDragon && P.activeSettlement.plane === P.plane) {
         const rPx = P.returnRange * MAP_HEX_R * 1.54;
@@ -771,16 +771,16 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
         ctx.save();
         ctx.beginPath();
         ctx.arc(originPx.x, originPx.y, rPx, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.03)';
+        ctx.fillStyle = 'rgba(212, 155, 42, 0.03)';
         ctx.fill();
-        ctx.strokeStyle = '#facc15';
+        ctx.strokeStyle = '#D49B2A';
         ctx.lineWidth = 2;
         ctx.stroke();
 
         ctx.beginPath();
         ctx.arc(originPx.x, originPx.y, ferryPx, 0, Math.PI * 2);
         ctx.setLineDash([7, 6]);
-        ctx.strokeStyle = '#38bdf8';
+        ctx.strokeStyle = '#5298AD';
         ctx.lineWidth = 1.6;
         ctx.stroke();
         ctx.setLineDash([]);
@@ -802,10 +802,10 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
         );
         const lineCol =
           dist <= P.returnRange
-            ? '#facc15'
+            ? '#FCE49C'
             : dist <= P.ferryRange
-            ? '#38bdf8'
-            : '#ef4444';
+            ? '#87C4D8'
+            : '#C85A49';
 
         ctx.save();
         ctx.beginPath();
@@ -819,13 +819,13 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
 
         const midX = (originPx.x + targetPx.x) / 2;
         const midY = (originPx.y + targetPx.y) / 2 - 11;
-        ctx.fillStyle = '#090b10';
+        ctx.fillStyle = '#070605';
         ctx.fillRect(midX - 27, midY - 9, 54, 17);
         ctx.strokeStyle = lineCol;
         ctx.lineWidth = 1.2;
         ctx.strokeRect(midX - 27, midY - 9, 54, 17);
-        ctx.fillStyle = '#f8fafc';
-        ctx.font = '700 9px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#F4EDE0';
+        ctx.font = '700 9px "Cinzel", Georgia, serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(`${dist} HEX`, midX, midY);
@@ -1039,16 +1039,16 @@ export const WorldHexCanvas: React.FC<WorldHexCanvasProps> = ({
             : sample.isReturning
             ? `Returning · ${flight.dragon.name}`
             : `Sortie · ${flight.dragon.name}`;
-        ctx.font = '700 9.5px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.font = '700 9.5px "Cinzel", Georgia, serif';
         const tw = ctx.measureText(tag).width + 14;
         const bx = sample.x - tw / 2;
         const by = sample.y - 34;
-        ctx.fillStyle = 'rgba(9, 11, 16, 0.92)';
+        ctx.fillStyle = 'rgba(7, 6, 5, 0.94)';
         ctx.fillRect(bx, by, tw, 16);
-        ctx.strokeStyle = isFerry ? '#38bdf8' : sample.isReturning ? '#4ade80' : '#facc15';
+        ctx.strokeStyle = isFerry ? '#87C4D8' : sample.isReturning ? '#88C478' : '#FCE49C';
         ctx.lineWidth = 1.2;
         ctx.strokeRect(bx, by, tw, 16);
-        ctx.fillStyle = '#f8fafc';
+        ctx.fillStyle = '#F4EDE0';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(tag, sample.x, by + 8);

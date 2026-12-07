@@ -2,35 +2,71 @@
 
 @layer base {
   :root {
-    --font-display: 'Press Start 2P', monospace;
-    --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
-    --font-mono: 'JetBrains Mono', monospace;
+    /* Forged Draconic Metallurgy & Jousting Heraldry Tokens */
+    --dj-bg-gradient: linear-gradient(180deg, #0E1318 0%, #151210 55%, #2B150E 100%);
+    --dj-scale-opacity: 0.04;
+    --dj-panel-fill: linear-gradient(180deg, rgba(25, 22, 19, 0.95) 0%, rgba(12, 10, 9, 0.97) 100%);
+    --dj-inset-fill: #0B0908;
+    --dj-gold-hi: #FCE49C;
+    --dj-gold-main: #D49B2A;
+    --dj-gold-mid: #8C6216;
+    --dj-gold-lo: #452E0A;
+    --dj-iron-rim: #3A3530;
+    --dj-ink: #070605;
 
-    --arcade-bg: #0a0814;
-    --arcade-panel: #161128;
-    --arcade-panel-hi: #211a3a;
-    --arcade-well: #0d0a1a;
-    --arcade-gold: #e8b339;
-    --arcade-gold-hi: #fde07a;
-    --arcade-gold-lo: #8a5a14;
-    --arcade-ivory: #f8f1dc;
-    --arcade-muted: #afa48f;
+    /* Lance Pennant & Plate Fills */
+    --dj-pennant-slate: linear-gradient(90deg, #23201E 0%, #171513 100%);
+    --dj-pennant-ember: linear-gradient(90deg, #7A231D 0%, #4E130F 100%);
+    --dj-pennant-sky: linear-gradient(90deg, #1E4E5C 0%, #112E38 100%);
+    --dj-pennant-brass: linear-gradient(90deg, #7A5415 0%, #47300A 100%);
+
+    /* Typography & Text Tokens */
+    --dj-font-display: 'Cinzel', Georgia, serif;
+    --dj-font-label: 'Marcellus', Georgia, serif;
+    --dj-font-body: 'Alegreya', Georgia, serif;
+    --dj-font-mono: 'JetBrains Mono', monospace;
+
+    --dj-text-ivory: #F4EDE0;
+    --dj-text-gold: #E6C985;
+    --dj-text-muted: #9E927E;
+    --dj-text-shadow: 0 2px 2px #070605, 1px 0 0 #070605, -1px 0 0 #070605;
+
+    /* Legacy variable aliases mapped to Forged Draconic Metallurgy */
+    --font-display: var(--dj-font-display);
+    --font-sans: var(--dj-font-body);
+    --font-mono: var(--dj-font-body);
+    --arcade-bg: #11100E;
+    --arcade-panel: #171412;
+    --arcade-panel-hi: #231E1A;
+    --arcade-well: #0B0908;
+    --arcade-gold: #D49B2A;
+    --arcade-gold-hi: #FCE49C;
+    --arcade-gold-lo: #452E0A;
+    --arcade-ivory: #F4EDE0;
+    --arcade-muted: #9E927E;
   }
 
   body {
-    font-family: var(--font-sans);
-    background-color: var(--arcade-bg);
-    color: var(--arcade-ivory);
+    font-family: var(--dj-font-body);
+    background: var(--dj-bg-gradient);
+    color: var(--dj-text-ivory);
+    text-shadow: var(--dj-text-shadow);
     overflow: hidden;
     user-select: none;
   }
 
-  h1, h2, h3, .font-display {
-    font-family: var(--font-display);
+  h1, h2, .font-display {
+    font-family: var(--dj-font-display);
+    text-shadow: var(--dj-text-shadow);
+  }
+
+  h3, .font-label {
+    font-family: var(--dj-font-label);
+    text-shadow: var(--dj-text-shadow);
   }
 
   .font-mono, .tabular-nums {
-    font-family: var(--font-mono);
+    font-family: var(--dj-font-body);
     font-variant-numeric: tabular-nums;
   }
 }
@@ -40,194 +76,406 @@
   image-rendering: crisp-edges;
 }
 
-/* 16-Bit Fantasy Arcade Cabinet Typography & Chrome */
+/* Storm-to-Hearth Backdrop with 4% Overlapping Dragon-Scale SVG Watermark */
+.dj-backdrop {
+  position: relative;
+  background: var(--dj-bg-gradient);
+}
+
+.dj-backdrop::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: var(--dj-scale-opacity);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='28' viewBox='0 0 48 28'%3E%3Cpath d='M24 0 C37 0 48 10 48 24 L46 24 C46 11.5 36 2 24 2 C12 2 2 11.5 2 24 L0 24 C0 10 11 0 24 0 Z M0 14 C12 14 22 22 24 28 L22 28 C20 23 11 16 0 16 Z M48 14 C36 14 26 22 24 28 L26 28 C28 23 37 16 48 16 Z' fill='%23FCE49C'/%3E%3C/svg%3E");
+  background-size: 48px 28px;
+}
+
+/* Forged Draconic Typography Helpers */
+.dj-title-crest {
+  font-family: var(--dj-font-display);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dj-text-ivory);
+  text-shadow: var(--dj-text-shadow);
+}
+
+.dj-header-label {
+  font-family: var(--dj-font-label);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--dj-text-gold);
+  text-shadow: var(--dj-text-shadow);
+}
+
+.dj-body-copy {
+  font-family: var(--dj-font-body);
+  font-variant-numeric: tabular-nums;
+  color: var(--dj-text-ivory);
+  text-shadow: var(--dj-text-shadow);
+}
+
+/* Riveted Blackened-Iron & Forged-Gold Panels */
+.dj-panel {
+  position: relative;
+  background: var(--dj-panel-fill);
+  border: 2px solid var(--dj-gold-main);
+  box-shadow:
+    inset 0 0 0 2px var(--dj-ink),
+    inset 0 2px 0 rgba(252, 228, 156, 0.28),
+    inset 0 -2px 0 var(--dj-gold-lo),
+    0 4px 10px rgba(7, 6, 5, 0.85);
+}
+
+.dj-panel-iron {
+  position: relative;
+  background: linear-gradient(180deg, rgba(22, 19, 17, 0.96) 0%, rgba(11, 9, 8, 0.98) 100%);
+  border: 1.5px solid var(--dj-iron-rim);
+  box-shadow:
+    inset 0 0 0 1px var(--dj-ink),
+    inset 0 1px 0 rgba(230, 201, 133, 0.16),
+    0 3px 6px rgba(7, 6, 5, 0.75);
+}
+
+.dj-inset {
+  background-color: var(--dj-inset-fill);
+  border: 1.5px solid var(--dj-gold-mid);
+  box-shadow:
+    inset 0 0 0 1px var(--dj-ink),
+    inset 0 2px 5px rgba(0, 0, 0, 0.9);
+}
+
+/* 45° Chamfered Iron Plates */
+.dj-plate-notched {
+  clip-path: polygon(
+    6px 0,
+    calc(100% - 6px) 0,
+    100% 6px,
+    100% calc(100% - 6px),
+    calc(100% - 6px) 100%,
+    6px 100%,
+    0 calc(100% - 6px),
+    0 6px
+  );
+  background: var(--dj-pennant-slate);
+  border: 1px solid var(--dj-gold-mid);
+  box-shadow: inset 0 1px 0 rgba(252, 228, 156, 0.2);
+}
+
+/* Asymmetric Spear-Tipped Lance Pennants */
+.dj-pennant-spear {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.32rem 1.05rem 0.32rem 0.75rem;
+  clip-path: polygon(
+    0 0,
+    calc(100% - 14px) 0,
+    100% 50%,
+    calc(100% - 14px) 100%,
+    0 100%,
+    6px 50%
+  );
+  font-family: var(--dj-font-display);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dj-text-ivory);
+  text-shadow: var(--dj-text-shadow);
+  border-top: 1px solid rgba(252, 228, 156, 0.45);
+  border-bottom: 1px solid rgba(69, 46, 10, 0.85);
+  border-left: 2px solid var(--dj-gold-main);
+  cursor: pointer;
+  transition: filter 120ms ease, transform 80ms ease;
+}
+
+.dj-pennant-spear:hover:not(:disabled) {
+  filter: brightness(1.18);
+  border-left-color: var(--dj-gold-hi);
+}
+
+.dj-pennant-spear:active:not(:disabled) {
+  transform: translateX(2px);
+}
+
+.dj-pennant-spear:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  filter: grayscale(0.5);
+}
+
+.dj-pennant-slate {
+  background: var(--dj-pennant-slate);
+}
+
+.dj-pennant-ember {
+  background: var(--dj-pennant-ember);
+}
+
+.dj-pennant-sky {
+  background: var(--dj-pennant-sky);
+}
+
+.dj-pennant-brass {
+  background: var(--dj-pennant-brass);
+}
+
+/* Shield-Crest Tab Hung on Horizontal Forged Lance Rail */
+.dj-lance-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.42rem 0.9rem 0.55rem;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - 7px),
+    50% 100%,
+    0 calc(100% - 7px)
+  );
+  font-family: var(--dj-font-display);
+  font-weight: 700;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border-top: 2px solid var(--dj-gold-mid);
+  border-left: 1px solid var(--dj-iron-rim);
+  border-right: 1px solid var(--dj-iron-rim);
+  background: linear-gradient(180deg, #1E1B18 0%, #110F0D 100%);
+  color: var(--dj-text-muted);
+  cursor: pointer;
+  transition: filter 120ms ease, color 120ms ease;
+}
+
+.dj-lance-tab:hover {
+  color: var(--dj-text-ivory);
+  border-top-color: var(--dj-gold-main);
+}
+
+.dj-lance-tab-active {
+  background: linear-gradient(180deg, #1E4E5C 0%, #112A33 78%, #1C3F4B 100%);
+  color: var(--dj-gold-hi);
+  border-top: 2px solid var(--dj-gold-hi);
+  border-left: 1px solid var(--dj-gold-main);
+  border-right: 1px solid var(--dj-gold-main);
+  box-shadow: inset 0 1px 0 rgba(252, 228, 156, 0.45);
+}
+
+/* LB / RB Diamond Shoulder Bumper Tag */
+.dj-diamond-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+  background: linear-gradient(180deg, #2D261E 0%, #15120F 100%);
+  border: 1px solid var(--dj-gold-main);
+  font-family: var(--dj-font-display);
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: var(--dj-gold-hi);
+  cursor: pointer;
+}
+
+/* Re-mapped legacy .arcade-* classes so existing overlays/canvas frames match Forged Draconic Metallurgy */
 .font-arcade {
-  font-family: var(--font-display);
-  text-shadow: 2px 2px 0 #07050e;
-  letter-spacing: 0.04em;
+  font-family: var(--dj-font-display);
+  font-weight: 700;
+  text-shadow: var(--dj-text-shadow);
+  letter-spacing: 0.06em;
 }
 
 .arcade-text-shadow {
-  text-shadow: 2px 2px 0 #07050e;
+  text-shadow: var(--dj-text-shadow);
 }
 
 .arcade-bar {
-  background-color: #120d22;
-  background-image: repeating-linear-gradient(
-    0deg,
-    rgba(255, 255, 255, 0.025) 0px,
-    rgba(255, 255, 255, 0.025) 1px,
-    transparent 1px,
-    transparent 3px
-  );
-  border-color: #d9a036;
-  box-shadow: inset 0 1px 0 rgba(253, 224, 122, 0.28), inset 0 -2px 0 rgba(0, 0, 0, 0.65);
+  background: linear-gradient(180deg, #1A1613 0%, #0E0C0A 100%);
+  border-color: var(--dj-gold-main);
+  box-shadow:
+    inset 0 1px 0 rgba(252, 228, 156, 0.32),
+    inset 0 -2px 0 rgba(7, 6, 5, 0.9);
 }
 
 .arcade-panel {
-  background-color: #161128;
-  border: 2px solid #d9a036;
+  background: var(--dj-panel-fill);
+  border: 2px solid var(--dj-gold-main);
   border-radius: 0px;
   box-shadow:
-    inset 0 0 0 2px #090612,
-    inset 0 3px 0 rgba(253, 224, 122, 0.14),
-    0 4px 0 #07050d;
+    inset 0 0 0 2px var(--dj-ink),
+    inset 0 2px 0 rgba(252, 228, 156, 0.2),
+    0 4px 8px rgba(7, 6, 5, 0.85);
 }
 
 .arcade-panel-crimson {
-  background-color: #1c0f1b;
-  border: 2px solid #dc2626;
+  background: linear-gradient(180deg, rgba(42, 16, 14, 0.95) 0%, rgba(19, 9, 8, 0.97) 100%);
+  border: 2px solid #9E3328;
   border-radius: 0px;
   box-shadow:
-    inset 0 0 0 2px #0b050a,
-    inset 0 3px 0 rgba(252, 165, 165, 0.16),
-    0 4px 0 #07050d;
+    inset 0 0 0 2px var(--dj-ink),
+    inset 0 2px 0 rgba(252, 228, 156, 0.16),
+    0 4px 8px rgba(7, 6, 5, 0.85);
 }
 
 .arcade-panel-cobalt {
-  background-color: #11162c;
-  border: 2px solid #3b82f6;
+  background: linear-gradient(180deg, rgba(18, 36, 43, 0.95) 0%, rgba(10, 20, 24, 0.97) 100%);
+  border: 2px solid #2D6F82;
   border-radius: 0px;
   box-shadow:
-    inset 0 0 0 2px #070914,
-    inset 0 3px 0 rgba(147, 197, 253, 0.16),
-    0 4px 0 #07050d;
+    inset 0 0 0 2px var(--dj-ink),
+    inset 0 2px 0 rgba(252, 228, 156, 0.16),
+    0 4px 8px rgba(7, 6, 5, 0.85);
 }
 
 .arcade-subpanel {
-  background-color: #0d0a1a;
-  border: 2px solid #453a63;
+  background-color: #13100E;
+  border: 1.5px solid var(--dj-iron-rim);
   border-radius: 0px;
-  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.72);
+  box-shadow: inset 0 2px 0 rgba(7, 6, 5, 0.85);
 }
 
 .arcade-screen-bezel {
-  background-color: #06050c;
-  border: 3px solid #d9a036;
+  background-color: var(--dj-inset-fill);
+  border: 2px solid var(--dj-gold-main);
   border-radius: 0px;
   box-shadow:
-    inset 0 0 0 2px #090612,
-    0 3px 0 #07050d;
+    inset 0 0 0 2px var(--dj-ink),
+    0 2px 4px rgba(7, 6, 5, 0.9);
 }
 
 .arcade-meter {
-  background-color: #090612;
-  border: 2px solid #4c406b;
+  background-color: var(--dj-inset-fill);
+  border: 1.5px solid var(--dj-gold-mid);
   border-radius: 0px;
-  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.85);
+  box-shadow: inset 0 2px 0 rgba(7, 6, 5, 0.9);
 }
 
-/* Tactile 16-bit Arcade Push-Buttons */
+/* Forged Lance & Chamfered Iron Buttons */
 .arcade-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
   border-radius: 0px;
-  font-family: var(--font-display);
+  clip-path: polygon(
+    5px 0,
+    calc(100% - 5px) 0,
+    100% 5px,
+    100% calc(100% - 5px),
+    calc(100% - 5px) 100%,
+    5px 100%,
+    0 calc(100% - 5px),
+    0 5px
+  );
+  font-family: var(--dj-font-display);
+  font-weight: 700;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
-  transition: transform 80ms steps(2), filter 120ms ease, background-color 120ms ease;
-  text-shadow: 1px 1px 0 rgba(7, 5, 14, 0.85);
+  transition: transform 80ms ease, filter 120ms ease;
+  text-shadow: var(--dj-text-shadow);
 }
 
 .arcade-btn:active:not(:disabled) {
-  transform: translateY(3px);
-  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.35), 0 0 0 #07050d;
+  transform: translateY(2px);
 }
 
 .arcade-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.42;
   cursor: not-allowed;
-  filter: grayscale(0.45);
+  filter: grayscale(0.5);
 }
 
 .arcade-btn-gold {
-  background-color: #e6a825;
-  color: #140d04;
-  text-shadow: 0 1px 0 rgba(255, 245, 200, 0.55);
-  border: 2px solid #fff0a6;
-  box-shadow: inset 0 -2px 0 #9e660c, 0 3px 0 #573605;
+  background: linear-gradient(180deg, #B57F1E 0%, #6E490D 100%);
+  color: var(--dj-gold-hi);
+  border: 1.5px solid var(--dj-gold-hi);
+  box-shadow: inset 0 1px 0 rgba(252, 228, 156, 0.45), 0 2px 0 var(--dj-ink);
 }
 .arcade-btn-gold:hover:not(:disabled) {
-  background-color: #f6bd3c;
+  filter: brightness(1.15);
 }
 
 .arcade-btn-crimson {
-  background-color: #c82333;
-  color: #fff6ea;
-  border: 2px solid #fca5a5;
-  box-shadow: inset 0 -2px 0 #7a111d, 0 3px 0 #450910;
+  background: var(--dj-pennant-ember);
+  color: var(--dj-text-ivory);
+  border: 1.5px solid #C85A49;
+  box-shadow: inset 0 1px 0 rgba(252, 228, 156, 0.25), 0 2px 0 var(--dj-ink);
 }
 .arcade-btn-crimson:hover:not(:disabled) {
-  background-color: #e03142;
+  filter: brightness(1.15);
 }
 
-.arcade-btn-cobalt {
-  background-color: #2151b8;
-  color: #f4f8ff;
-  border: 2px solid #93c5fd;
-  box-shadow: inset 0 -2px 0 #132e6e, 0 3px 0 #0b1c45;
+.arcade-btn-cobalt, .arcade-btn-sky {
+  background: var(--dj-pennant-sky);
+  color: var(--dj-text-ivory);
+  border: 1.5px solid #5298AD;
+  box-shadow: inset 0 1px 0 rgba(252, 228, 156, 0.25), 0 2px 0 var(--dj-ink);
 }
-.arcade-btn-cobalt:hover:not(:disabled) {
-  background-color: #2b62d9;
+.arcade-btn-cobalt:hover:not(:disabled), .arcade-btn-sky:hover:not(:disabled) {
+  filter: brightness(1.15);
 }
 
 .arcade-btn-emerald {
-  background-color: #198744;
-  color: #f2fff6;
-  border: 2px solid #86efac;
-  box-shadow: inset 0 -2px 0 #0e5229, 0 3px 0 #073017;
+  background: linear-gradient(90deg, #275435 0%, #16331F 100%);
+  color: var(--dj-text-ivory);
+  border: 1.5px solid #63A375;
+  box-shadow: inset 0 1px 0 rgba(252, 228, 156, 0.25), 0 2px 0 var(--dj-ink);
 }
 .arcade-btn-emerald:hover:not(:disabled) {
-  background-color: #1fa353;
+  filter: brightness(1.15);
 }
 
 .arcade-btn-violet {
-  background-color: #6b2ca8;
-  color: #faf5ff;
-  border: 2px solid #d8b4fe;
-  box-shadow: inset 0 -2px 0 #401769, 0 3px 0 #260d40;
+  background: linear-gradient(90deg, #52391E 0%, #2E1F0F 100%);
+  color: var(--dj-text-gold);
+  border: 1.5px solid var(--dj-gold-main);
+  box-shadow: inset 0 1px 0 rgba(252, 228, 156, 0.25), 0 2px 0 var(--dj-ink);
 }
 .arcade-btn-violet:hover:not(:disabled) {
-  background-color: #7e37c4;
+  filter: brightness(1.15);
 }
 
 .arcade-btn-stone {
-  background-color: #26203d;
-  color: #f8f1dc;
-  border: 2px solid #756896;
-  box-shadow: inset 0 -2px 0 #151026, 0 3px 0 #090612;
+  background: var(--dj-pennant-slate);
+  color: var(--dj-text-ivory);
+  border: 1.5px solid var(--dj-iron-rim);
+  box-shadow: inset 0 1px 0 rgba(252, 228, 156, 0.15), 0 2px 0 var(--dj-ink);
 }
 .arcade-btn-stone:hover:not(:disabled) {
-  background-color: #342c52;
-  border-color: #d9a036;
+  border-color: var(--dj-gold-main);
+  filter: brightness(1.12);
 }
 
-/* Classic stepped 2-frame arcade blink (for PRESS START prompts only) */
 @keyframes arcadeBlink {
   0%, 58% { opacity: 1; }
-  59%, 100% { opacity: 0.32; }
+  59%, 100% { opacity: 0.42; }
 }
 .arcade-blink {
-  animation: arcadeBlink 1.15s steps(1, end) infinite;
+  animation: arcadeBlink 1.25s steps(1, end) infinite;
 }
 
-/* Crisp retro cabinet scrollbars */
+/* Forged Iron & Brass Scrollbars (for nested ledger lists only) */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #0b0816;
-  border-left: 1px solid #2b2342;
+  background: #0B0908;
+  border-left: 1px solid #26211C;
 }
 ::-webkit-scrollbar-thumb {
-  background: #5c4b7d;
-  border: 1px solid #d9a036;
+  background: #61481B;
+  border: 1px solid #D49B2A;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #d9a036;
+  background: #D49B2A;
 }

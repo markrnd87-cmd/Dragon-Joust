@@ -91,13 +91,30 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
 
   const activeSandboxFxId = syncWithDragonElement ? exactBreathFxId : customFxId;
 
+  const cycleCategory = (dir: -1 | 1) => {
+    const idx = PIXELFX_CATEGORIES.findIndex((c) => c.id === selectedCategory);
+    const nextIdx = (idx + dir + PIXELFX_CATEGORIES.length) % PIXELFX_CATEGORIES.length;
+    const cat = PIXELFX_CATEGORIES[nextIdx].id;
+    setSelectedCategory(cat);
+    setSyncWithDragonElement(false);
+    const first = Object.keys(PIXELFX_EFFECTS).find((k) => k.startsWith(`${cat}/`));
+    if (first) setCustomFxId(first);
+  };
+
+  const cycleEffect = (dir: -1 | 1) => {
+    if (categoryEffects.length === 0) return;
+    const idx = Math.max(0, categoryEffects.indexOf(activeSandboxFxId));
+    const nextIdx = (idx + dir + categoryEffects.length) % categoryEffects.length;
+    setSyncWithDragonElement(false);
+    setCustomFxId(categoryEffects[nextIdx]);
+  };
+
   useEffect(() => {
     const canvas = previewCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Live PixelFX + Falling-Sand framebuffer on the 4-Axis Dragon & Rider preview stage (210x110 -> 420x220)
     const FX_W = 210;
     const FX_H = 110;
     const fxFrame = createFrame(FX_W, FX_H);
@@ -128,7 +145,6 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
       owner: CELL_OWNER_PLAYER,
     });
 
-    // Pre-warm Snake.io path-following history along the figure-8 loop curve for Noble Dragons
     const loopPosAt = (time: number) => {
       const lx = 210 + Math.sin(time * 1.45) * 96;
       const ly = 114 + Math.sin(time * 2.9) * 38;
@@ -153,7 +169,7 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
       t += dt;
       canvas.width = 420;
       canvas.height = 220;
-      ctx.fillStyle = '#090b10';
+      ctx.fillStyle = '#0B0908';
       ctx.fillRect(0, 0, 420, 220);
 
       let drawX = 145;
@@ -162,9 +178,9 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
       let drawFacing: 1 | -1 = 1;
 
       if (isNoble) {
-        // Draw subtle dashed figure-8 loop flight path guide
+        // Forged brass dashed figure-8 loop flight path guide
         ctx.save();
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+        ctx.strokeStyle = 'rgba(212, 155, 42, 0.32)';
         ctx.lineWidth = 1.5;
         ctx.setLineDash([4, 4]);
         ctx.beginPath();
@@ -253,14 +269,14 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
   const hexRange = calculateReturnHexRange(dragon, loadout);
 
   return (
-    <div className="fixed inset-0 z-30 flex flex-col w-screen h-screen bg-[#0a0814] text-[#f8f1dc] overflow-hidden select-none">
-      {/* Arcade Marquee Header */}
-      <div className="flex items-center justify-between px-6 py-3.5 arcade-bar border-b-2">
+    <div className="fixed inset-0 z-30 flex flex-col w-screen h-screen dj-backdrop overflow-hidden select-none">
+      {/* Top Forged Draconic Header */}
+      <header className="relative z-20 flex items-center justify-between px-6 py-2.5 dj-panel border-x-0 border-t-0 shrink-0">
         <div>
-          <span className="font-arcade text-[9px] text-amber-300 uppercase block">
-            4-AXIS DRAGON GENETICS · RIDER ARMORY · VFX GALLERY
+          <span className="dj-header-label text-xs block">
+            4-AXIS DRAGON GENETICS · RIDER ARMORY · FALLING-SAND VFX GALLERY
           </span>
-          <h1 className="font-arcade text-base text-[#f8f1dc] mt-1">
+          <h1 className="dj-title-crest text-lg mt-0.5">
             MATRIX INSPECTOR &amp; SANDBOX
           </h1>
         </div>
@@ -269,149 +285,150 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
           <button
             type="button"
             onClick={onLaunchSandboxSkirmish}
-            className="arcade-btn arcade-btn-emerald px-4 py-2.5 text-[10px]"
+            className="dj-pennant-spear dj-pennant-ember text-xs"
           >
-            Test in Arena
+            <span>Test in Arena</span>
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="arcade-btn arcade-btn-gold px-4 py-2.5 text-[10px]"
+            className="dj-pennant-spear dj-pennant-brass text-xs"
           >
-            World Map
+            <span>World Map</span>
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* 3-Column Arcade Cabinet Inspector */}
-      <div className="grid flex-1 grid-cols-12 gap-5 p-5 overflow-y-auto">
+      {/* 3-Column Forged Iron & Brass Inspector (Zero Native <select> Dropdowns) */}
+      <div className="relative z-10 grid flex-1 grid-cols-12 gap-4 px-5 py-3 min-h-0 overflow-hidden">
         {/* Column 1: Live Animated Sprite + Breath Preview & VFX Gallery */}
-        <div className="col-span-4 space-y-4">
-          <div className="p-4 arcade-panel space-y-3">
-            <div className="flex items-center justify-between border-b border-[#3a2f59] pb-1.5">
-              <span className="font-arcade text-[9px] text-amber-300 uppercase">
+        <div className="col-span-4 flex flex-col gap-3 min-h-0 overflow-y-auto pr-1">
+          <div className="p-3.5 dj-panel space-y-2.5">
+            <div className="flex items-center justify-between border-b border-[#3A3530] pb-1.5">
+              <span className="dj-header-label text-xs">
                 MOUNT &amp; BREATH PREVIEW
               </span>
-              <span className="text-[11px] font-mono text-amber-200">
-                LV.{dragon.level}
+              <span className="text-xs text-[#FCE49C] tabular-nums font-bold">
+                LV.{dragon.level} ({scale}x)
               </span>
             </div>
-            <div className="arcade-screen-bezel overflow-hidden">
+            <div className="dj-inset overflow-hidden">
               <canvas
                 ref={previewCanvasRef}
-                className="w-full h-44 pixelated block"
+                className="w-full h-40 pixelated block"
               />
             </div>
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <div className="p-2 arcade-subpanel">
-                <span className="text-[#afa48f] text-[10px] uppercase block">Level / Scale</span>
-                <strong className="text-sm font-mono text-amber-300">
+            <div className="grid grid-cols-2 gap-2 text-xs tabular-nums">
+              <div className="p-2 dj-plate-notched">
+                <span className="text-[#9E927E] text-[10px] uppercase block">Level / Scale</span>
+                <strong className="text-sm text-[#FCE49C]">
                   Lv.{dragon.level} ({scale}x)
                 </strong>
               </div>
-              <div className="p-2 arcade-subpanel">
-                <span className="text-[#afa48f] text-[10px] uppercase block">Max HP / Mass</span>
-                <strong className="text-sm font-mono text-emerald-400">
+              <div className="p-2 dj-plate-notched">
+                <span className="text-[#9E927E] text-[10px] uppercase block">Max HP / Mass</span>
+                <strong className="text-sm text-[#E6C985]">
                   {dragon.maxHp} HP · {mass} Mass
                 </strong>
               </div>
-              <div className="p-2 arcade-subpanel">
-                <span className="text-[#afa48f] text-[10px] uppercase block">Stomach Cap</span>
-                <strong className="text-sm font-mono text-amber-200">
+              <div className="p-2 dj-plate-notched">
+                <span className="text-[#9E927E] text-[10px] uppercase block">Belly Hoard Cap</span>
+                <strong className="text-sm text-[#FCE49C]">
                   {stomachCap} wt (Gear {gearWt}wt)
                 </strong>
               </div>
-              <div className="p-2 arcade-subpanel">
-                <span className="text-[#afa48f] text-[10px] uppercase block">Flight Range</span>
-                <strong className="text-sm font-mono text-sky-300">
+              <div className="p-2 dj-plate-notched">
+                <span className="text-[#9E927E] text-[10px] uppercase block">Flight Range</span>
+                <strong className="text-sm text-[#87C4D8]">
                   {hexRange}h (Ferry {hexRange * 2}h)
                 </strong>
               </div>
             </div>
           </div>
 
-          {/* Interactive PixelFX Effect Gallery Sandbox */}
-          <div className="p-4 arcade-panel space-y-3">
-            <div className="flex items-center justify-between border-b border-[#3a2f59] pb-1.5">
-              <h2 className="font-arcade text-[9px] text-amber-300 uppercase">
-                VFX GALLERY SANDBOX
-              </h2>
-              <button
-                type="button"
-                onClick={() => setReplayTrigger((n) => n + 1)}
-                className="arcade-btn arcade-btn-gold px-2.5 py-1 text-[8px]"
-              >
-                Replay
-              </button>
-            </div>
-
-            <div className="h-32 w-full arcade-screen-bezel overflow-hidden">
-              <PixelFxStage
-                effectId={activeSandboxFxId}
-                palette={useDragonPalette ? dragonPfx.palette : undefined}
-                flip={flipPreview}
-                pixelWidth={activeSandboxFxId.startsWith('joust-poi/') ? 76 : 220}
-                pixelHeight={activeSandboxFxId.startsWith('joust-poi/') ? 48 : 116}
-                triggerKey={replayTrigger}
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <div>
-                <label className="text-[#afa48f] block mb-1" htmlFor="pfx-cat">
-                  Category ({PIXELFX_CATEGORIES.length})
-                </label>
-                <select
-                  id="pfx-cat"
-                  value={selectedCategory}
-                  onChange={(e) => {
-                    const cat = e.target.value;
-                    setSelectedCategory(cat);
-                    setSyncWithDragonElement(false);
-                    const first = Object.keys(PIXELFX_EFFECTS).find((k) =>
-                      k.startsWith(`${cat}/`)
-                    );
-                    if (first) setCustomFxId(first);
-                  }}
-                  className="w-full p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
+          {/* Interactive PixelFX Effect Gallery Sandbox (Chamfered Iron Steppers) */}
+          <div className="p-3.5 dj-panel space-y-2.5 flex-1 flex flex-col justify-between">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between border-b border-[#3A3530] pb-1.5">
+                <h2 className="dj-header-label text-xs">VFX GALLERY SANDBOX</h2>
+                <button
+                  type="button"
+                  onClick={() => setReplayTrigger((n) => n + 1)}
+                  className="dj-pennant-spear dj-pennant-brass text-[10px] !py-0.5"
                 >
-                  {PIXELFX_CATEGORIES.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  Replay
+                </button>
               </div>
-              <div>
-                <label className="text-[#afa48f] block mb-1" htmlFor="pfx-effect">
-                  Effect ({categoryEffects.length})
-                </label>
-                <select
-                  id="pfx-effect"
-                  value={activeSandboxFxId}
-                  onChange={(e) => {
-                    setSyncWithDragonElement(false);
-                    setCustomFxId(e.target.value);
-                  }}
-                  className="w-full p-1.5 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
-                >
-                  {categoryEffects.map((fxId) => (
-                    <option key={fxId} value={fxId}>
-                      {fxId}
-                    </option>
-                  ))}
-                </select>
+
+              <div className="h-28 w-full dj-inset overflow-hidden">
+                <PixelFxStage
+                  effectId={activeSandboxFxId}
+                  palette={useDragonPalette ? dragonPfx.palette : undefined}
+                  flip={flipPreview}
+                  pixelWidth={activeSandboxFxId.startsWith('joust-poi/') ? 76 : 220}
+                  pixelHeight={activeSandboxFxId.startsWith('joust-poi/') ? 48 : 116}
+                  triggerKey={replayTrigger}
+                />
+              </div>
+
+              <div className="space-y-1.5 text-xs">
+                <div className="flex items-center justify-between gap-2 p-1.5 dj-plate-notched">
+                  <span className="text-[#9E927E]">Category:</span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => cycleCategory(-1)}
+                      className="px-2 py-0.5 dj-inset text-[#FCE49C] cursor-pointer"
+                    >
+                      ◀
+                    </button>
+                    <strong className="text-[#FCE49C] min-w-28 text-center truncate">
+                      {PIXELFX_CATEGORIES.find((c) => c.id === selectedCategory)?.name ??
+                        selectedCategory}
+                    </strong>
+                    <button
+                      type="button"
+                      onClick={() => cycleCategory(1)}
+                      className="px-2 py-0.5 dj-inset text-[#FCE49C] cursor-pointer"
+                    >
+                      ▶
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 p-1.5 dj-plate-notched">
+                  <span className="text-[#9E927E]">Effect:</span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => cycleEffect(-1)}
+                      className="px-2 py-0.5 dj-inset text-[#FCE49C] cursor-pointer"
+                    >
+                      ◀
+                    </button>
+                    <strong className="text-[#F4EDE0] min-w-28 text-center truncate">
+                      {activeSandboxFxId}
+                    </strong>
+                    <button
+                      type="button"
+                      onClick={() => cycleEffect(1)}
+                      className="px-2 py-0.5 dj-inset text-[#FCE49C] cursor-pointer"
+                    >
+                      ▶
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs pt-1">
               <button
                 type="button"
                 onClick={() => setSyncWithDragonElement((v) => !v)}
-                className={`px-2 py-1 border-2 cursor-pointer font-bold ${
+                className={`px-2 py-1 dj-plate-notched cursor-pointer ${
                   syncWithDragonElement
-                    ? 'bg-amber-400/20 border-amber-400 text-amber-200'
-                    : 'bg-[#0d0a1a] border-[#453a63] text-[#afa48f]'
+                    ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                    : 'text-[#9E927E]'
                 }`}
               >
                 Sync Breath
@@ -419,10 +436,10 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
               <button
                 type="button"
                 onClick={() => setUseDragonPalette((v) => !v)}
-                className={`px-2 py-1 border-2 cursor-pointer font-bold ${
+                className={`px-2 py-1 dj-plate-notched cursor-pointer ${
                   useDragonPalette
-                    ? 'bg-sky-500/20 border-sky-400 text-sky-200'
-                    : 'bg-[#0d0a1a] border-[#453a63] text-[#afa48f]'
+                    ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                    : 'text-[#9E927E]'
                 }`}
               >
                 {useDragonPalette ? 'Dragon Palette: ON' : 'Native Palette'}
@@ -430,7 +447,7 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
               <button
                 type="button"
                 onClick={() => setFlipPreview((v) => !v)}
-                className="px-2 py-1 border-2 border-[#453a63] bg-[#0d0a1a] text-[#d4c8ae] cursor-pointer font-bold"
+                className="px-2 py-1 dj-plate-notched text-[#E6C985] cursor-pointer"
               >
                 Flip: {flipPreview ? 'Left' : 'Right'}
               </button>
@@ -438,265 +455,289 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
           </div>
         </div>
 
-        {/* Column 2: 4-Axis Dragon Matrix */}
-        <div className="col-span-4 p-4 arcade-panel space-y-3">
-          <h2 className="font-arcade text-[10px] text-amber-300 uppercase border-b border-[#3a2f59] pb-1.5">
+        {/* Column 2: 4-Axis Dragon Matrix (Chamfered Iron Plates) */}
+        <div className="col-span-4 p-3.5 dj-panel space-y-2.5 overflow-y-auto">
+          <h2 className="dj-header-label text-xs border-b border-[#3A3530] pb-1.5">
             4-AXIS DRAGON GENETICS
           </h2>
 
-          <div className="space-y-3 text-xs">
-            <div>
-              <label className="text-[#afa48f] block mb-1" htmlFor="drg-level">
-                Growth Level (1 Hatchling 0.65x → 10 Elder 1.65x)
-              </label>
-              <input
-                id="drg-level"
-                type="range"
-                min={1}
-                max={10}
-                value={dragon.level}
-                onChange={(e) => {
-                  const lv = Number(e.target.value);
-                  const mHp = calculateDragonMaxHp(dragon.body, lv);
-                  onUpdateDragonGenes({ level: lv, maxHp: mHp, hp: mHp });
-                }}
-                className="w-full accent-amber-400"
-              />
+          <div className="space-y-2.5 text-xs">
+            {/* Growth Level Stepper */}
+            <div className="p-2 dj-panel-iron flex items-center justify-between">
+              <span className="text-[#E6C985]">Growth Level (1–10):</span>
+              <div className="flex items-center gap-1">
+                {Array.from({ length: 10 }).map((_, idx) => {
+                  const lv = idx + 1;
+                  return (
+                    <button
+                      key={`lv-btn-${lv}`}
+                      type="button"
+                      onClick={() => {
+                        const mHp = calculateDragonMaxHp(dragon.body, lv);
+                        onUpdateDragonGenes({ level: lv, maxHp: mHp, hp: mHp });
+                      }}
+                      className={`px-1.5 py-0.5 dj-plate-notched cursor-pointer tabular-nums ${
+                        dragon.level === lv
+                          ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                          : 'text-[#9E927E]'
+                      }`}
+                    >
+                      {lv}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div>
-              <label className="text-[#afa48f] block mb-1" htmlFor="axis-x-body">
-                Axis X — Body Chassis (Common Flap vs. Noble Loop)
-              </label>
-              <select
-                id="axis-x-body"
-                value={dragon.body}
-                onChange={(e) => {
-                  const b = e.target.value as BodySlotId;
-                  const mHp = calculateDragonMaxHp(b, dragon.level);
-                  onUpdateDragonGenes({ body: b, maxHp: mHp, hp: mHp });
-                }}
-                className="w-full p-2 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
-              >
+            {/* Axis X — Body Chassis */}
+            <div className="p-2 dj-panel-iron space-y-1.5">
+              <span className="dj-header-label text-[11px] block">
+                AXIS X — BODY CHASSIS (COMMON FLAP VS. NOBLE SERPENTINE LOOP)
+              </span>
+              <div className="grid grid-cols-2 gap-1">
                 {Object.values(BODY_CATALOG).map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.id}: {b.name} ({b.isNoble ? 'Noble Loop' : 'Common Flap'})
-                  </option>
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => {
+                      const bId = b.id as BodySlotId;
+                      const mHp = calculateDragonMaxHp(bId, dragon.level);
+                      onUpdateDragonGenes({ body: bId, maxHp: mHp, hp: mHp });
+                    }}
+                    className={`px-2 py-1 text-left dj-plate-notched cursor-pointer truncate ${
+                      dragon.body === b.id
+                        ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                        : 'text-[#9E927E]'
+                    }`}
+                  >
+                    {b.id}: {b.name}
+                  </button>
                 ))}
-              </select>
+              </div>
             </div>
 
-            <div>
-              <label className="text-[#afa48f] block mb-1" htmlFor="axis-y-color">
-                Axis Y — Element, Material &amp; Planar Lineage
-              </label>
-              <select
-                id="axis-y-color"
-                value={dragon.color}
-                onChange={(e) => onUpdateDragonGenes({ color: e.target.value as ColorSlotId })}
-                className="w-full p-2 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
-              >
+            {/* Axis Y — Element, Material & Planar Lineage */}
+            <div className="p-2 dj-panel-iron space-y-1.5">
+              <span className="dj-header-label text-[11px] block">
+                AXIS Y — ELEMENT, MATERIAL &amp; PLANAR LINEAGE
+              </span>
+              <div className="grid grid-cols-2 gap-1 max-h-36 overflow-y-auto pr-1">
                 {Object.values(COLOR_CATALOG).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.id}: {c.name} ({c.tier})
-                  </option>
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => onUpdateDragonGenes({ color: c.id as ColorSlotId })}
+                    className={`px-2 py-1 text-left dj-plate-notched cursor-pointer truncate ${
+                      dragon.color === c.id
+                        ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                        : 'text-[#9E927E]'
+                    }`}
+                  >
+                    {c.id}: {c.name}
+                  </button>
                 ))}
-              </select>
+              </div>
             </div>
 
-            <div>
-              <label className="text-[#afa48f] block mb-1" htmlFor="axis-z-head">
-                Axis Z — Head Module &amp; Breath Shape
-              </label>
-              <select
-                id="axis-z-head"
-                value={dragon.head}
-                onChange={(e) => onUpdateDragonGenes({ head: e.target.value as HeadSlotId })}
-                className="w-full p-2 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
-              >
+            {/* Axis Z — Head Module & Breath Shape */}
+            <div className="p-2 dj-panel-iron space-y-1.5">
+              <span className="dj-header-label text-[11px] block">
+                AXIS Z — HEAD MODULE &amp; BREATH SHAPE
+              </span>
+              <div className="grid grid-cols-2 gap-1">
                 {Object.values(HEAD_CATALOG).map((h) => (
-                  <option key={h.id} value={h.id}>
-                    {h.id}: {h.name} ({h.breathShape})
-                  </option>
+                  <button
+                    key={h.id}
+                    type="button"
+                    onClick={() => onUpdateDragonGenes({ head: h.id as HeadSlotId })}
+                    className={`px-2 py-1 text-left dj-plate-notched cursor-pointer truncate ${
+                      dragon.head === h.id
+                        ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                        : 'text-[#9E927E]'
+                    }`}
+                  >
+                    {h.name} ({h.breathShape})
+                  </button>
                 ))}
-              </select>
+              </div>
             </div>
 
-            <div>
-              <label className="text-[#afa48f] block mb-1" htmlFor="axis-w-prop">
-                Axis W — Propulsion (Wings vs. Noble Aura)
-              </label>
-              <select
-                id="axis-w-prop"
-                value={dragon.propulsion}
-                onChange={(e) => onUpdateDragonGenes({ propulsion: e.target.value as PropulsionSlotId })}
-                className="w-full p-2 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
-              >
+            {/* Axis W — Propulsion */}
+            <div className="p-2 dj-panel-iron space-y-1.5">
+              <span className="dj-header-label text-[11px] block">
+                AXIS W — PROPULSION (WINGS VS. NOBLE AURA)
+              </span>
+              <div className="grid grid-cols-2 gap-1">
                 {Object.values(PROPULSION_CATALOG).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.id}: {p.name} ({p.mode})
-                  </option>
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => onUpdateDragonGenes({ propulsion: p.id as PropulsionSlotId })}
+                    className={`px-2 py-1 text-left dj-plate-notched cursor-pointer truncate ${
+                      dragon.propulsion === p.id
+                        ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                        : 'text-[#9E927E]'
+                    }`}
+                  >
+                    {p.name}
+                  </button>
                 ))}
-              </select>
-            </div>
-
-            <div className="p-2.5 arcade-subpanel space-y-1.5">
-              <div className="font-arcade text-[8px] text-amber-300 uppercase">
-                DORMANT ALLELES &amp; BREATH PROFILE
-              </div>
-              <div className="text-[#d4c8ae]">
-                Element:{' '}
-                <strong className="text-amber-300">
-                  {getElementDisplayName(dragon.color, dragon.secondaryColor)}
-                </strong>{' '}
-                · Breath:{' '}
-                <strong className="text-emerald-300">{HEAD_CATALOG[dragon.head].breathShape}</strong>
-              </div>
-              <div className="text-[#afa48f]">
-                Dormant Element: <strong className="text-[#f8f1dc]">{COLOR_CATALOG[dragon.dormantColor].name}</strong> · Dormant Prop:{' '}
-                <strong className="text-[#f8f1dc]">{PROPULSION_CATALOG[dragon.dormantPropulsion].name}</strong>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Column 3: 4-Axis Rider Matrix + Flight Physics Tuning */}
-        <div className="col-span-4 space-y-4">
-          <div className="p-4 arcade-panel space-y-3">
-            <h2 className="font-arcade text-[10px] text-amber-300 uppercase border-b border-[#3a2f59] pb-1.5">
+        {/* Column 3: 4-Axis Rider Armory + Flight Physics Tuning */}
+        <div className="col-span-4 flex flex-col gap-3 min-h-0 overflow-y-auto pr-1">
+          <div className="p-3.5 dj-panel space-y-2.5">
+            <h2 className="dj-header-label text-xs border-b border-[#3A3530] pb-1.5">
               4-AXIS RIDER ARMORY
             </h2>
 
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="text-[#afa48f] block mb-1" htmlFor="rider-helm">
-                  Axis H — Helmet &amp; Royal Regalia
-                </label>
-                <select
-                  id="rider-helm"
-                  value={loadout.helmet}
-                  onChange={(e) => onUpdateRiderLoadout({ helmet: e.target.value as HelmetSlotId })}
-                  className="w-full p-2 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
-                >
+            <div className="space-y-2 text-xs">
+              {/* Axis H — Helmet */}
+              <div className="p-2 dj-panel-iron space-y-1">
+                <span className="dj-header-label text-[11px] block">AXIS H — HELMET &amp; REGALIA</span>
+                <div className="flex flex-wrap gap-1">
                   {Object.values(HELMET_CATALOG).map((h) => (
-                    <option key={h.id} value={h.id}>
-                      {h.id}: {h.name} (+{h.poiseBonus} Poise)
-                    </option>
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => onUpdateRiderLoadout({ helmet: h.id as HelmetSlotId })}
+                      className={`px-2 py-0.5 dj-plate-notched cursor-pointer ${
+                        loadout.helmet === h.id
+                          ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                          : 'text-[#9E927E]'
+                      }`}
+                    >
+                      {h.name}
+                    </button>
                   ))}
-                </select>
+                </div>
               </div>
 
-              <div>
-                <label className="text-[#afa48f] block mb-1" htmlFor="rider-armour">
-                  Axis A — Armour
-                </label>
-                <select
-                  id="rider-armour"
-                  value={loadout.armour}
-                  onChange={(e) => onUpdateRiderLoadout({ armour: e.target.value as ArmourSlotId })}
-                  className="w-full p-2 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
-                >
+              {/* Axis A — Armour */}
+              <div className="p-2 dj-panel-iron space-y-1">
+                <span className="dj-header-label text-[11px] block">AXIS A — ARMOUR</span>
+                <div className="flex flex-wrap gap-1">
                   {Object.values(ARMOUR_CATALOG).map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.id}: {a.name} ({a.baseWeight}wt)
-                    </option>
+                    <button
+                      key={a.id}
+                      type="button"
+                      onClick={() => onUpdateRiderLoadout({ armour: a.id as ArmourSlotId })}
+                      className={`px-2 py-0.5 dj-plate-notched cursor-pointer ${
+                        loadout.armour === a.id
+                          ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                          : 'text-[#9E927E]'
+                      }`}
+                    >
+                      {a.name} ({a.baseWeight}wt)
+                    </button>
                   ))}
-                </select>
+                </div>
               </div>
 
-              <div>
-                <label className="text-[#afa48f] block mb-1" htmlFor="rider-weapon">
-                  Axis WP — Right-Hand Weapon
-                </label>
-                <select
-                  id="rider-weapon"
-                  value={loadout.weapon}
-                  onChange={(e) => onUpdateRiderLoadout({ weapon: e.target.value as WeaponSlotId })}
-                  className="w-full p-2 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
-                >
+              {/* Axis WP — Right-Hand Weapon */}
+              <div className="p-2 dj-panel-iron space-y-1">
+                <span className="dj-header-label text-[11px] block">AXIS WP — RIGHT-HAND WEAPON</span>
+                <div className="grid grid-cols-2 gap-1">
                   {Object.values(WEAPON_CATALOG).map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.id}: {w.name} (Reach +{w.reachBonus} · Dmg {w.baseDamage})
-                    </option>
+                    <button
+                      key={w.id}
+                      type="button"
+                      onClick={() => onUpdateRiderLoadout({ weapon: w.id as WeaponSlotId })}
+                      className={`px-2 py-0.5 text-left dj-plate-notched cursor-pointer truncate ${
+                        loadout.weapon === w.id
+                          ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                          : 'text-[#9E927E]'
+                      }`}
+                    >
+                      {w.name}
+                    </button>
                   ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-[#afa48f] block mb-1" htmlFor="rider-lh-form">
-                    Axis LH — Left-Hand Relic
-                  </label>
-                  <select
-                    id="rider-lh-form"
-                    value={loadout.leftHandForm}
-                    onChange={(e) => onUpdateRiderLoadout({ leftHandForm: e.target.value as LeftHandFormId })}
-                    className="w-full p-2 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
-                  >
-                    {Object.values(LEFT_HAND_CATALOG).map((lh) => (
-                      <option key={lh.id} value={lh.id}>
-                        {lh.name} ({lh.focusCost} FO)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="text-[#afa48f] block mb-1" htmlFor="rider-lh-elem">
-                    Magic Gem Element
-                  </label>
-                  <select
-                    id="rider-lh-elem"
-                    value={loadout.leftHandElement}
-                    onChange={(e) => onUpdateRiderLoadout({ leftHandElement: e.target.value as GemElement })}
-                    className="w-full p-2 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
-                  >
-                    {(['Fire', 'Frost', 'Lightning', 'Venom', 'Holy', 'Dark', 'Arcane', 'Ghost'] as const).map(
-                      (el) => (
-                        <option key={el} value={el}>
-                          {formatGemElementLabel(el)}
-                        </option>
-                      )
-                    )}
-                  </select>
                 </div>
               </div>
 
-              <div>
-                <label className="text-[#afa48f] block mb-1" htmlFor="rider-mat">
-                  Crafting Material Tier
-                </label>
-                <select
-                  id="rider-mat"
-                  value={loadout.weaponMaterial}
-                  onChange={(e) => {
-                    const mat = e.target.value as MaterialSlotId;
-                    onUpdateRiderLoadout({
-                      helmetMaterial: mat,
-                      armourMaterial: mat,
-                      weaponMaterial: mat,
-                      leftHandMaterial: mat,
-                    });
-                  }}
-                  className="w-full p-2 bg-[#0d0a1a] border-2 border-[#453a63] text-[#f8f1dc]"
-                >
+              {/* Axis LH — Left-Hand Relic & Element */}
+              <div className="p-2 dj-panel-iron space-y-1.5">
+                <span className="dj-header-label text-[11px] block">
+                  AXIS LH — LEFT-HAND RELIC &amp; GEM ELEMENT
+                </span>
+                <div className="flex flex-wrap gap-1">
+                  {Object.values(LEFT_HAND_CATALOG).map((lh) => (
+                    <button
+                      key={lh.id}
+                      type="button"
+                      onClick={() => onUpdateRiderLoadout({ leftHandForm: lh.id as LeftHandFormId })}
+                      className={`px-2 py-0.5 dj-plate-notched cursor-pointer ${
+                        loadout.leftHandForm === lh.id
+                          ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                          : 'text-[#9E927E]'
+                      }`}
+                    >
+                      {lh.name}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {(['Fire', 'Frost', 'Lightning', 'Venom', 'Holy', 'Dark', 'Arcane', 'Ghost'] as const).map(
+                    (el) => (
+                      <button
+                        key={el}
+                        type="button"
+                        onClick={() => onUpdateRiderLoadout({ leftHandElement: el as GemElement })}
+                        className={`px-1.5 py-0.5 dj-plate-notched cursor-pointer ${
+                          loadout.leftHandElement === el
+                            ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                            : 'text-[#9E927E]'
+                        }`}
+                      >
+                        {formatGemElementLabel(el)}
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+
+              {/* Crafting Material Tier */}
+              <div className="p-2 dj-panel-iron space-y-1">
+                <span className="dj-header-label text-[11px] block">METALLURGY &amp; BONE TIER</span>
+                <div className="grid grid-cols-4 gap-1">
                   {Object.values(MATERIAL_CATALOG).map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.id}: {m.name} ({m.weightMultiplier}x Weight · {m.powerMultiplier}x Power)
-                    </option>
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        const mat = m.id as MaterialSlotId;
+                        onUpdateRiderLoadout({
+                          helmetMaterial: mat,
+                          armourMaterial: mat,
+                          weaponMaterial: mat,
+                          leftHandMaterial: mat,
+                        });
+                      }}
+                      className={`px-2 py-0.5 dj-plate-notched cursor-pointer text-center ${
+                        loadout.weaponMaterial === m.id
+                          ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
+                          : 'text-[#9E927E]'
+                      }`}
+                    >
+                      {m.name}
+                    </button>
                   ))}
-                </select>
+                </div>
               </div>
             </div>
           </div>
 
           {/* Flight Physics Tuning Drawer */}
-          <div className="p-4 arcade-panel space-y-3">
-            <h2 className="font-arcade text-[9px] text-amber-300 uppercase border-b border-[#3a2f59] pb-1.5">
-              ARCADE FLIGHT TUNING
+          <div className="p-3.5 dj-panel space-y-2">
+            <h2 className="dj-header-label text-xs border-b border-[#3A3530] pb-1">
+              DRACONIC FLIGHT TUNING
             </h2>
-            <div className="space-y-2.5 text-xs">
+            <div className="space-y-2 text-xs tabular-nums">
               <div className="flex items-center justify-between gap-2">
-                <label className="font-mono text-[#d4c8ae]" htmlFor="tune-grav">
+                <label className="text-[#E6C985]" htmlFor="tune-grav">
                   Gravity ({physicsTuning.gravity})
                 </label>
                 <input
@@ -706,11 +747,11 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
                   max={750}
                   value={physicsTuning.gravity}
                   onChange={(e) => onUpdatePhysicsTuning({ gravity: Number(e.target.value) })}
-                  className="accent-amber-400"
+                  className="accent-[#D49B2A]"
                 />
               </div>
               <div className="flex items-center justify-between gap-2">
-                <label className="font-mono text-[#d4c8ae]" htmlFor="tune-flap">
+                <label className="text-[#E6C985]" htmlFor="tune-flap">
                   Flap Impulse ({physicsTuning.flapImpulse})
                 </label>
                 <input
@@ -720,11 +761,11 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
                   max={420}
                   value={physicsTuning.flapImpulse}
                   onChange={(e) => onUpdatePhysicsTuning({ flapImpulse: Number(e.target.value) })}
-                  className="accent-amber-400"
+                  className="accent-[#D49B2A]"
                 />
               </div>
               <div className="flex items-center justify-between gap-2">
-                <label className="font-mono text-[#d4c8ae]" htmlFor="tune-loop">
+                <label className="text-[#E6C985]" htmlFor="tune-loop">
                   Noble Loop ({physicsTuning.nobleLoopSpeed})
                 </label>
                 <input
@@ -734,7 +775,7 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
                   max={360}
                   value={physicsTuning.nobleLoopSpeed}
                   onChange={(e) => onUpdatePhysicsTuning({ nobleLoopSpeed: Number(e.target.value) })}
-                  className="accent-amber-400"
+                  className="accent-[#D49B2A]"
                 />
               </div>
             </div>
