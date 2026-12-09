@@ -4911,3 +4911,800 @@ test('Suite 37: Biome Joust Arena Ledge Sculpting, Contained Ledge Basins, Match
     );
   }
 });
+
+// ============================================================================
+// 38. ROYAL MATRIX (8 RACES x ELEMENTS), ALWAYS-ON SAND-PHYSICS AURAS,
+//     HOLD-UP DISMOUNT/RECALL, TWO-WAY MOUNT HIJACKING & DISMOUNTED POIS
+// ============================================================================
+test('Suite 38: 8xElement Royal Matrix, 8 Always-On Same-Element Sand-Physics Auras, Hold-UP Dismount/Recall, Two-Way Mount Hijacking & Dismounted POIs', async () => {
+  const {
+    CELL_FLAG_AURA_LOCKED,
+    ElementType,
+    MoveArchetype,
+    SandWorld,
+    ProjectileSystem,
+    FantasyRace,
+    FeudalRank,
+    UNIVERSAL_HUMANOID_BODY_6X8,
+    RACIAL_HEAD_MASKS_6X5,
+    composeRoyalMatrixSprite12x12,
+    createDefaultRPGProfile,
+    getAuraRadiusForRank,
+    getForceMultForRank,
+    updateRacialSandAura,
+    RiderAndMountController,
+    RoyalDuelPOI,
+    resolveRoyalDuelVictory,
+    DungeonSideScrollPOI,
+    claimDungeonVaultReward,
+    fireEquippedRunedWeapon,
+  } = await import('../engine/index');
+  const { CellMat } = await import('../simulation/WorkbookSandMatrix');
+
+  // =========================================================================
+  // 1. Universal 6x8 Humanoid Body + 8 Swappable 6x5 Racial Head Masks
+  // =========================================================================
+  assert.equal(
+    UNIVERSAL_HUMANOID_BODY_6X8.length,
+    6 * 8,
+    'Universal Humanoid Body rig is 6x8 (48 cells)'
+  );
+  const allRaces = [
+    FantasyRace.HUMAN,
+    FantasyRace.ELF,
+    FantasyRace.DWARF,
+    FantasyRace.ORC,
+    FantasyRace.DOGMAN,
+    FantasyRace.MINOTAUR,
+    FantasyRace.BIRDMAN,
+    FantasyRace.PTERODACTYL_MAN,
+  ];
+  for (const race of allRaces) {
+    const mask = RACIAL_HEAD_MASKS_6X5[race];
+    assert.ok(mask, `Racial head mask exists for race ${race}`);
+    assert.equal(mask.length, 6 * 5, `Racial head mask for race ${race} is 6x5 (30 cells)`);
+
+    const composed = composeRoyalMatrixSprite12x12(
+      race,
+      ElementType.FIRE,
+      FeudalRank.MONARCH
+    );
+    assert.ok(
+      composed.length >= 25,
+      `Composed 12x12 Royal Matrix sprite for race ${race} produces ${composed.length} non-transparent pixels`
+    );
+  }
+
+  // Feudal Rank Aura Radius & Force Scaling
+  assert.equal(getAuraRadiusForRank(FeudalRank.KNIGHT), 10);
+  assert.equal(getAuraRadiusForRank(FeudalRank.BARON), 13);
+  assert.equal(getAuraRadiusForRank(FeudalRank.DUKE), 16);
+  assert.equal(getAuraRadiusForRank(FeudalRank.MONARCH), 20);
+  assert.equal(getForceMultForRank(FeudalRank.KNIGHT), 1.0);
+  assert.equal(getForceMultForRank(FeudalRank.MONARCH), 2.0);
+
+  // =========================================================================
+  // 2. All 8 Always-On Same-Element Sand-Physics Auras (Strict Element Filter)
+  // =========================================================================
+  // 2.0 Strict Same-Element Filter: Fire-attuned aura must NOT affect Ice (Frost) particles
+  const world = new SandWorld(8080, 'WRAP_ARENA');
+  world.setCell(104, 100, CellMat.Frost); // ElementType.ICE
+  world.setCell(96, 100, CellMat.Fire); // ElementType.FIRE
+  const fireHumanRpg = createDefaultRPGProfile(
+    FantasyRace.HUMAN,
+    ElementType.FIRE,
+    FeudalRank.KNIGHT
+  );
+  const resHuman = updateRacialSandAura(
+    world,
+    100,
+    100,
+    0,
+    0,
+    1,
+    false,
+    fireHumanRpg
+  );
+  assert.equal(resHuman.affectedCells, 1, 'Fire-attuned Human Aura affects only the 1 Fire cell and ignores the Ice cell');
+  const fireIdx = world.getIndex(96, 100);
+  const frostIdx = world.getIndex(104, 100);
+  assert.notEqual(
+    Math.hypot(world.vx[fireIdx], world.vy[fireIdx]),
+    0,
+    'Human Orbiting Shield Aura imparts centripetal + tangential orbital velocity to matching Fire particle'
+  );
+  assert.equal(
+    Math.hypot(world.vx[frostIdx], world.vy[frostIdx]),
+    0,
+    'Non-matching Ice particle velocity remains completely untouched (0, 0)'
+  );
+
+  // 2.1 ELF: Surface Tension / Lightfoot Aura (sets vy = 0 and flags |= 4 auraLocked underfoot)
+  world.clearAll();
+  world.setCell(100, 106, CellMat.SeaWater); // dy = +6 underfoot, ElementType.ICE
+  const iceElfRpg = createDefaultRPGProfile(
+    FantasyRace.ELF,
+    ElementType.ICE,
+    FeudalRank.KNIGHT
+  );
+  updateRacialSandAura(world, 100, 100, 0, 0, 1, false, iceElfRpg);
+  const elfUnderfootIdx = world.getIndex(100, 106);
+  assert.ok(
+    (world.flags[elfUnderfootIdx] & CELL_FLAG_AURA_LOCKED) !== 0,
+    'Elf Lightfoot Aura sets auraLocked bitflag (bit 2 = 4) on matching liquid/sand underfoot'
+  );
+
+  // 2.2 DWARF: Crystallize / Forge Aura (hardens loose matching powder/liquid underfoot into STATIC stone/ice)
+  world.clearAll();
+  world.setCell(100, 106, CellMat.Frost); // POWDER (ElementType.ICE) at dy = +6
+  const iceDwarfRpg = createDefaultRPGProfile(
+    FantasyRace.DWARF,
+    ElementType.ICE,
+    FeudalRank.KNIGHT
+  );
+  updateRacialSandAura(world, 100, 100, 0, 0, 1, false, iceDwarfRpg);
+  assert.equal(
+    world.getCell(100, 106),
+    CellMat.RimeIce,
+    'Ice-attuned Dwarf Forge Aura crystallizes loose Frost powder underfoot into solid STATIC RimeIce'
+  );
+  assert.equal(
+    world.materials[world.getCell(100, 106)].archetype,
+    MoveArchetype.STATIC
+  );
+
+  // 2.3 ORC: Combustion / Repulsor Aura (outward blast + extends particle life)
+  world.clearAll();
+  world.setCell(104, 100, CellMat.Fire, 0, 20);
+  const fireOrcRpg = createDefaultRPGProfile(
+    FantasyRace.ORC,
+    ElementType.FIRE,
+    FeudalRank.BARON
+  );
+  updateRacialSandAura(world, 100, 100, 0, 0, 1, false, fireOrcRpg);
+  const orcFireIdx = world.getIndex(104, 100);
+  assert.ok(world.vx[orcFireIdx] > 1.5, 'Orc Repulsor Aura blasts matching particles outward');
+  assert.equal(world.life[orcFireIdx], 24, 'Orc Combustion Aura extends matching flame lifespan by +4 ticks');
+
+  // 2.4 DOGMAN: Subterranean Burrow Aura (fluidizes matching POWDER around hitbox)
+  world.clearAll();
+  world.setCell(102, 100, CellMat.CinderAsh); // ElementType.FIRE POWDER
+  const fireDogmanRpg = createDefaultRPGProfile(
+    FantasyRace.DOGMAN,
+    ElementType.FIRE,
+    FeudalRank.KNIGHT
+  );
+  updateRacialSandAura(world, 100, 100, 2.0, 0, 1, false, fireDogmanRpg);
+  // Either swapped down to y=101 or given upward fluidization velocity
+  const movedDown = world.getCell(102, 101) === CellMat.CinderAsh;
+  const fluidized = world.vy[world.getIndex(102, 100)] < 0;
+  assert.ok(
+    movedDown || fluidized,
+    'Dogman Subterranean Burrow Aura fluidizes and displaces dense matching powder around body'
+  );
+
+  // 2.5 MINOTAUR: Seismic Eruption Aura (launches matching sand straight up in twin geysers on hard landing)
+  world.clearAll();
+  world.setCell(94, 102, CellMat.CinderAsh); // Left geyser zone (dx = -6, dy = +2)
+  world.setCell(106, 102, CellMat.CinderAsh); // Right geyser zone (dx = +6, dy = +2)
+  const fireMinotaurRpg = createDefaultRPGProfile(
+    FantasyRace.MINOTAUR,
+    ElementType.FIRE,
+    FeudalRank.DUKE
+  );
+  updateRacialSandAura(world, 100, 100, 0, 4.0, 1, true, fireMinotaurRpg);
+  assert.ok(
+    world.vy[world.getIndex(94, 102)] <= -8.5,
+    'Minotaur Seismic Eruption launches left matching floor sand straight up'
+  );
+  assert.ok(
+    world.vy[world.getIndex(106, 102)] <= -8.5,
+    'Minotaur Seismic Eruption launches right matching floor sand straight up'
+  );
+
+  // 2.6 BIRDMAN: Vortex Updraft Aura (funnels matching sand into rising thermal column)
+  world.clearAll();
+  world.setCell(103, 104, CellMat.WindPlume); // ElementType.STORM
+  const stormBirdmanRpg = createDefaultRPGProfile(
+    FantasyRace.BIRDMAN,
+    ElementType.STORM,
+    FeudalRank.KNIGHT
+  );
+  const birdRes = updateRacialSandAura(
+    world,
+    100,
+    100,
+    0,
+    3.5,
+    1,
+    false,
+    stormBirdmanRpg
+  );
+  assert.equal(
+    world.vy[world.getIndex(103, 104)],
+    -4.0,
+    'Birdman Vortex Updraft Aura drives matching storm particles upward at vy = -4.0'
+  );
+  assert.ok(
+    birdRes.adjustedRiderVy <= 1.8,
+    'Birdman Vortex Updraft Aura cushions rider descent velocity'
+  );
+
+  // 2.7 PTERODACTYL_MAN: Slipstream Jet Aura (accelerates matching sand into horizontal railgun stream)
+  world.clearAll();
+  world.setCell(102, 101, CellMat.Lightning); // ElementType.STORM
+  const stormPteroRpg = createDefaultRPGProfile(
+    FantasyRace.PTERODACTYL_MAN,
+    ElementType.STORM,
+    FeudalRank.KNIGHT
+  );
+  updateRacialSandAura(world, 100, 100, 0, 0, 1, false, stormPteroRpg);
+  assert.equal(
+    world.vx[world.getIndex(102, 101)],
+    9.0,
+    'Pterodactyl Man Slipstream Jet Aura accelerates matching sand horizontally at vx = +9.0 in facingDir'
+  );
+
+  // =========================================================================
+  // 3. Hold-UP Dismount/Recall, Forced Dragon-Death Ejection, Wild Taming & Two-Way Mount Hijacking
+  // =========================================================================
+  world.clearAll();
+  // Create a solid basalt floor at y = 140..169
+  for (let y = 140; y < 170; y++) {
+    for (let x = 0; x < 300; x++) {
+      world.setCell(x, y, CellMat.Basalt);
+    }
+  }
+
+  const mountCtrl = new RiderAndMountController();
+  const dragon1 = {
+    id: 1,
+    teamId: 1,
+    x: 100,
+    y: 90,
+    vx: 1.2,
+    vy: 0,
+    facingDir: 1 as 1 | -1,
+    hp: 100,
+    maxHp: 100,
+    mountState: 'RIDDEN' as const,
+    currentRiderId: 10,
+    bondedOwnerRiderId: 10,
+  };
+  const rider1 = {
+    id: 10,
+    teamId: 1,
+    x: 100,
+    y: 84,
+    vx: 0,
+    vy: 0,
+    facingDir: 1 as 1 | -1,
+    isGrounded: false,
+    mountedDragonId: 1 as number | null,
+    bondedDragonId: 1 as number | null,
+    holdUpTimerSec: 0,
+    hijackCooldownSec: 0,
+    rpg: createDefaultRPGProfile(FantasyRace.ELF, ElementType.ICE, FeudalRank.BARON),
+  };
+
+  // 3A. Hold UP for 0.45s while mounted -> Voluntary Tactical Dismount!
+  mountCtrl.updateRiderAndMounts(
+    world,
+    rider1,
+    [rider1],
+    [dragon1],
+    { left: false, right: false, upHeld: true, jumpJustPressed: false, firePressed: false },
+    0.45
+  );
+  assert.equal(rider1.mountedDragonId, null, 'Holding UP >= 0.4s dismounts the rider');
+  assert.equal(
+    dragon1.mountState,
+    'AI_STANDBY_CANOPY',
+    'Dismounted dragon enters AI_STANDBY_CANOPY state'
+  );
+  assert.equal(rider1.vy, -5.0, 'Dismounting rider vaults upward out of the saddle at vy = -5.0');
+
+  // 3B. Hold UP for 0.45s while dismounted -> Summon Bonded Dragon ('AI_RECALL_SWOOP')
+  mountCtrl.updateRiderAndMounts(
+    world,
+    rider1,
+    [rider1],
+    [dragon1],
+    { left: false, right: false, upHeld: true, jumpJustPressed: false, firePressed: false },
+    0.45
+  );
+  assert.equal(
+    dragon1.mountState,
+    'AI_RECALL_SWOOP',
+    'Holding UP >= 0.4s while on foot summons bonded dragon into AI_RECALL_SWOOP'
+  );
+
+  // 3C. Wild Dragon Taming & Two-Way Mount Hijacking (Landing into Enemy Dragon's Saddle Zone)
+  const enemyDragon = {
+    id: 2,
+    teamId: 2,
+    x: 150,
+    y: 110,
+    vx: 0,
+    vy: 0,
+    facingDir: -1 as 1 | -1,
+    hp: 100,
+    maxHp: 100,
+    mountState: 'RIDDEN' as const,
+    currentRiderId: 20 as number | null,
+    bondedOwnerRiderId: 20 as number | null,
+  };
+  const enemyRider = {
+    id: 20,
+    teamId: 2,
+    x: 150,
+    y: 104,
+    vx: 0,
+    vy: 0,
+    facingDir: -1 as 1 | -1,
+    isGrounded: false,
+    mountedDragonId: 2 as number | null,
+    bondedDragonId: 2 as number | null,
+    holdUpTimerSec: 0,
+    hijackCooldownSec: 0,
+    rpg: createDefaultRPGProfile(FantasyRace.ORC, ElementType.FIRE, FeudalRank.KNIGHT),
+  };
+
+  // Position rider1 descending right into enemyDragon's saddle socket (150, 104) with hijackCooldownSec = 0
+  rider1.x = 150;
+  rider1.y = 102;
+  rider1.vy = 1.5;
+  rider1.hijackCooldownSec = 0;
+
+  mountCtrl.updateRiderAndMounts(
+    world,
+    rider1,
+    [rider1, enemyRider],
+    [dragon1, enemyDragon],
+    { left: false, right: false, upHeld: false, jumpJustPressed: false, firePressed: false },
+    0.016
+  );
+  assert.equal(
+    rider1.mountedDragonId,
+    enemyDragon.id,
+    'Descending rider hijacks the enemy dragon upon entering its Saddle Zone'
+  );
+  assert.equal(
+    enemyDragon.currentRiderId,
+    rider1.id,
+    'Hijacked dragon now seats rider1'
+  );
+  assert.equal(
+    enemyRider.mountedDragonId,
+    null,
+    'Previously seated enemy rider is violently ejected from the saddle'
+  );
+  assert.equal(
+    enemyRider.hijackCooldownSec,
+    0.35,
+    'Ejected rider receives 0.35s hijack cooldown to prevent same-frame re-hijack'
+  );
+
+  // 3D. Forced Ejection on Dragon Death (dragon HP hits 0 -> rider survives on foot!)
+  enemyDragon.hp = 0;
+  mountCtrl.updateRiderAndMounts(
+    world,
+    rider1,
+    [rider1, enemyRider],
+    [dragon1, enemyDragon],
+    { left: false, right: false, upHeld: false, jumpJustPressed: false, firePressed: false },
+    0.016
+  );
+  assert.equal(
+    rider1.mountedDragonId,
+    null,
+    'When mounted dragon HP reaches 0, rider survives and is ejected onto the battlefield on foot'
+  );
+
+  // =========================================================================
+  // 4. Dismounted POI Mode 1: Royal Duel Coliseum & 3 Victory Rewards
+  // =========================================================================
+  const duelWorld = new SandWorld(9191, 'BOUNDED_DUEL');
+  const duelChallenger = {
+    id: 1,
+    teamId: 1,
+    x: 70,
+    y: 142,
+    vx: 0,
+    vy: 0,
+    facingDir: 1 as 1 | -1,
+    isGrounded: true,
+    mountedDragonId: null,
+    bondedDragonId: 1,
+    holdUpTimerSec: 0,
+    hijackCooldownSec: 0,
+    hp: 100,
+    maxHp: 100,
+    rpg: createDefaultRPGProfile(FantasyRace.HUMAN, ElementType.FIRE, FeudalRank.KNIGHT),
+  };
+  const duelRival = {
+    id: 2,
+    teamId: 2,
+    x: 230,
+    y: 142,
+    vx: 0,
+    vy: 0,
+    facingDir: -1 as 1 | -1,
+    isGrounded: true,
+    mountedDragonId: null,
+    bondedDragonId: 2,
+    holdUpTimerSec: 0,
+    hijackCooldownSec: 0,
+    hp: 10,
+    maxHp: 100,
+    rpg: createDefaultRPGProfile(FantasyRace.ELF, ElementType.ICE, FeudalRank.BARON),
+  };
+  const rivalMount = {
+    id: 2,
+    teamId: 2,
+    x: 220,
+    y: 28,
+    vx: -1,
+    vy: 0,
+    facingDir: -1 as 1 | -1,
+    hp: 100,
+    maxHp: 100,
+    mountState: 'AI_STANDBY_CANOPY' as const,
+    currentRiderId: null,
+    bondedOwnerRiderId: 2,
+  };
+
+  const duelPoi = new RoyalDuelPOI(duelWorld, duelChallenger, duelRival, [rivalMount]);
+  assert.equal(duelWorld.scrollMode, 'BOUNDED_DUEL');
+  const chuteSpawned = duelPoi.stepElementalChutes();
+  assert.ok(chuteSpawned >= 4, 'Coliseum overhead chutes pour both duelists native elemental sand into the arena');
+
+  // Defeat rival and verify all 3 Royal Duel Victory Rewards
+  duelRival.hp = 0;
+  const duelReward = resolveRoyalDuelVictory(duelChallenger, duelRival, [rivalMount]);
+  assert.equal(
+    duelReward.newRank,
+    FeudalRank.BARON,
+    'Victory Reward 1: Promotes challenger FeudalRank from KNIGHT to BARON'
+  );
+  assert.equal(
+    duelChallenger.rpg.attunedElementsMask,
+    ElementType.FIRE | ElementType.ICE,
+    'Victory Reward 2: Absorbs defeated rival nativeElement into attunedElementsMask (Dual-Element Bloodline)'
+  );
+  assert.equal(
+    rivalMount.teamId,
+    duelChallenger.teamId,
+    'Victory Reward 3: Converts defeated rival waiting standby dragon to victor faction'
+  );
+
+  // =========================================================================
+  // 5. Dismounted POI Mode 2: Side-Scrolling Dungeon Streamer & 3 Vault Rewards
+  // =========================================================================
+  const dungeonWorld = new SandWorld(9292, 'SIDE_SCROLL');
+  const dungeonPoi = new DungeonSideScrollPOI(dungeonWorld, ElementType.FIRE);
+  const writtenCells = dungeonPoi.advanceDungeonScroll(4);
+  assert.ok(
+    writtenCells > 80,
+    `DungeonSideScrollPOI streams ceiling, floor, and elemental moats into the 36px staging buffer (${writtenCells} cells)`
+  );
+  assert.equal(dungeonWorld.cameraX, 4, 'Dungeon scroll advances zero-copy ring-buffer cameraX');
+
+  // Vault Reward 1: Primordial Relic (Self-Fueling Aura Engine)
+  const relicRes = claimDungeonVaultReward(duelChallenger.rpg, 'PRIMORDIAL_RELIC');
+  assert.ok(relicRes.relic && duelChallenger.rpg.equippedRelic, 'Equips Primordial Relic');
+  dungeonWorld.clearAll();
+  updateRacialSandAura(
+    dungeonWorld,
+    120,
+    80,
+    0,
+    0,
+    1,
+    false,
+    duelChallenger.rpg
+  );
+  let relicEmittedCount = 0;
+  for (let dy = -6; dy <= 6; dy++) {
+    for (let dx = -6; dx <= 6; dx++) {
+      if (dungeonWorld.getCell(120 + dx, 80 + dy) === duelChallenger.rpg.equippedRelic!.emittedMaterialId) {
+        relicEmittedCount++;
+      }
+    }
+  }
+  assert.ok(
+    relicEmittedCount >= 1,
+    'Equipped Primordial Relic passively trickles matching elemental sand into empty air around the rider'
+  );
+
+  // Vault Reward 2: Runed Weapon (Ballistic Sand-Caster leaving elemental sand trail)
+  const weaponRes = claimDungeonVaultReward(duelChallenger.rpg, 'RUNED_WEAPON');
+  assert.ok(weaponRes.weapon && duelChallenger.rpg.equippedWeapon, 'Equips Runed Weapon');
+  const projSys = new ProjectileSystem();
+  dungeonWorld.clearAll();
+  const firedProj = fireEquippedRunedWeapon(projSys, duelChallenger, 0);
+  assert.ok(firedProj, 'Fires equipped Runed Weapon projectile');
+  projSys.stepProjectiles(dungeonWorld);
+  let trailCells = 0;
+  for (let x = 60; x <= 90; x++) {
+    for (let y = 135; y <= 145; y++) {
+      if (dungeonWorld.getCell(x, y) === duelChallenger.rpg.equippedWeapon!.trailMaterialId) {
+        trailCells++;
+      }
+    }
+  }
+  assert.ok(
+    trailCells >= 1,
+    `Runed Weapon projectile leaves an elemental sand trail (${trailCells} cells) behind its Bresenham flight path`
+  );
+
+  // Vault Reward 3: Serpentine Ascension Tome (mountEvolutionTier = 3)
+  const tomeRes = claimDungeonVaultReward(
+    duelChallenger.rpg,
+    'SERPENTINE_ASCENSION_TOME'
+  );
+  assert.equal(tomeRes.newMountEvolutionTier, 3);
+  assert.equal(
+    duelChallenger.rpg.mountEvolutionTier,
+    3,
+    'Serpentine Ascension Tome evolves rider mountEvolutionTier to Tier-3 Elder Noble Serpent'
+  );
+});
+
+// ============================================================================
+// 39. ROYAL MATRIX COURT, CASTLE POI ROYALTY, MARRIAGE/BREEDING & UNHELMETED MENU VIEWS
+// ============================================================================
+test('Suite 39: Royal Matrix Court System, Castle POI Royalty, Marriage & Breeding Dual-Bloodlines, Unhelmeted Menu Masks & True Elemental Colors', async () => {
+  const {
+    composeRoyalMatrixSprite12x12,
+    ElementType,
+    FeudalRank,
+    GEM_ELEMENT_PALETTE_SPECS,
+    resolveRoyalMatrixIdentity,
+    UNHELMETED_RACIAL_HEAD_MASKS_6X5,
+  } = await import('../engine/entities/RoyalMatrixAndAuras');
+  const {
+    gemElementToDragonColor,
+    spliceDragonGenetics,
+    spliceRoyalOffspring,
+    wedRoyals,
+  } = await import('./rules');
+  const { createInitialWorldState } = await import('./worldInit');
+  const { createVsCampaignWorldState } = await import('./worldGenerator');
+  const { computeBreedingGeneticsOdds } = await import('../components/SandSpriteStage');
+  const { drawModularDragonAndRider } = await import('./dragonRig');
+  const { WorkbookSandMatrix } = await import('../simulation/WorkbookSandMatrix');
+
+  // 1. All 8 unhelmeted 6x5 racial head masks and 8 GemElement color palettes are populated
+  for (let raceIdx = 0; raceIdx < 8; raceIdx++) {
+    const mask =
+      UNHELMETED_RACIAL_HEAD_MASKS_6X5[
+        raceIdx as import('../engine/entities/RoyalMatrixAndAuras').FantasyRace
+      ];
+    assert.equal(mask.length, 30, `Unhelmeted racial head mask ${raceIdx} has 30 cells (6x5)`);
+    const nonZero = mask.filter((v) => v !== 0).length;
+    assert.ok(
+      nonZero >= 10,
+      `Unhelmeted racial head mask ${raceIdx} has distinct silhouette pixels`
+    );
+
+    const unhelmetedSprite = composeRoyalMatrixSprite12x12(
+      raceIdx as import('../engine/entities/RoyalMatrixAndAuras').FantasyRace,
+      ElementType.FIRE,
+      FeudalRank.MONARCH,
+      false,
+      true,
+      'Fire'
+    );
+    assert.ok(
+      unhelmetedSprite.length >= 30,
+      `Unhelmeted 12x12 royal sprite for race ${raceIdx} has >=30 pixels`
+    );
+  }
+
+  const allGemElements: import('./types').GemElement[] = [
+    'Fire',
+    'Frost',
+    'Lightning',
+    'Venom',
+    'Holy',
+    'Dark',
+    'Arcane',
+    'Ghost',
+  ];
+  for (const el of allGemElements) {
+    const spec = GEM_ELEMENT_PALETTE_SPECS[el];
+    assert.ok(spec, `GEM_ELEMENT_PALETTE_SPECS defines exact colors for ${el}`);
+    assert.ok(spec.armorHex.startsWith('#') && spec.glowHex.startsWith('#'));
+    const mappedColor = gemElementToDragonColor(el);
+    assert.ok(mappedColor.startsWith('Y-'), `gemElementToDragonColor maps ${el} -> ${mappedColor}`);
+  }
+
+  // 2. Castle POI Royalty & Starting Courts in createInitialWorldState() and createVsCampaignWorldState()
+  const initialWorld = createInitialWorldState();
+  const procWorld = createVsCampaignWorldState({
+    seed: 1337,
+    npcFactions: ['FAC-02', 'FAC-07'],
+  });
+  const seenCastleRaces = new Set<number>();
+  const seenCastleElements = new Set<string>();
+
+  for (const s of [...initialWorld.settlements, ...procWorld.settlements]) {
+    for (const r of [...s.royalCourt, ...s.hostages]) {
+      assert.equal(typeof r.race, 'number', `Royal ${r.name} in ${s.name} has explicit FantasyRace`);
+      assert.ok(r.race! >= 0 && r.race! <= 7, `Royal ${r.name} race (${r.race}) is in 0..7`);
+      assert.ok(r.nativeElement, `Royal ${r.name} in ${s.name} has explicit nativeElement`);
+      assert.ok(
+        (r.attunedElementsMask ?? 0) > 0,
+        `Royal ${r.name} in ${s.name} has non-zero attunedElementsMask`
+      );
+      seenCastleRaces.add(r.race!);
+      seenCastleElements.add(r.nativeElement!);
+
+      const identity = resolveRoyalMatrixIdentity(r, r.loadout, r.originFactionId);
+      assert.equal(identity.race, r.race);
+      assert.equal(identity.nativeGemElement, r.nativeElement);
+      assert.equal(
+        identity.primaryHex,
+        GEM_ELEMENT_PALETTE_SPECS[r.nativeElement!].armorHex,
+        `resolveRoyalMatrixIdentity returns exact primaryHex for ${r.name} (${r.nativeElement})`
+      );
+    }
+  }
+  assert.equal(
+    seenCastleRaces.size,
+    8,
+    'Castle POI Royal Families and starting courts cover all 8 FantasyRace types (Human, Elf, Dwarf, Orc, Dogman, Minotaur, Birdman, Pterodactyl Man)'
+  );
+  assert.ok(
+    seenCastleElements.size >= 6,
+    'Castle POI Royal Families span elemental bloodlines across the realm'
+  );
+
+  // 3. Royal Marriage (wedRoyals): Promotes both spouses to BIO-04 Monarchs (20px Aura) and grants Dual-Element Bloodline Union
+  const playerLair = initialWorld.settlements.find((s) => s.ownerFactionId === 'PLAYER')!;
+  const princess: RoyalPerson = {
+    ...playerLair.royalCourt[0],
+    spouseId: null,
+    secondaryElement: undefined,
+  }; // Elf, Lightning
+  const hostage = playerLair.hostages[0]; // Minotaur, Holy
+  const { updatedRoyalA: updatedA, updatedRoyalB: updatedB } = wedRoyals(princess, hostage, true);
+
+  assert.equal(updatedA.rank, 'BIO-04', 'Spouse A promoted to BIO-04 Monarch');
+  assert.equal(updatedB.rank, 'BIO-04', 'Hostage Spouse B promoted to BIO-04 Monarch');
+  assert.equal(updatedB.isHostage, false, 'Forced wedding converts hostage to Royal Court');
+  assert.equal(updatedB.isForceWed, true, 'Forced wedding sets isForceWed flag for P9 recapture');
+  assert.equal(
+    updatedA.secondaryElement,
+    hostage.nativeElement,
+    'Spouse A absorbs Spouse B nativeElement as secondaryElement (Dual-Element Bloodline)'
+  );
+  assert.equal(
+    updatedB.secondaryElement,
+    princess.nativeElement,
+    'Spouse B absorbs Spouse A nativeElement as secondaryElement (Dual-Element Bloodline)'
+  );
+  const wedIdentityA = resolveRoyalMatrixIdentity(
+    updatedA,
+    updatedA.loadout,
+    updatedA.originFactionId
+  );
+  assert.equal(wedIdentityA.feudalRank, FeudalRank.MONARCH);
+  assert.equal(
+    wedIdentityA.auraRadiusPx,
+    20,
+    'Monarch rank expands Always-On Racial Sand Aura to 20px'
+  );
+  assert.equal(wedIdentityA.isDualElement, true);
+
+  // 4. Royal Breeding (spliceRoyalOffspring): Mendelian inheritance of Race, Native Element, and Dual-Element Bloodline
+  const inheritedRaces = new Set<number>();
+  const inheritedElements = new Set<string>();
+  for (let seed = 1; seed <= 20; seed++) {
+    const child = spliceRoyalOffspring(
+      updatedA,
+      updatedB,
+      'PLAYER',
+      seed,
+      createDeterministicRng(seed * 97)
+    );
+    assert.equal(child.rank, 'BIO-02', 'Offspring is born as BIO-02 Royal Child');
+    assert.ok(
+      child.race === updatedA.race || child.race === updatedB.race,
+      'Royal Child inherits race from either Sire or Dam'
+    );
+    assert.ok(
+      child.nativeElement === updatedA.nativeElement ||
+        child.nativeElement === updatedB.nativeElement,
+      'Royal Child inherits nativeElement from either Sire or Dam'
+    );
+    assert.ok(
+      child.secondaryElement && child.secondaryElement !== child.nativeElement,
+      'Royal Child from parents of two different elements inherits Dual-Element Bloodline'
+    );
+    assert.equal(
+      child.loadout.leftHandElement,
+      child.nativeElement,
+      'Royal Child loadout leftHandElement matches inherited nativeElement'
+    );
+    inheritedRaces.add(child.race!);
+    inheritedElements.add(child.nativeElement!);
+  }
+  assert.equal(inheritedRaces.size, 2, '50/50 Mendelian roll samples both parent races');
+  assert.equal(inheritedElements.size, 2, '50/50 Mendelian roll samples both parent elements');
+
+  // 5. Dragon Breeding Resonance with Bonded Royals
+  const sireDragon = { ...playerLair.garrisonDragons[0], bondedRoyalId: updatedA.id };
+  const damDragon = { ...playerLair.garrisonDragons[1], bondedRoyalId: updatedB.id };
+  const oddsWithRoyals = computeBreedingGeneticsOdds(
+    sireDragon,
+    damDragon,
+    playerLair.archetypeId,
+    playerLair.cardinalRealm,
+    0,
+    updatedA,
+    updatedB
+  );
+  assert.ok(
+    oddsWithRoyals.bondedRoyalResonance &&
+      oddsWithRoyals.bondedRoyalResonance.sireRoyalName === updatedA.name,
+    'computeBreedingGeneticsOdds reports Bonded Royal Bloodline Resonance'
+  );
+
+  const lairWithWedCourt = {
+    ...playerLair,
+    royalCourt: [updatedA, updatedB],
+    garrisonDragons: [sireDragon, damDragon],
+  };
+  const resonantEgg = spliceDragonGenetics(
+    lairWithWedCourt,
+    sireDragon,
+    damDragon,
+    createDeterministicRng(42)
+  );
+  assert.ok(resonantEgg.offspringTemplate.color.startsWith('Y-'));
+
+  // 6. Unhelmeted 3D Rider Stamping via drawModularDragonAndRider with hideHelmet: true & riderRoyal
+  const testSand = new WorkbookSandMatrix(150, 90, 777);
+  testSand.clearTransientSpriteMasks();
+  const noopCtx = {
+    save() {},
+    restore() {},
+    translate() {},
+    scale() {},
+    drawImage() {},
+    strokeRect() {},
+    imageSmoothingEnabled: false,
+    strokeStyle: '',
+    lineWidth: 1,
+  } as unknown as CanvasRenderingContext2D;
+  drawModularDragonAndRider({
+    ctx: noopCtx,
+    x: 300,
+    y: 180,
+    facing: 1,
+    pitchAngle: 0,
+    animTime: 0.5,
+    flapPhase: 0.5,
+    dragon: sireDragon,
+    loadout: updatedA.loadout,
+    isCrouching: false,
+    jawGlowProgress: 0.5,
+    parryShieldActive: false,
+    hitFlash: false,
+    sandMatrix: testSand,
+    hideHelmet: true,
+    riderRoyal: updatedA,
+  });
+  let stampedCells = 0;
+  for (let i = 0; i < testSand.spriteColors.length; i++) {
+    if (testSand.spriteColors[i] !== 0) stampedCells++;
+  }
+  assert.ok(
+    stampedCells > 80,
+    `Unhelmeted 3D dragon & rider rig stamps racial head and elemental armor into sand buffer (${stampedCells} cells)`
+  );
+});
+
+

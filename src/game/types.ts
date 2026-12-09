@@ -263,6 +263,11 @@ export interface RoyalPerson {
   woundedTurns: number; // 0 if healthy, 1-3 if wounded
   hasTiara: boolean;
   loadout: RiderLoadout;
+  /** 8×Element Royal Matrix fields */
+  race?: number; // FantasyRace (0..7: Human, Elf, Dwarf, Orc, Dogman, Minotaur, Birdman, Pterodactyl Man)
+  nativeElement?: GemElement; // Primary Elemental Bloodline
+  secondaryElement?: GemElement; // Secondary Elemental Bloodline acquired via Marriage, Breeding, or Royal Duels
+  attunedElementsMask?: number; // Bitmask of ElementType flags the rider's Racial Sand Aura manipulates
 }
 
 export interface CrownArtifact {
@@ -376,6 +381,10 @@ export interface DragonKnightLeader {
   woundedTurns: number; // 0-3
   hasFlownThisTurn: boolean;
   loadout: RiderLoadout;
+  race?: number;
+  nativeElement?: GemElement;
+  secondaryElement?: GemElement;
+  attunedElementsMask?: number;
 }
 
 export interface FactionState {

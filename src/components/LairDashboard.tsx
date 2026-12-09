@@ -38,6 +38,10 @@ import {
   LEFT_HAND_PIXELFX,
   WEAPON_PIXELFX,
 } from '../game/pixelfxMaps';
+import {
+  FeudalRank,
+  resolveRoyalMatrixIdentity,
+} from '../engine/entities/RoyalMatrixAndAuras';
 import { getGemElementPalette } from '../game/customJoustPixelFx';
 import {
   calculateCastleWeeklyTax,
@@ -107,6 +111,7 @@ interface LairDashboardProps {
   onAssembleScratchSkeleton: (desiredLevel: number) => void;
   onBondRoyalToDragon: (royalId: string, dragonId: string, gemId: GemSlotId) => void;
   onWedRoyals: (royalAId: string, royalBId: string, isForcedHostageWedding: boolean) => void;
+  onSireRoyalHeir?: (parentAId: string, parentBId: string) => void;
   onStripHostageRegalia: (hostageId: string) => void;
   onRansomHostage: (hostageId: string) => void;
   onFeedHostageToDragon: (hostageId: string, dragonId: string) => void;
@@ -210,6 +215,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
   onAssembleScratchSkeleton,
   onBondRoyalToDragon,
   onWedRoyals,
+  onSireRoyalHeir,
   onStripHostageRegalia,
   onRansomHostage,
   onFeedHostageToDragon,
@@ -356,6 +362,21 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
     settlement.garrisonDragons[1] ??
     settlement.garrisonDragons[0];
 
+  const sireRoyal = useMemo(
+    () =>
+      sire && sire.bondedRoyalId
+        ? settlement.royalCourt.find((r) => r.id === sire.bondedRoyalId) ?? null
+        : null,
+    [settlement.royalCourt, sire]
+  );
+  const damRoyal = useMemo(
+    () =>
+      dam && dam.bondedRoyalId
+        ? settlement.royalCourt.find((r) => r.id === dam.bondedRoyalId) ?? null
+        : null,
+    [dam, settlement.royalCourt]
+  );
+
   const breedValidation =
     sire && dam
       ? validateBreedingAttempt(settlement, sire, dam)
@@ -368,9 +389,19 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
       dam,
       settlement.archetypeId,
       settlement.cardinalRealm,
-      spec.incubationBonus
+      spec.incubationBonus,
+      sireRoyal,
+      damRoyal
     );
-  }, [dam, settlement.archetypeId, settlement.cardinalRealm, sire, spec.incubationBonus]);
+  }, [
+    dam,
+    damRoyal,
+    settlement.archetypeId,
+    settlement.cardinalRealm,
+    sire,
+    sireRoyal,
+    spec.incubationBonus,
+  ]);
 
   const predictedOffspringPreview: DragonEntity | null = useMemo(() => {
     if (!sire || !dam || !geneticsReport) return null;
@@ -500,6 +531,36 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
     unbondedRoyals.find((r) => r.id === bondRoyalId) ?? unbondedRoyals[0] ?? null;
   const resolvedBondDragon =
     unbondedDragons.find((d) => d.id === bondDragonId) ?? unbondedDragons[0] ?? null;
+
+  const activeForgeRecipientRoyal =
+    forgeRecipientId !== 'KNIGHT'
+      ? settlement.royalCourt.find((r) => r.id === forgeRecipientId) ?? null
+      : null;
+  const activeForgeRecipientIdentity = useMemo(
+    () =>
+      resolveRoyalMatrixIdentity(
+        activeForgeRecipientRoyal ?? playerFaction.knight,
+        previewRecipientLoadout,
+        playerFaction.id
+      ),
+    [activeForgeRecipientRoyal, playerFaction.id, playerFaction.knight, previewRecipientLoadout]
+  );
+
+  // Adult court royals for marriage & royal heir breeding
+  const adultCourtRoyals = settlement.royalCourt.filter((r) => r.rank !== 'BIO-02');
+  const unwedCourtRoyals = adultCourtRoyals.filter((r) => !r.spouseId);
+  const weddedPair = useMemo(() => {
+    for (const r of adultCourtRoyals) {
+      if (r.spouseId) {
+        const spouse = adultCourtRoyals.find((s) => s.id === r.spouseId);
+        if (spouse) return [r, spouse] as const;
+      }
+    }
+    if (adultCourtRoyals.length >= 2) {
+      return [adultCourtRoyals[0], adultCourtRoyals[1]] as const;
+    }
+    return null;
+  }, [adultCourtRoyals]);
 
   return (
     <div className="fixed inset-0 z-30 flex flex-col w-screen h-screen dj-backdrop overflow-hidden select-none">
@@ -803,6 +864,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                             <SandDragonSpriteStage
                               dragon={dragon}
                               loadout={riderLoadout}
+                              royal={bondedRoyal}
                               width={148}
                               height={92}
                               showBreathFx={isSelected}
@@ -1039,16 +1101,38 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                       <span className="px-2 py-0.5 text-[10px] dj-plate-notched text-[#E6C985] font-bold">
                         SIRE (A)
                       </span>
-                      {sire && (
+                      {sireRoyal ? (
+                        (() => {
+                          const sId = resolveRoyalMatrixIdentity(
+                            sireRoyal,
+                            sireRoyal.loadout,
+                            sireRoyal.originFactionId
+                          );
+                          return (
+                            <span
+                              className="px-1.5 py-0.5 text-[9px] dj-plate-notched font-bold inline-flex items-center gap-1"
+                              style={{ borderColor: sId.primaryHex, color: sId.primaryHex }}
+                            >
+                              <span
+                                className="inline-block w-2 h-2"
+                                style={{ backgroundColor: sId.primaryHex }}
+                              />
+                              {sId.raceName} · {formatGemElementLabel(sId.nativeGemElement)}
+                            </span>
+                          );
+                        })()
+                      ) : sire ? (
                         <span className="text-[11px] text-[#FCE49C] tabular-nums">
                           Lv.{sire.level} ({calculateDragonScale(sire.level)}x)
                         </span>
-                      )}
+                      ) : null}
                     </div>
                     <div className="w-full h-26 flex items-center justify-center">
                       {sire ? (
                         <SandDragonSpriteStage
                           dragon={sire}
+                          loadout={sireRoyal?.loadout ?? null}
+                          royal={sireRoyal}
                           width={168}
                           height={98}
                           facing={1}
@@ -1124,16 +1208,38 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                       <span className="px-2 py-0.5 text-[10px] dj-plate-notched text-[#E6C985] font-bold">
                         DAM (B)
                       </span>
-                      {dam && (
+                      {damRoyal ? (
+                        (() => {
+                          const dId = resolveRoyalMatrixIdentity(
+                            damRoyal,
+                            damRoyal.loadout,
+                            damRoyal.originFactionId
+                          );
+                          return (
+                            <span
+                              className="px-1.5 py-0.5 text-[9px] dj-plate-notched font-bold inline-flex items-center gap-1"
+                              style={{ borderColor: dId.primaryHex, color: dId.primaryHex }}
+                            >
+                              <span
+                                className="inline-block w-2 h-2"
+                                style={{ backgroundColor: dId.primaryHex }}
+                              />
+                              {dId.raceName} · {formatGemElementLabel(dId.nativeGemElement)}
+                            </span>
+                          );
+                        })()
+                      ) : dam ? (
                         <span className="text-[11px] text-[#FCE49C] tabular-nums">
                           Lv.{dam.level} ({calculateDragonScale(dam.level)}x)
                         </span>
-                      )}
+                      ) : null}
                     </div>
                     <div className="w-full h-26 flex items-center justify-center">
                       {dam ? (
                         <SandDragonSpriteStage
                           dragon={dam}
+                          loadout={damRoyal?.loadout ?? null}
+                          royal={damRoyal}
                           width={168}
                           height={98}
                           facing={-1}
@@ -1266,18 +1372,36 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                 <div className="relative z-10 grid grid-cols-3 gap-3">
                   {/* Sovereign Knight / Recipient Portrait Perch */}
                   <div className="relative flex flex-col items-center justify-end h-42 pb-2">
-                    <div className="flex items-center justify-between w-full px-2 mb-auto">
+                    <div className="flex items-center justify-between w-full px-2 mb-auto gap-1">
                       <span className="px-2 py-0.5 text-[10px] dj-plate-notched text-[#FCE49C] font-bold">
-                        ARMORY RECIPIENT
+                        {activeForgeRecipientIdentity.raceName.toUpperCase()}
+                      </span>
+                      <span
+                        className="px-1.5 py-0.5 text-[9px] dj-plate-notched font-bold inline-flex items-center gap-1"
+                        style={{
+                          borderColor: activeForgeRecipientIdentity.primaryHex,
+                          color: activeForgeRecipientIdentity.primaryHex,
+                        }}
+                      >
+                        <span
+                          className="inline-block w-2 h-2"
+                          style={{ backgroundColor: activeForgeRecipientIdentity.primaryHex }}
+                        />
+                        {formatGemElementLabel(activeForgeRecipientIdentity.nativeGemElement)}
+                        {activeForgeRecipientIdentity.isDualElement &&
+                        activeForgeRecipientIdentity.secondaryGemElement
+                          ? `/${formatGemElementLabel(
+                              activeForgeRecipientIdentity.secondaryGemElement
+                            )}`
+                          : ''}
                       </span>
                     </div>
-                    <div className="w-28 h-24 dj-inset overflow-hidden flex items-center justify-center">
+                    <div
+                      className="w-28 h-24 dj-inset overflow-hidden flex items-center justify-center"
+                      style={{ borderColor: activeForgeRecipientIdentity.primaryHex }}
+                    >
                       <SandRoyalPortraitStage
-                        royal={
-                          forgeRecipientId !== 'KNIGHT'
-                            ? settlement.royalCourt.find((r) => r.id === forgeRecipientId)
-                            : undefined
-                        }
+                        royal={activeForgeRecipientRoyal ?? undefined}
                         loadout={previewRecipientLoadout}
                         bannerHex={playerFaction.bannerHex}
                         width={112}
@@ -1288,15 +1412,14 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                       className="w-11/12 h-6 mt-1 flex items-center justify-center"
                       style={{
                         borderRadius: '50%',
-                        background: spotlightTheme.ringFill,
-                        border: '1.5px solid #D49B2A',
+                        background: `radial-gradient(ellipse at center, ${activeForgeRecipientIdentity.primaryHex}44 0%, rgba(11, 9, 8, 0.88) 75%)`,
+                        border: `1.5px solid ${activeForgeRecipientIdentity.primaryHex}`,
                       }}
                     >
                       <span className="text-xs font-bold text-[#F4EDE0] truncate px-2">
                         {forgeRecipientId === 'KNIGHT'
                           ? playerFaction.knight.name
-                          : settlement.royalCourt.find((r) => r.id === forgeRecipientId)?.name ??
-                            playerFaction.knight.name}
+                          : activeForgeRecipientRoyal?.name ?? playerFaction.knight.name}
                       </span>
                     </div>
                   </div>
@@ -1313,6 +1436,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                         <SandDragonSpriteStage
                           dragon={activeDragon}
                           loadout={previewRecipientLoadout}
+                          royal={activeForgeRecipientRoyal ?? activeBondedRoyal}
                           width={168}
                           height={98}
                           showBreathFx={true}
@@ -1428,6 +1552,13 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                       : undefined;
                     const person = royal ?? hostage;
                     const isCaptive = Boolean(hostage);
+                    const personIdentity = person
+                      ? resolveRoyalMatrixIdentity(
+                          person,
+                          person.loadout,
+                          person.originFactionId
+                        )
+                      : null;
 
                     return (
                       <div
@@ -1440,16 +1571,51 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                         }}
                         className="relative flex flex-col items-center justify-end h-28 pt-1 pb-1.5 cursor-pointer"
                       >
-                        <div className="flex items-center justify-between w-full px-1.5 mb-auto">
+                        <div className="flex items-center justify-between w-full px-1 mb-auto gap-1">
                           <span
-                            className={`px-1.5 py-0.5 text-[9px] dj-plate-notched ${
-                              isCaptive ? 'text-[#E07A6A]' : 'text-[#E6C985]'
+                            className={`px-1 py-0.5 text-[9px] dj-plate-notched font-bold truncate ${
+                              isCaptive ? 'text-[#E07A6A]' : 'text-[#FCE49C]'
                             }`}
                           >
-                            {royal ? 'COURT' : hostage ? 'CAPTIVE' : `COURT ${pIdx + 1}`}
+                            {personIdentity
+                              ? personIdentity.raceName.toUpperCase()
+                              : `COURT ${pIdx + 1}`}
                           </span>
+                          {personIdentity && (
+                            <span
+                              className="px-1 py-0.5 text-[8px] dj-plate-notched font-bold inline-flex items-center gap-0.5 shrink-0"
+                              style={{
+                                borderColor: personIdentity.primaryHex,
+                                color: personIdentity.primaryHex,
+                              }}
+                              title={`${personIdentity.raceName} (${personIdentity.nativeGemElement}${
+                                personIdentity.secondaryGemElement
+                                  ? ` / ${personIdentity.secondaryGemElement}`
+                                  : ''
+                              }) · ${personIdentity.auraName}`}
+                            >
+                              <span
+                                className="inline-block w-1.5 h-1.5"
+                                style={{ backgroundColor: personIdentity.primaryHex }}
+                              />
+                              {personIdentity.isDualElement && personIdentity.secondaryHex && (
+                                <span
+                                  className="inline-block w-1.5 h-1.5"
+                                  style={{ backgroundColor: personIdentity.secondaryHex }}
+                                />
+                              )}
+                              {formatGemElementLabel(personIdentity.nativeGemElement)}
+                            </span>
+                          )}
                         </div>
-                        <div className="w-18 h-14 dj-inset overflow-hidden flex items-center justify-center">
+                        <div
+                          className="w-18 h-14 dj-inset overflow-hidden flex items-center justify-center"
+                          style={
+                            personIdentity
+                              ? { borderColor: personIdentity.primaryHex }
+                              : undefined
+                          }
+                        >
                           {person ? (
                             <SandRoyalPortraitStage
                               royal={person}
@@ -1473,9 +1639,12 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                           className="w-11/12 h-5 mt-0.5 flex items-center justify-center"
                           style={{
                             borderRadius: '50%',
-                            background:
-                              'radial-gradient(ellipse at center, rgba(11, 9, 8, 0.85) 0%, rgba(25, 22, 19, 0.45) 70%, transparent 100%)',
-                            border: person ? '1.5px solid #D49B2A' : '1px dashed #3A3530',
+                            background: personIdentity
+                              ? `radial-gradient(ellipse at center, ${personIdentity.primaryHex}40 0%, rgba(11, 9, 8, 0.88) 72%)`
+                              : 'radial-gradient(ellipse at center, rgba(11, 9, 8, 0.85) 0%, rgba(25, 22, 19, 0.45) 70%, transparent 100%)',
+                            border: personIdentity
+                              ? `1.5px solid ${personIdentity.primaryHex}`
+                              : '1px dashed #3A3530',
                           }}
                         >
                           <span className="text-[10px] text-[#F4EDE0] truncate px-1.5">
@@ -1621,6 +1790,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                         <SandDragonSpriteStage
                           dragon={activeDragon}
                           loadout={activeRiderLoadout}
+                          royal={activeBondedRoyal}
                           width={120}
                           height={82}
                           showBreathFx={true}
@@ -1646,15 +1816,39 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                               {HEAD_CATALOG[activeDragon.head].name} (
                               {HEAD_CATALOG[activeDragon.head].breathShape})
                             </p>
-                            <p className="text-xs text-[#F4EDE0] mt-0.5 truncate">
-                              Rider:{' '}
-                              <strong className="text-[#FCE49C]">
+                            <p className="text-xs text-[#F4EDE0] mt-0.5 truncate flex items-center gap-1.5">
+                              <span>Rider:</span>
+                              <strong className="text-[#FCE49C] truncate">
                                 {activeBondedRoyal
                                   ? activeBondedRoyal.name
                                   : effectiveSlotIdx === settlement.garrisonDragons.length - 1
                                   ? `${playerFaction.knight.name} (Sovereign Knight)`
                                   : 'Feral Wingman Mount'}
                               </strong>
+                              {activeBondedRoyal &&
+                                (() => {
+                                  const rId = resolveRoyalMatrixIdentity(
+                                    activeBondedRoyal,
+                                    activeBondedRoyal.loadout,
+                                    activeBondedRoyal.originFactionId
+                                  );
+                                  return (
+                                    <span
+                                      className="px-1.5 py-0.5 text-[10px] dj-plate-notched font-bold inline-flex items-center gap-1 shrink-0"
+                                      style={{ borderColor: rId.primaryHex, color: rId.primaryHex }}
+                                    >
+                                      <span
+                                        className="inline-block w-2 h-2"
+                                        style={{ backgroundColor: rId.primaryHex }}
+                                      />
+                                      {rId.raceName} · {formatGemElementLabel(rId.nativeGemElement)}
+                                      {rId.isDualElement && rId.secondaryGemElement
+                                        ? `/${formatGemElementLabel(rId.secondaryGemElement)}`
+                                        : ''}{' '}
+                                      ({rId.auraName})
+                                    </span>
+                                  );
+                                })()}
                             </p>
                           </div>
 
@@ -2202,48 +2396,70 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                   </div>
                 )}
 
-                {/* 4-Axis Mendelian Probability Cards */}
+                {/* 4-Axis Mendelian Probability Cards + Bonded Royal Resonance */}
                 {sire && dam && geneticsReport && (
-                  <div className="grid grid-cols-4 gap-2 text-xs">
-                    <div className="p-2 dj-inset space-y-1">
-                      <span className="dj-header-label text-[10px] block">AXIS X · BODY</span>
-                      {geneticsReport.bodyOdds.slice(0, 3).map((o) => (
-                        <div key={o.id} className="flex justify-between tabular-nums">
-                          <span className="truncate">{o.label}</span>
-                          <strong className="text-[#FCE49C]">{o.pct}%</strong>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="p-2 dj-inset space-y-1">
-                      <span className="dj-header-label text-[10px] block">AXIS Y · ELEMENT</span>
-                      {geneticsReport.colorOdds.slice(0, 3).map((o) => (
-                        <div key={o.id} className="flex justify-between tabular-nums">
-                          <span className="truncate">{o.label}</span>
-                          <strong className="text-[#FCE49C]">{o.pct}%</strong>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="p-2 dj-inset space-y-1">
-                      <span className="dj-header-label text-[10px] block">AXIS Z · HEAD</span>
-                      {geneticsReport.headOdds.slice(0, 3).map((o) => (
-                        <div key={o.id} className="flex justify-between tabular-nums">
-                          <span className="truncate">
-                            {HEAD_CATALOG[o.id as DragonEntity['head']].breathShape}
-                          </span>
-                          <strong className="text-[#FCE49C]">{o.pct}%</strong>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="p-2 dj-inset space-y-1">
-                      <span className="dj-header-label text-[10px] block">AXIS W · WINGS</span>
-                      {geneticsReport.propulsionOdds.slice(0, 3).map((o) => (
-                        <div key={o.id} className="flex justify-between tabular-nums">
-                          <span className="truncate">
-                            {PROPULSION_CATALOG[o.id as DragonEntity['propulsion']].name}
-                          </span>
-                          <strong className="text-[#FCE49C]">{o.pct}%</strong>
-                        </div>
-                      ))}
+                  <div className="space-y-1.5">
+                    {geneticsReport.bondedRoyalResonance && (
+                      <div className="px-2.5 py-1 dj-plate-notched border-[#FCE49C] text-[11px] text-[#FCE49C] flex items-center justify-between">
+                        <span>
+                          ♛ BONDED ROYAL BLOODLINE RESONANCE:{' '}
+                          <strong>
+                            {[
+                              geneticsReport.bondedRoyalResonance.sireRoyalName
+                                ? `${geneticsReport.bondedRoyalResonance.sireRoyalName} (${geneticsReport.bondedRoyalResonance.sireRaceName} · ${geneticsReport.bondedRoyalResonance.sireElement})`
+                                : null,
+                              geneticsReport.bondedRoyalResonance.damRoyalName
+                                ? `${geneticsReport.bondedRoyalResonance.damRoyalName} (${geneticsReport.bondedRoyalResonance.damRaceName} · ${geneticsReport.bondedRoyalResonance.damElement})`
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' × ')}
+                          </strong>
+                        </span>
+                        <span className="text-[#E6C985]">+25% Elemental Locus Pull</span>
+                      </div>
+                    )}
+                    <div className="grid grid-cols-4 gap-2 text-xs">
+                      <div className="p-2 dj-inset space-y-1">
+                        <span className="dj-header-label text-[10px] block">AXIS X · BODY</span>
+                        {geneticsReport.bodyOdds.slice(0, 3).map((o) => (
+                          <div key={o.id} className="flex justify-between tabular-nums">
+                            <span className="truncate">{o.label}</span>
+                            <strong className="text-[#FCE49C]">{o.pct}%</strong>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="p-2 dj-inset space-y-1">
+                        <span className="dj-header-label text-[10px] block">AXIS Y · ELEMENT</span>
+                        {geneticsReport.colorOdds.slice(0, 3).map((o) => (
+                          <div key={o.id} className="flex justify-between tabular-nums">
+                            <span className="truncate">{o.label}</span>
+                            <strong className="text-[#FCE49C]">{o.pct}%</strong>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="p-2 dj-inset space-y-1">
+                        <span className="dj-header-label text-[10px] block">AXIS Z · HEAD</span>
+                        {geneticsReport.headOdds.slice(0, 3).map((o) => (
+                          <div key={o.id} className="flex justify-between tabular-nums">
+                            <span className="truncate">
+                              {HEAD_CATALOG[o.id as DragonEntity['head']].breathShape}
+                            </span>
+                            <strong className="text-[#FCE49C]">{o.pct}%</strong>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="p-2 dj-inset space-y-1">
+                        <span className="dj-header-label text-[10px] block">AXIS W · WINGS</span>
+                        {geneticsReport.propulsionOdds.slice(0, 3).map((o) => (
+                          <div key={o.id} className="flex justify-between tabular-nums">
+                            <span className="truncate">
+                              {PROPULSION_CATALOG[o.id as DragonEntity['propulsion']].name}
+                            </span>
+                            <strong className="text-[#FCE49C]">{o.pct}%</strong>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 )}
@@ -2386,41 +2602,58 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
              =============================================================== */}
           {activeTab === 'TAB_DYNASTY_FORGE_INVENTORY' && (
             <>
-              {/* UPPER-RIGHT: Royal Court 1:1 Bonding & Hostage Dungeon */}
+              {/* UPPER-RIGHT: Royal Court 1:1 Bonding, Marriage/Breeding & Hostage Dungeon */}
               <div className="dj-panel p-3.5 flex flex-col gap-2.5 shrink-0">
                 <div className="grid grid-cols-2 gap-3">
-                  {/* 1:1 Arcane Gem Bonding */}
+                  {/* 1:1 Arcane Gem Bonding + Royal Marriage & Breeding */}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between border-b border-[#3A3530] pb-1">
                       <span className="dj-header-label text-xs">
-                        1:1 ARCANE BONDING (GEM: {settlement.treasury.gems['GEM-07']})
+                        ROYAL COURT · BONDING &amp; DYNASTY (GEM: {settlement.treasury.gems['GEM-07']})
                       </span>
                     </div>
 
                     <div className="space-y-1.5 text-xs">
-                      <div className="flex flex-wrap gap-1">
+                      <div className="flex flex-wrap items-center gap-1">
                         <span className="text-[#9E927E] mr-1">Royal:</span>
                         {unbondedRoyals.length === 0 ? (
                           <span className="text-[#9E927E]">No unbonded adult royals</span>
                         ) : (
-                          unbondedRoyals.map((r) => (
-                            <button
-                              key={`bond-royal-${r.id}`}
-                              type="button"
-                              onClick={() => setBondRoyalId(r.id)}
-                              className={`px-2 py-0.5 dj-plate-notched cursor-pointer ${
-                                resolvedBondRoyal?.id === r.id
-                                  ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
-                                  : 'text-[#9E927E]'
-                              }`}
-                            >
-                              {r.name}
-                            </button>
-                          ))
+                          unbondedRoyals.map((r) => {
+                            const rId = resolveRoyalMatrixIdentity(
+                              r,
+                              r.loadout,
+                              r.originFactionId
+                            );
+                            const isSelected = resolvedBondRoyal?.id === r.id;
+                            return (
+                              <button
+                                key={`bond-royal-${r.id}`}
+                                type="button"
+                                onClick={() => setBondRoyalId(r.id)}
+                                style={
+                                  isSelected
+                                    ? { borderColor: rId.primaryHex, color: rId.primaryHex }
+                                    : undefined
+                                }
+                                className={`px-2 py-0.5 dj-plate-notched cursor-pointer inline-flex items-center gap-1 ${
+                                  isSelected ? 'font-bold' : 'text-[#9E927E]'
+                                }`}
+                              >
+                                <span
+                                  className="inline-block w-2 h-2 shrink-0"
+                                  style={{ backgroundColor: rId.primaryHex }}
+                                />
+                                <span>
+                                  {r.name} ({rId.raceName})
+                                </span>
+                              </button>
+                            );
+                          })
                         )}
                       </div>
 
-                      <div className="flex flex-wrap gap-1">
+                      <div className="flex flex-wrap items-center gap-1">
                         <span className="text-[#9E927E] mr-1">Mount:</span>
                         {unbondedDragons.length === 0 ? (
                           <span className="text-[#9E927E]">No unbonded mounts</span>
@@ -2442,26 +2675,62 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                         )}
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={
-                          !resolvedBondRoyal ||
-                          !resolvedBondDragon ||
-                          settlement.treasury.gems['GEM-07'] < 1
-                        }
-                        onClick={() =>
-                          resolvedBondRoyal &&
-                          resolvedBondDragon &&
-                          onBondRoyalToDragon(
-                            resolvedBondRoyal.id,
-                            resolvedBondDragon.id,
-                            'GEM-07'
-                          )
-                        }
-                        className="w-full dj-pennant-spear dj-pennant-sky text-xs"
-                      >
-                        <span>BOND ROYAL &amp; MOUNT (1 ARCANE GEM)</span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          disabled={
+                            !resolvedBondRoyal ||
+                            !resolvedBondDragon ||
+                            settlement.treasury.gems['GEM-07'] < 1
+                          }
+                          onClick={() =>
+                            resolvedBondRoyal &&
+                            resolvedBondDragon &&
+                            onBondRoyalToDragon(
+                              resolvedBondRoyal.id,
+                              resolvedBondDragon.id,
+                              'GEM-07'
+                            )
+                          }
+                          className="flex-1 dj-pennant-spear dj-pennant-sky text-[11px] !py-1"
+                        >
+                          <span>BOND 1:1 (1 ARCANE GEM)</span>
+                        </button>
+
+                        {unwedCourtRoyals.length >= 2 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onWedRoyals(
+                                unwedCourtRoyals[0].id,
+                                unwedCourtRoyals[1].id,
+                                false
+                              )
+                            }
+                            className="dj-pennant-spear dj-pennant-brass text-[11px] !py-1"
+                            title="Unite two unwed court royals into Monarchs (20px Aura) & Dual-Element Bloodline"
+                          >
+                            <span>WED COURT PAIR</span>
+                          </button>
+                        )}
+
+                        {weddedPair && onSireRoyalHeir && (
+                          <button
+                            type="button"
+                            disabled={
+                              settlement.royalCourt.length >= spec.maxRoyals ||
+                              settlement.treasury.silverCoins < 40
+                            }
+                            onClick={() =>
+                              onSireRoyalHeir(weddedPair[0].id, weddedPair[1].id)
+                            }
+                            className="dj-pennant-spear dj-pennant-brass text-[11px] !py-1"
+                            title="Splice Royal Heir inheriting parent Race & Dual-Element Bloodline"
+                          >
+                            <span>SIRE HEIR (40S)</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -2497,104 +2766,193 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                       </div>
                     ) : (
                       <div className="space-y-1.5 max-h-24 overflow-y-auto pr-1">
-                        {settlement.hostages.map((hostage) => (
-                          <div
-                            key={hostage.id}
-                            className="p-1.5 dj-plate-notched flex items-center justify-between gap-2 text-xs"
-                          >
-                            <span className="font-bold text-[#F4EDE0] truncate">
-                              {hostage.name}
-                            </span>
-                            <div className="flex items-center gap-1 shrink-0">
-                              {resolvedHostageFeedDragonId && (
+                        {settlement.hostages.map((hostage) => {
+                          const hId = resolveRoyalMatrixIdentity(
+                            hostage,
+                            hostage.loadout,
+                            hostage.originFactionId
+                          );
+                          const targetCourtSpouse =
+                            unwedCourtRoyals[0] ??
+                            resolvedBondRoyal ??
+                            settlement.royalCourt[0];
+                          return (
+                            <div
+                              key={hostage.id}
+                              className="p-1.5 dj-plate-notched flex items-center justify-between gap-2 text-xs"
+                              style={{ borderColor: hId.primaryHex }}
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span
+                                  className="inline-block w-2.5 h-2.5 shrink-0"
+                                  style={{ backgroundColor: hId.primaryHex }}
+                                  title={`${hId.raceName} · ${hId.nativeGemElement} · ${hId.auraName}`}
+                                />
+                                <div className="min-w-0">
+                                  <span className="font-bold text-[#F4EDE0] truncate block">
+                                    {hostage.name}
+                                  </span>
+                                  <span
+                                    className="text-[10px] font-bold block truncate"
+                                    style={{ color: hId.primaryHex }}
+                                  >
+                                    {hId.raceName} · {formatGemElementLabel(hId.nativeGemElement)} ·{' '}
+                                    {hId.auraName}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {resolvedHostageFeedDragonId && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onFeedHostageToDragon(
+                                        hostage.id,
+                                        resolvedHostageFeedDragonId
+                                      )
+                                    }
+                                    className="dj-pennant-spear dj-pennant-ember text-[10px] !py-0.5"
+                                  >
+                                    Feed (+{calculateRoyalFeastXp(hostage)} XP)
+                                  </button>
+                                )}
+                                {hostage.hasTiara && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onStripHostageRegalia(hostage.id)}
+                                    className="dj-pennant-spear dj-pennant-brass text-[10px] !py-0.5"
+                                  >
+                                    Strip (+5G)
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    onFeedHostageToDragon(
-                                      hostage.id,
-                                      resolvedHostageFeedDragonId
-                                    )
-                                  }
-                                  className="dj-pennant-spear dj-pennant-ember text-[10px] !py-0.5"
+                                  onClick={() => onRansomHostage(hostage.id)}
+                                  className="dj-pennant-spear dj-pennant-sky text-[10px] !py-0.5"
                                 >
-                                  Feed (+{calculateRoyalFeastXp(hostage)} XP)
+                                  Ransom (+120S)
                                 </button>
-                              )}
-                              {hostage.hasTiara && (
-                                <button
-                                  type="button"
-                                  onClick={() => onStripHostageRegalia(hostage.id)}
-                                  className="dj-pennant-spear dj-pennant-brass text-[10px] !py-0.5"
-                                >
-                                  Strip (+5G)
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => onRansomHostage(hostage.id)}
-                                className="dj-pennant-spear dj-pennant-sky text-[10px] !py-0.5"
-                              >
-                                Ransom (+120S)
-                              </button>
-                              {settlement.royalCourt.length > 0 && (
-                                <button
-                                  type="button"
-                                  disabled={settlement.treasury.silverCoins < 50}
-                                  onClick={() =>
-                                    onWedRoyals(settlement.royalCourt[0].id, hostage.id, true)
-                                  }
-                                  className="dj-pennant-spear dj-pennant-slate text-[10px] !py-0.5"
-                                >
-                                  Wed (50S)
-                                </button>
-                              )}
+                                {targetCourtSpouse && (
+                                  <button
+                                    type="button"
+                                    disabled={settlement.treasury.silverCoins < 50}
+                                    onClick={() =>
+                                      onWedRoyals(targetCourtSpouse.id, hostage.id, true)
+                                    }
+                                    className="dj-pennant-spear dj-pennant-slate text-[10px] !py-0.5"
+                                    title={`Force-wed captive ${hostage.name} (${hId.raceName}, ${hId.nativeGemElement}) to ${targetCourtSpouse.name}`}
+                                  >
+                                    Wed (50S)
+                                  </button>
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
                 </div>
               </div>
 
-              {/* LOWER-RIGHT: Draconic Metallurgy Armory & Hoard Vault (Zero <select>) */}
+              {/* LOWER-RIGHT: Draconic Metallurgy Armory & Hoard Vault (Zero <select>, Unhelmeted View) */}
               <div className="dj-panel p-3.5 flex-1 flex flex-col justify-between min-h-0 overflow-hidden">
                 <div className="space-y-2 overflow-y-auto pr-1">
-                  {/* Recipient Selector Plates */}
-                  <div className="flex items-center justify-between gap-2 border-b border-[#3A3530] pb-1.5">
-                    <span className="dj-header-label text-xs">DRACONIC ARMORY &amp; RELIC FORGE</span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setForgeRecipientId('KNIGHT')}
-                        className={`px-2 py-0.5 text-xs dj-plate-notched cursor-pointer ${
-                          forgeRecipientId === 'KNIGHT'
-                            ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
-                            : 'text-[#9E927E]'
-                        }`}
+                  {/* Recipient Selector Plates with True Elemental Bloodline Colors */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#3A3530] pb-1.5">
+                    <div className="flex items-center gap-2">
+                      <span className="dj-header-label text-xs">
+                        DRACONIC ARMORY &amp; RELIC FORGE
+                      </span>
+                      <span
+                        className="px-2 py-0.5 text-[10px] dj-plate-notched font-bold inline-flex items-center gap-1"
+                        style={{
+                          borderColor: activeForgeRecipientIdentity.primaryHex,
+                          color: activeForgeRecipientIdentity.primaryHex,
+                        }}
                       >
-                        {playerFaction.knight.name}
-                      </button>
-                      {settlement.royalCourt
-                        .filter((r) => r.rank !== 'BIO-02')
-                        .map((r) => (
+                        <span
+                          className="inline-block w-2 h-2"
+                          style={{ backgroundColor: activeForgeRecipientIdentity.primaryHex }}
+                        />
+                        {activeForgeRecipientIdentity.raceName} ·{' '}
+                        {activeForgeRecipientIdentity.auraName} (
+                        {activeForgeRecipientIdentity.feudalRank === FeudalRank.MONARCH
+                          ? 'Monarch 20px'
+                          : 'Royal 14px'}
+                        )
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {(() => {
+                        const kId = resolveRoyalMatrixIdentity(
+                          playerFaction.knight,
+                          playerFaction.knight.loadout,
+                          playerFaction.id
+                        );
+                        const isKnightSel = forgeRecipientId === 'KNIGHT';
+                        return (
                           <button
-                            key={`rec-${r.id}`}
                             type="button"
-                            onClick={() => setForgeRecipientId(r.id)}
-                            className={`px-2 py-0.5 text-xs dj-plate-notched cursor-pointer ${
-                              forgeRecipientId === r.id
-                                ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
-                                : 'text-[#9E927E]'
+                            onClick={() => setForgeRecipientId('KNIGHT')}
+                            style={
+                              isKnightSel
+                                ? { borderColor: kId.primaryHex, color: kId.primaryHex }
+                                : undefined
+                            }
+                            className={`px-2 py-0.5 text-xs dj-plate-notched cursor-pointer inline-flex items-center gap-1 ${
+                              isKnightSel ? 'font-bold' : 'text-[#9E927E]'
                             }`}
                           >
-                            {r.name}
+                            <span
+                              className="inline-block w-2 h-2 shrink-0"
+                              style={{ backgroundColor: kId.primaryHex }}
+                            />
+                            {playerFaction.knight.name} ({kId.raceName})
                           </button>
-                        ))}
+                        );
+                      })()}
+                      {settlement.royalCourt
+                        .filter((r) => r.rank !== 'BIO-02')
+                        .map((r) => {
+                          const rId = resolveRoyalMatrixIdentity(
+                            r,
+                            r.loadout,
+                            r.originFactionId
+                          );
+                          const isSel = forgeRecipientId === r.id;
+                          return (
+                            <button
+                              key={`rec-${r.id}`}
+                              type="button"
+                              onClick={() => setForgeRecipientId(r.id)}
+                              style={
+                                isSel
+                                  ? { borderColor: rId.primaryHex, color: rId.primaryHex }
+                                  : undefined
+                              }
+                              className={`px-2 py-0.5 text-xs dj-plate-notched cursor-pointer inline-flex items-center gap-1 ${
+                                isSel ? 'font-bold' : 'text-[#9E927E]'
+                              }`}
+                            >
+                              <span
+                                className="inline-block w-2 h-2 shrink-0"
+                                style={{ backgroundColor: rId.primaryHex }}
+                              />
+                              {rId.isDualElement && rId.secondaryHex && (
+                                <span
+                                  className="inline-block w-2 h-2 shrink-0"
+                                  style={{ backgroundColor: rId.secondaryHex }}
+                                />
+                              )}
+                              {r.name} ({rId.raceName})
+                            </button>
+                          );
+                        })}
                     </div>
                   </div>
 
-                  {/* Right-Hand Weapon & Armour Forge Row */}
+                  {/* Right-Hand Weapon & Armour Forge Row (Helmets removed in menu view for clear Race & Colour visibility) */}
                   <div className="p-2 dj-panel-iron space-y-1.5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-1">
                       <div className="flex flex-wrap items-center gap-1">
@@ -2661,26 +3019,6 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                         ))}
                       </div>
 
-                      <div className="flex items-center gap-1">
-                        <span className="text-[#9E927E] mr-1">Helm:</span>
-                        {Object.values(HELMET_CATALOG)
-                          .filter((h) => !h.isCrown)
-                          .map((h) => (
-                            <button
-                              key={h.id}
-                              type="button"
-                              onClick={() => setForgeHelmet(h.id)}
-                              className={`px-1.5 py-0.5 dj-plate-notched cursor-pointer ${
-                                forgeHelmet === h.id
-                                  ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
-                                  : 'text-[#9E927E]'
-                              }`}
-                            >
-                              {h.name}
-                            </button>
-                          ))}
-                      </div>
-
                       <button
                         type="button"
                         onClick={() => {
@@ -2696,7 +3034,7 @@ export const LairDashboard: React.FC<LairDashboardProps> = ({
                         }}
                         className="dj-pennant-spear dj-pennant-brass text-[11px] !py-1"
                       >
-                        Forge Right-Hand ({getMaterialStock(forgeRightMaterial).count}{' '}
+                        Forge Weapon &amp; Armour ({getMaterialStock(forgeRightMaterial).count}{' '}
                         {getMaterialStock(forgeRightMaterial).label})
                       </button>
                     </div>

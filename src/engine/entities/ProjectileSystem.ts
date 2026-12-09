@@ -33,6 +33,8 @@ export interface BallisticProjectile {
   gravity: number;
   tipMaterial: number;
   shaftMaterial: number;
+  /** Optional elemental sand trail spawned behind Runed Weapons */
+  trailMaterialId?: number;
   lengthPx: number;
   damage: number;
   active: boolean;
@@ -100,6 +102,7 @@ export class ProjectileSystem {
       gravity: partial.gravity ?? 0.08,
       tipMaterial: partial.tipMaterial ?? CellMat.GearSilver,
       shaftMaterial: partial.shaftMaterial ?? CellMat.TimberBough,
+      trailMaterialId: partial.trailMaterialId,
       lengthPx: Math.max(2, partial.lengthPx ?? 5),
       damage: partial.damage ?? 18,
       active: true,
@@ -196,7 +199,27 @@ export class ProjectileSystem {
       }
 
       if (!collided) {
-        p.x = ((nextX % activeWrapWidth) + activeWrapWidth) % activeWrapWidth;
+        if (
+          p.trailMaterialId !== undefined &&
+          p.trailMaterialId !== CellMat.Empty
+        ) {
+          for (let r = 0; r < rayPoints.length - 1; r++) {
+            const pt = rayPoints[r];
+            if (world.getCell(pt.x, pt.y) === CellMat.Empty) {
+              world.spawnCell(
+                pt.x,
+                pt.y,
+                p.trailMaterialId,
+                -p.vx * 0.15,
+                -p.vy * 0.15
+              );
+            }
+          }
+        }
+        p.x =
+          world.scrollMode === 'BOUNDED_DUEL'
+            ? Math.max(0, Math.min(world.viewWidth - 1, nextX))
+            : ((nextX % activeWrapWidth) + activeWrapWidth) % activeWrapWidth;
         p.y = nextY;
         this.stampProjectileInFlight(world, p);
       }

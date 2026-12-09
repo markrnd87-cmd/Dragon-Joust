@@ -12,6 +12,11 @@ import {
   MONSTER_CATALOG,
 } from './catalogs';
 import {
+  FantasyRace,
+  gemElementToElementType,
+  inferRaceFromFactionOrId,
+} from '../engine/entities/RoyalMatrixAndAuras';
+import {
   buildDynamicPlanarGarrison,
   calculateCastleWeeklyTax,
   calculateDragonMaxHp,
@@ -25,6 +30,7 @@ import {
   resolveDeterministicAutoBattle,
   resolveDragonPermadeathBoneDrop,
   severBondOnDragonDeath,
+  spliceRoyalOffspring,
 } from './rules';
 import { createBiomeEggPoiConfig } from './eggStealing';
 import { runSymmetricalNpcTurns } from './npcCampaignAi';
@@ -317,6 +323,11 @@ export function createInitialWorldState(seed = 20261202): WorldState {
     isGovernor: true,
     woundedTurns: 0,
     hasTiara: true,
+    race: FantasyRace.ELF,
+    nativeElement: 'Lightning',
+    secondaryElement: 'Frost',
+    attunedElementsMask:
+      gemElementToElementType('Lightning') | gemElementToElementType('Frost'),
     loadout: makeDefaultLoadout({
       helmet: 'H-03',
       helmetMaterial: 'MAT-02',
@@ -345,6 +356,11 @@ export function createInitialWorldState(seed = 20261202): WorldState {
     isGovernor: false,
     woundedTurns: 0,
     hasTiara: true,
+    race: FantasyRace.HUMAN,
+    nativeElement: 'Frost',
+    secondaryElement: 'Lightning',
+    attunedElementsMask:
+      gemElementToElementType('Frost') | gemElementToElementType('Lightning'),
     loadout: makeDefaultLoadout({
       helmet: 'H-02',
       armour: 'A-02',
@@ -352,6 +368,16 @@ export function createInitialWorldState(seed = 20261202): WorldState {
       leftHandForm: 'LH-04',
       leftHandElement: 'Frost',
     }),
+  };
+
+  const CASTLE_KEY_TO_RACE: Record<string, FantasyRace> = {
+    heartland: FantasyRace.HUMAN,
+    east: FantasyRace.BIRDMAN,
+    south: FantasyRace.ELF,
+    west: FantasyRace.PTERODACTYL_MAN,
+    north: FantasyRace.DWARF,
+    heaven: FantasyRace.DOGMAN,
+    hell: FantasyRace.ORC,
   };
 
   const createCastleRoyalFamily = (opts: {
@@ -363,11 +389,18 @@ export function createInitialWorldState(seed = 20261202): WorldState {
     princessName: string;
     element: GemElement;
     material: MaterialSlotId;
+    race?: FantasyRace;
   }): RoyalPerson[] => {
     const kingId = `royal-${opts.castleKey}-king`;
     const queenId = `royal-${opts.castleKey}-queen`;
     const princeId = `royal-${opts.castleKey}-prince`;
     const princessId = `royal-${opts.castleKey}-princess`;
+    const familyRace =
+      opts.race ??
+      CASTLE_KEY_TO_RACE[opts.castleKey] ??
+      inferRaceFromFactionOrId(opts.factionId, opts.castleKey);
+    const elemMask = gemElementToElementType(opts.element);
+
     return [
       {
         id: kingId,
@@ -384,6 +417,9 @@ export function createInitialWorldState(seed = 20261202): WorldState {
         isGovernor: true,
         woundedTurns: 0,
         hasTiara: true,
+        race: familyRace,
+        nativeElement: opts.element,
+        attunedElementsMask: elemMask,
         loadout: makeDefaultLoadout({
           helmet: 'H-REG-01',
           helmetMaterial: opts.material,
@@ -411,6 +447,9 @@ export function createInitialWorldState(seed = 20261202): WorldState {
         isGovernor: false,
         woundedTurns: 0,
         hasTiara: true,
+        race: familyRace,
+        nativeElement: opts.element,
+        attunedElementsMask: elemMask,
         loadout: makeDefaultLoadout({
           helmet: 'H-REG-01',
           helmetMaterial: opts.material,
@@ -438,6 +477,9 @@ export function createInitialWorldState(seed = 20261202): WorldState {
         isGovernor: false,
         woundedTurns: 0,
         hasTiara: true,
+        race: familyRace,
+        nativeElement: opts.element,
+        attunedElementsMask: elemMask,
         loadout: makeDefaultLoadout({
           helmet: 'H-REG-01',
           helmetMaterial: opts.material,
@@ -465,6 +507,9 @@ export function createInitialWorldState(seed = 20261202): WorldState {
         isGovernor: false,
         woundedTurns: 0,
         hasTiara: true,
+        race: familyRace,
+        nativeElement: opts.element,
+        attunedElementsMask: elemMask,
         loadout: makeDefaultLoadout({
           helmet: 'H-REG-01',
           helmetMaterial: opts.material,
@@ -519,7 +564,13 @@ export function createInitialWorldState(seed = 20261202): WorldState {
           isGovernor: false,
           woundedTurns: 0,
           hasTiara: true,
-          loadout: makeDefaultLoadout({ helmet: 'H-REG-01' }),
+          race: FantasyRace.MINOTAUR,
+          nativeElement: 'Holy',
+          attunedElementsMask: gemElementToElementType('Holy'),
+          loadout: makeDefaultLoadout({
+            helmet: 'H-REG-01',
+            leftHandElement: 'Holy',
+          }),
         },
       ],
       royalCourt: [playerPrincess, playerPrince],
@@ -1653,29 +1704,23 @@ export function advanceWorldTurn(state: WorldState): WorldState {
       }
 
       // Weekly Royal Child Birth Roll (Section 8.1: 25% Castle / 15% Lair for wedded pair)
-      const hasWeddedPair = court.some((r) => r.spouseId && court.some((s) => s.id === r.spouseId));
+      const parentA = court.find((r) => r.spouseId && court.some((s) => s.id === r.spouseId));
+      const parentB = parentA ? court.find((s) => s.id === parentA.spouseId) : undefined;
       const birthChance = spec.isCastle ? 0.25 : 0.15;
-      if (hasWeddedPair && court.length < spec.maxRoyals && rng() < birthChance) {
-        const gender = rng() < 0.5 ? 'M' : 'F';
-        const child: RoyalPerson = {
-          id: `royal-child-${nextDay}-${Math.floor(rng() * 1000)}`,
-          name: gender === 'M' ? 'Royal Child Edmund' : 'Royal Child Helena',
-          gender,
-          rank: 'BIO-02',
-          originFactionId: settlement.ownerFactionId,
-          currentFactionId: settlement.ownerFactionId,
-          isForceWed: false,
-          isHostage: false,
-          maturationDaysRemaining: 14,
-          spouseId: null,
-          bondedDragonId: null,
-          isGovernor: false,
-          woundedTurns: 0,
-          hasTiara: true,
-          loadout: makeDefaultLoadout({ helmet: 'H-REG-01' }),
-        };
+      if (parentA && parentB && court.length < spec.maxRoyals && rng() < birthChance) {
+        const child = spliceRoyalOffspring(
+          parentA,
+          parentB,
+          settlement.ownerFactionId,
+          nextDay,
+          rng
+        );
         court.push(child);
-        logs.push(`Week ${nextWeek} Dynasty: A Royal Child (${child.name}) was born in ${settlement.name}!`);
+        logs.push(
+          `Week ${nextWeek} Dynasty: ${child.name} (${child.nativeElement}${
+            child.secondaryElement ? `/${child.secondaryElement}` : ''
+          } bloodline) was born to ${parentA.name} & ${parentB.name} in ${settlement.name}!`
+        );
       }
     }
 

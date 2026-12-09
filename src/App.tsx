@@ -38,9 +38,12 @@ import {
   resolveDeterministicAutoBattle,
   severBondOnDragonDeath,
   spliceDragonGenetics,
+  spliceRoyalOffspring,
   transformRemainsToPlanarDragon,
   validateBreedingAttempt,
+  wedRoyals,
 } from './game/rules';
+import { FANTASY_RACE_SPECS, FantasyRace } from './engine/entities/RoyalMatrixAndAuras';
 import { calculateRoyalFeastXp } from './game/resourceSprites';
 import {
   ArmourSlotId,
@@ -1430,29 +1433,32 @@ export default function App() {
     royalBId: string,
     isForcedHostageWedding: boolean
   ) => {
-    setWorld((prev) => ({
-      ...prev,
-      settlements: prev.settlements.map((s) => {
+    setWorld((prev) => {
+      const wedLogs: string[] = [];
+      const nextSettlements = prev.settlements.map((s) => {
         if (s.id !== activeSettlement.id) return s;
+        const courtRoyalA = s.royalCourt.find((r) => r.id === royalAId) ?? s.royalCourt[0];
+        if (!courtRoyalA) return s;
+
         if (isForcedHostageWedding) {
           const hostage = s.hostages.find((h) => h.id === royalBId);
-          if (!hostage) return s;
-          const convertedRoyal = {
-            ...hostage,
-            currentFactionId: 'PLAYER' as const,
-            isHostage: false,
-            isForceWed: true, // P9: Eligible for Recapture Reversion if recaptured
-            rank: 'BIO-04' as const,
-            spouseId: royalAId,
-          };
+          if (!hostage || s.treasury.silverCoins < 50) return s;
+          const { updatedRoyalA: updatedA, updatedRoyalB: updatedB } = wedRoyals(
+            courtRoyalA,
+            hostage,
+            true
+          );
+          const raceA = FANTASY_RACE_SPECS[(updatedA.race ?? 0) as FantasyRace]?.name ?? 'Human';
+          const raceB = FANTASY_RACE_SPECS[(updatedB.race ?? 0) as FantasyRace]?.name ?? 'Human';
+          wedLogs.push(
+            `Day ${prev.day} Royal Dynasty: Forced Hostage Union — ${updatedA.name} (${raceA}, ${updatedA.nativeElement ?? 'Fire'}${updatedA.secondaryElement ? `/${updatedA.secondaryElement}` : ''}) wed captive ${updatedB.name} (${raceB}, ${updatedB.nativeElement ?? 'Fire'}${updatedB.secondaryElement ? `/${updatedB.secondaryElement}` : ''})! Both ascended to Monarchs (20px Aura).`
+          );
           return {
             ...s,
             hostages: s.hostages.filter((h) => h.id !== royalBId),
             royalCourt: [
-              ...s.royalCourt.map((r) =>
-                r.id === royalAId ? { ...r, rank: 'BIO-04' as const, spouseId: royalBId } : r
-              ),
-              convertedRoyal,
+              ...s.royalCourt.map((r) => (r.id === courtRoyalA.id ? updatedA : r)),
+              updatedB,
             ],
             treasury: {
               ...s.treasury,
@@ -1460,9 +1466,80 @@ export default function App() {
             },
           };
         }
-        return s;
-      }),
-    }));
+
+        // Court Marriage between two unwed court royals
+        const courtRoyalB = s.royalCourt.find((r) => r.id === royalBId);
+        if (!courtRoyalB || courtRoyalA.id === courtRoyalB.id) return s;
+        const { updatedRoyalA: updatedA, updatedRoyalB: updatedB } = wedRoyals(
+          courtRoyalA,
+          courtRoyalB,
+          false
+        );
+        const raceA = FANTASY_RACE_SPECS[(updatedA.race ?? 0) as FantasyRace]?.name ?? 'Human';
+        const raceB = FANTASY_RACE_SPECS[(updatedB.race ?? 0) as FantasyRace]?.name ?? 'Human';
+        wedLogs.push(
+          `Day ${prev.day} Royal Dynasty: Court Union — ${updatedA.name} (${raceA}) & ${updatedB.name} (${raceB}) united their bloodlines (${updatedA.nativeElement ?? 'Fire'}${updatedA.secondaryElement ? ` + ${updatedA.secondaryElement}` : ''}) and ascended to Monarchs!`
+        );
+        return {
+          ...s,
+          royalCourt: s.royalCourt.map((r) =>
+            r.id === updatedA.id ? updatedA : r.id === updatedB.id ? updatedB : r
+          ),
+        };
+      });
+
+      return {
+        ...prev,
+        settlements: nextSettlements,
+        combatLog: wedLogs.length > 0 ? [...wedLogs, ...prev.combatLog] : prev.combatLog,
+      };
+    });
+  };
+
+  const handleSireRoyalHeir = (parentAId: string, parentBId: string) => {
+    setWorld((prev) => {
+      const heirLogs: string[] = [];
+      const nextSettlements = prev.settlements.map((s) => {
+        if (s.id !== activeSettlement.id) return s;
+        const spec = LAIR_ARCHETYPE_CATALOG[s.archetypeId];
+        if (s.royalCourt.length >= spec.maxRoyals || s.treasury.silverCoins < 40) return s;
+        const parentA = s.royalCourt.find((r) => r.id === parentAId);
+        const parentB = s.royalCourt.find((r) => r.id === parentBId);
+        if (!parentA || !parentB || parentA.id === parentB.id) return s;
+
+        const rng = createDeterministicRng(
+          prev.seed + prev.day * 613 + s.royalCourt.length * 101 + s.id.length * 29
+        );
+        const child = spliceRoyalOffspring(
+          parentA,
+          parentB,
+          s.ownerFactionId === 'NEUTRAL' ? 'PLAYER' : s.ownerFactionId,
+          prev.day,
+          rng
+        );
+        const childRace =
+          FANTASY_RACE_SPECS[(child.race ?? 0) as FantasyRace]?.name ?? 'Human';
+        const childAura =
+          FANTASY_RACE_SPECS[(child.race ?? 0) as FantasyRace]?.auraName ?? 'Sovereign Ward';
+        heirLogs.push(
+          `Day ${prev.day} Royal Nursery: ${parentA.name} & ${parentB.name} sired ${child.name} (${childRace} · ${child.nativeElement}${child.secondaryElement ? `/${child.secondaryElement} Dual-Bloodline` : ''} · ${childAura})!`
+        );
+        return {
+          ...s,
+          royalCourt: [...s.royalCourt, child],
+          treasury: {
+            ...s.treasury,
+            silverCoins: s.treasury.silverCoins - 40,
+          },
+        };
+      });
+
+      return {
+        ...prev,
+        settlements: nextSettlements,
+        combatLog: heirLogs.length > 0 ? [...heirLogs, ...prev.combatLog] : prev.combatLog,
+      };
+    });
   };
 
   const handleStripHostageRegalia = (hostageId: string) => {
@@ -1835,6 +1912,7 @@ export default function App() {
           onAssembleScratchSkeleton={handleAssembleScratchSkeleton}
           onBondRoyalToDragon={handleBondRoyalToDragon}
           onWedRoyals={handleWedRoyals}
+          onSireRoyalHeir={handleSireRoyalHeir}
           onStripHostageRegalia={handleStripHostageRegalia}
           onRansomHostage={handleRansomHostage}
           onFeedHostageToDragon={handleFeedHostageToDragon}

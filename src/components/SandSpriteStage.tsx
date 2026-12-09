@@ -44,6 +44,13 @@ import {
   drawModularDragonAndRider,
   drawModularMonster,
 } from '../game/renderSprites';
+import {
+  FantasyRace,
+  resolveRoyalMatrixIdentity,
+  UNHELMETED_RACIAL_HEAD_MASKS_6X5,
+  UNIVERSAL_HUMANOID_BODY_6X8,
+} from '../engine/entities/RoyalMatrixAndAuras';
+import { gemElementToDragonColor } from '../game/rules';
 import { stampResourcePickupSprite } from '../game/resourceSprites';
 import {
   CargoItem,
@@ -86,6 +93,14 @@ export interface BreedingGeneticsReport {
     gemCatalystPct: number;
     dormantAwakenPct: number;
   };
+  bondedRoyalResonance?: {
+    sireRoyalName?: string;
+    sireRaceName?: string;
+    sireElement?: string;
+    damRoyalName?: string;
+    damRaceName?: string;
+    damElement?: string;
+  };
   incubationTurns: number;
 }
 
@@ -98,7 +113,9 @@ export function computeBreedingGeneticsOdds(
   dam: DragonEntity,
   archetypeId: string,
   cardinalRealm: string,
-  incubationBonus: number
+  incubationBonus: number,
+  sireRoyal?: RoyalPerson | null,
+  damRoyal?: RoyalPerson | null
 ): BreedingGeneticsReport {
   const isNobleLair = archetypeId === 'LAIR-06';
 
@@ -159,7 +176,13 @@ export function computeBreedingGeneticsOdds(
   const gemCatalystColor = catalystGem ? GEM_CATALOG[catalystGem].colorLink : null;
   const remainAfterSpecial = Math.max(0, 100 - metalDragonPct - starVoidPct - tigerStripePct);
   const gemCatalystPct = gemCatalystColor ? Math.round(remainAfterSpecial * 0.4) : 0;
-  const mendelianPool = Math.max(0, remainAfterSpecial - gemCatalystPct);
+
+  const sireRoyalId = sireRoyal ? resolveRoyalMatrixIdentity(sireRoyal) : null;
+  const damRoyalId = damRoyal ? resolveRoyalMatrixIdentity(damRoyal) : null;
+  const hasRoyalResonance = Boolean(sireRoyalId || damRoyalId);
+  const remainAfterGem = Math.max(0, remainAfterSpecial - gemCatalystPct);
+  const royalResonancePct = hasRoyalResonance ? Math.round(remainAfterGem * 0.25) : 0;
+  const mendelianPool = Math.max(0, remainAfterGem - royalResonancePct);
 
   const colorMap = new Map<string, { pct: number; note?: string }>();
   if (metalDragonPct > 0) addPct(colorMap, 'Y-M03', metalDragonPct, 'Dual Ingot Catalyst');
@@ -174,6 +197,36 @@ export function computeBreedingGeneticsOdds(
   }
   if (gemCatalystColor && gemCatalystPct > 0) {
     addPct(colorMap, gemCatalystColor, gemCatalystPct, 'Digested Gem Catalyst');
+  }
+  if (hasRoyalResonance && royalResonancePct > 0) {
+    if (sireRoyalId && damRoyalId) {
+      addPct(
+        colorMap,
+        gemElementToDragonColor(sireRoyalId.nativeGemElement),
+        royalResonancePct * 0.5,
+        `${sireRoyal?.name} (${sireRoyalId.raceName} ${sireRoyalId.nativeGemElement})`
+      );
+      addPct(
+        colorMap,
+        gemElementToDragonColor(damRoyalId.nativeGemElement),
+        royalResonancePct * 0.5,
+        `${damRoyal?.name} (${damRoyalId.raceName} ${damRoyalId.nativeGemElement})`
+      );
+    } else if (sireRoyalId) {
+      addPct(
+        colorMap,
+        gemElementToDragonColor(sireRoyalId.nativeGemElement),
+        royalResonancePct,
+        `${sireRoyal?.name} (${sireRoyalId.raceName} ${sireRoyalId.nativeGemElement})`
+      );
+    } else if (damRoyalId) {
+      addPct(
+        colorMap,
+        gemElementToDragonColor(damRoyalId.nativeGemElement),
+        royalResonancePct,
+        `${damRoyal?.name} (${damRoyalId.raceName} ${damRoyalId.nativeGemElement})`
+      );
+    }
   }
   addPct(colorMap, sire.color, mendelianPool * 0.45, 'Sire Active');
   addPct(colorMap, dam.color, mendelianPool * 0.45, 'Dam Active');
@@ -234,6 +287,16 @@ export function computeBreedingGeneticsOdds(
       gemCatalystPct,
       dormantAwakenPct,
     },
+    bondedRoyalResonance: hasRoyalResonance
+      ? {
+          sireRoyalName: sireRoyal?.name,
+          sireRaceName: sireRoyalId?.raceName,
+          sireElement: sireRoyalId?.nativeGemElement,
+          damRoyalName: damRoyal?.name,
+          damRaceName: damRoyalId?.raceName,
+          damElement: damRoyalId?.nativeGemElement,
+        }
+      : undefined,
     incubationTurns: Math.max(1, 4 - incubationBonus),
   };
 }
@@ -245,6 +308,8 @@ export function computeBreedingGeneticsOdds(
 export interface SandDragonSpriteStageProps {
   dragon: DragonEntity;
   loadout?: RiderLoadout | null;
+  royal?: RoyalPerson | null;
+  hideHelmet?: boolean;
   width?: number;
   height?: number;
   showBreathFx?: boolean;
@@ -255,6 +320,8 @@ export interface SandDragonSpriteStageProps {
 export const SandDragonSpriteStage: React.FC<SandDragonSpriteStageProps> = ({
   dragon,
   loadout = null,
+  royal = null,
+  hideHelmet = true,
   width = 160,
   height = 96,
   showBreathFx = true,
@@ -416,6 +483,8 @@ export const SandDragonSpriteStage: React.FC<SandDragonSpriteStageProps> = ({
         serpentineHistory: isNoble ? serp : undefined,
         clawSlashPhase: previewClawSlash,
         stingerStrikePhase: previewStingerStrike,
+        hideHelmet,
+        riderRoyal: royal,
       });
 
       animId = requestAnimationFrame(tick);
@@ -423,7 +492,7 @@ export const SandDragonSpriteStage: React.FC<SandDragonSpriteStageProps> = ({
 
     animId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(animId);
-  }, [dragon, facing, height, loadout, showBreathFx, width]);
+  }, [dragon, facing, height, hideHelmet, loadout, royal, showBreathFx, width]);
 
   return <canvas ref={canvasRef} width={width} height={height} className={className} />;
 };
@@ -848,10 +917,12 @@ export const SandRoyalPortraitStage: React.FC<SandRoyalPortraitStageProps> = ({
     const fxImg = fxCtx ? fxCtx.createImageData(fxW, fxH) : null;
     const sand = new WorkbookSandMatrix(fxW, fxH, 905);
 
-    const relicElement = loadout.leftHandElement;
+    const identity = resolveRoyalMatrixIdentity(royal, loadout);
+    const relicElement = identity.nativeGemElement;
     const relicPalette = getGemElementPalette(relicElement);
     const relicHex =
-      Object.values(GEM_CATALOG).find((g) => g.element === relicElement)?.hex ?? '#38bdf8';
+      Object.values(GEM_CATALOG).find((g) => g.element === relicElement)?.hex ??
+      identity.primaryHex;
     const fxId = isHostage
       ? 'shadow/hex-sigil'
       : LEFT_HAND_PIXELFX[loadout.leftHandForm];
@@ -881,25 +952,8 @@ export const SandRoyalPortraitStage: React.FC<SandRoyalPortraitStageProps> = ({
 
       sand.clearTransientSpriteMasks();
       const cx = Math.round(fxW * 0.5);
-      const cy = Math.round(fxH * 0.62);
+      const cy = Math.round(fxH * 0.64);
 
-      // Material colors for armour & weapon
-      const matHex =
-        loadout.armourMaterial === 'MAT-01'
-          ? '#d97706'
-          : loadout.armourMaterial === 'MAT-03'
-          ? '#facc15'
-          : loadout.armourMaterial === 'MAT-04'
-          ? '#e7e5e4'
-          : '#cbd5e1';
-      const darkMatHex =
-        loadout.armourMaterial === 'MAT-01'
-          ? '#78350f'
-          : loadout.armourMaterial === 'MAT-03'
-          ? '#854d0e'
-          : loadout.armourMaterial === 'MAT-04'
-          ? '#78716c'
-          : '#475569';
       const wepHex =
         loadout.weaponMaterial === 'MAT-01'
           ? '#f59e0b'
@@ -912,57 +966,87 @@ export const SandRoyalPortraitStage: React.FC<SandRoyalPortraitStageProps> = ({
       const headOffset = [0, -10 + Math.sin(t * 3) * 0.6];
       const handROffset = [10, -5 + Math.cos(t * 3.5) * 1.4];
 
-      const matCol = hex(matHex) >>> 0;
-      const darkCol = hex(darkMatHex) >>> 0;
-      const capeCol = hex(bannerHex) >>> 0;
+      // 8×Element Royal Matrix 4-Tone Elemental Ramp (NO HELMETS in menu view so race & elemental color are 100% clear)
+      const outlineCol = hex(identity.outlineHex) >>> 0;
+      const primaryCol = hex(identity.primaryHex) >>> 0;
+      const midtoneCol = hex(identity.midtoneHex) >>> 0;
+      const crownHighlightCol = hex(identity.crownHex) >>> 0;
+      const secondaryCol = hex(identity.secondaryHex ?? bannerHex) >>> 0;
       const goldCol = hex('#facc15') >>> 0;
       const wepCol = hex(wepHex) >>> 0;
 
-      // Flowing heraldic cape behind rider
-      for (let dy = -4; dy <= 6; dy++) {
+      // 1. Flowing elemental heraldic cape behind rider (primary elemental color with secondary bloodline/banner trim)
+      for (let dy = -5; dy <= 7; dy++) {
         const wave = Math.round(Math.sin(t * 4 + dy * 0.5) * 1.5);
-        for (let dx = -6; dx <= -2; dx++) {
+        for (let dx = -7; dx <= -2; dx++) {
+          const isTrim = dx === -7 || dy === 7;
           sand.stampSpritePixel(
             cx + dx + wave,
             cy + dy,
             CellMat.GearSilver,
-            capeCol,
+            isTrim ? secondaryCol : primaryCol,
             CELL_OWNER_PLAYER
           );
         }
       }
 
-      // Armoured torso & shoulders
-      for (let dy = -6; dy <= 2; dy++) {
-        for (let dx = -4; dx <= 4; dx++) {
-          const isRim = Math.abs(dx) === 4 || dy === -6;
-          sand.stampSpritePixel(
-            cx + dx,
-            cy + dy,
-            CellMat.GearSilver,
-            isRim ? darkCol : matCol,
-            CELL_OWNER_PLAYER
-          );
+      // 2. Universal 6×8 Humanoid Body (upscaled 2× horizontal, 1.5× vertical for crisp portrait proportions)
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 6; c++) {
+          const val = UNIVERSAL_HUMANOID_BODY_6X8[r * 6 + c];
+          if (val === 0) continue;
+          const bCol =
+            val === 1
+              ? outlineCol
+              : val === 2
+              ? identity.secondaryHex && (r === 1 || r === 4)
+                ? secondaryCol
+                : primaryCol
+              : val === 3
+              ? midtoneCol
+              : crownHighlightCol;
+          const px0 = cx + (c - 3) * 2;
+          const py0 = cy - 6 + Math.round(r * 1.5);
+          sand.stampSpritePixel(px0, py0, CellMat.GearSilver, bCol, CELL_OWNER_PLAYER);
+          sand.stampSpritePixel(px0 + 1, py0, CellMat.GearSilver, bCol, CELL_OWNER_PLAYER);
         }
       }
 
-      // Head & Helmet / Crown / Tiara
+      // 3. Unhelmeted 6×5 Racial Head Mask (upscaled 2× so race silhouette & elemental colors are crystal clear!)
       const hx = cx + Math.round(headOffset[0]);
       const hy = cy + Math.round(headOffset[1]);
-      for (let dy = -3; dy <= 2; dy++) {
-        for (let dx = -3; dx <= 3; dx++) {
-          const isVisor = dy === 0 && dx >= 0;
-          sand.stampSpritePixel(
-            hx + dx,
-            hy + dy,
-            CellMat.GearGold,
-            isVisor ? hex('#0f172a') >>> 0 : matCol,
-            CELL_OWNER_PLAYER
-          );
+      const headMask =
+        UNHELMETED_RACIAL_HEAD_MASKS_6X5[identity.race as FantasyRace] ??
+        UNHELMETED_RACIAL_HEAD_MASKS_6X5[FantasyRace.HUMAN];
+      for (let r = 0; r < 5; r++) {
+        for (let c = 0; c < 6; c++) {
+          const val = headMask[r * 6 + c];
+          if (val === 0) continue;
+          const hCol =
+            val === 1
+              ? outlineCol
+              : val === 2
+              ? primaryCol
+              : val === 3
+              ? midtoneCol
+              : crownHighlightCol;
+          const px0 = hx + (c - 3) * 2;
+          const py0 = hy - 5 + r * 2;
+          for (let oy = 0; oy < 2; oy++) {
+            for (let ox = 0; ox < 2; ox++) {
+              sand.stampSpritePixel(
+                px0 + ox,
+                py0 + oy,
+                val === 4 ? CellMat.CrownToken : CellMat.GearGold,
+                hCol,
+                CELL_OWNER_PLAYER
+              );
+            }
+          }
         }
       }
 
-      // Crown or Tiara spikes above helm
+      // 4. Open Royal Crown or Tiara spikes perched ABOVE the unhelmeted racial head
       if (
         loadout.equippedCrownId ||
         loadout.helmet === 'H-REG-02' ||
@@ -970,11 +1054,12 @@ export const SandRoyalPortraitStage: React.FC<SandRoyalPortraitStageProps> = ({
         royal?.rank === 'BIO-04' ||
         royal?.hasTiara
       ) {
-        sand.stampSpritePixel(hx - 2, hy - 4, CellMat.CrownToken, goldCol, CELL_OWNER_PLAYER);
-        sand.stampSpritePixel(hx, hy - 5, CellMat.CrownToken, goldCol, CELL_OWNER_PLAYER);
-        sand.stampSpritePixel(hx + 2, hy - 4, CellMat.CrownToken, goldCol, CELL_OWNER_PLAYER);
-        sand.stampSpritePixel(hx - 1, hy - 4, CellMat.CrownToken, goldCol, CELL_OWNER_PLAYER);
-        sand.stampSpritePixel(hx + 1, hy - 4, CellMat.CrownToken, goldCol, CELL_OWNER_PLAYER);
+        sand.stampSpritePixel(hx - 3, hy - 6, CellMat.CrownToken, goldCol, CELL_OWNER_PLAYER);
+        sand.stampSpritePixel(hx - 2, hy - 6, CellMat.CrownToken, goldCol, CELL_OWNER_PLAYER);
+        sand.stampSpritePixel(hx, hy - 7, CellMat.CrownToken, goldCol, CELL_OWNER_PLAYER);
+        sand.stampSpritePixel(hx, hy - 6, CellMat.CrownToken, crownHighlightCol, CELL_OWNER_PLAYER);
+        sand.stampSpritePixel(hx + 2, hy - 6, CellMat.CrownToken, goldCol, CELL_OWNER_PLAYER);
+        sand.stampSpritePixel(hx + 3, hy - 6, CellMat.CrownToken, goldCol, CELL_OWNER_PLAYER);
       }
 
       // Right-Hand Weapon silhouette
@@ -993,7 +1078,7 @@ export const SandRoyalPortraitStage: React.FC<SandRoyalPortraitStageProps> = ({
         // Warhammer head
         for (let hx2 = -2; hx2 <= 2; hx2++) {
           sand.stampSpritePixel(wx + 3 + hx2, wy - 7, CellMat.GearGold, wepCol, CELL_OWNER_PLAYER);
-          sand.stampSpritePixel(wx + 3 + hx2, wy - 6, CellMat.GearGold, darkCol, CELL_OWNER_PLAYER);
+          sand.stampSpritePixel(wx + 3 + hx2, wy - 6, CellMat.GearGold, outlineCol, CELL_OWNER_PLAYER);
         }
       }
 
@@ -1068,7 +1153,7 @@ export const SandRoyalPortraitStage: React.FC<SandRoyalPortraitStageProps> = ({
       if (isHostage) {
         const barCol = hex('#475569') >>> 0;
         const linkCol = hex('#94a3b8') >>> 0;
-        for (let bx = -14; bx <= 14; bx += 7) {
+        for (const bx of [-16, -12, 12, 16]) {
           for (let by = -14; by <= 10; by++) {
             sand.stampSpritePixel(
               cx + bx,

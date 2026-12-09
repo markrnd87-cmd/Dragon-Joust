@@ -7,12 +7,16 @@ import {
   formatGemElementLabel,
   getElementDisplayName,
   HEAD_CATALOG,
-  HELMET_CATALOG,
   LEFT_HAND_CATALOG,
   MATERIAL_CATALOG,
   PROPULSION_CATALOG,
   WEAPON_CATALOG,
 } from '../game/catalogs';
+import {
+  FANTASY_RACE_SPECS,
+  FantasyRace,
+  resolveRoyalMatrixIdentity,
+} from '../engine/entities/RoyalMatrixAndAuras';
 import {
   DRAGON_COLOR_PIXELFX,
   getDragonBreathPixelFxId,
@@ -85,6 +89,20 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
   const [useDragonPalette, setUseDragonPalette] = useState<boolean>(true);
   const [flipPreview, setFlipPreview] = useState<boolean>(false);
   const [replayTrigger, setReplayTrigger] = useState<number>(0);
+  const [selectedRace, setSelectedRace] = useState<FantasyRace>(FantasyRace.ELF);
+  const resolvedRiderIdentity = useMemo(
+    () =>
+      resolveRoyalMatrixIdentity(
+        {
+          race: selectedRace,
+          nativeElement: loadout.leftHandElement,
+          loadout,
+        },
+        loadout,
+        dragon.factionId
+      ),
+    [dragon.factionId, loadout, selectedRace]
+  );
 
   const categoryEffects = useMemo(() => {
     const prefix = `${selectedCategory}/`;
@@ -251,6 +269,9 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
         flapPhase: t * 8,
         dragon,
         loadout,
+        hideHelmet: true,
+        riderRace: selectedRace,
+        riderElement: loadout.leftHandElement,
         isCrouching: false,
         jawGlowProgress: 0.85,
         parryShieldActive: false,
@@ -262,7 +283,7 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
     };
     animId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(animId);
-  }, [dragon, loadout]);
+  }, [dragon, loadout, selectedRace]);
 
   const scale = calculateDragonScale(dragon.level);
   const stomachCap = calculateStomachCapacity(dragon);
@@ -608,22 +629,40 @@ export const MatrixInspector: React.FC<MatrixInspectorProps> = ({
             </h2>
 
             <div className="space-y-2 text-xs">
-              {/* Axis H — Helmet */}
-              <div className="p-2 dj-panel-iron space-y-1">
-                <span className="dj-header-label text-[11px] block">AXIS H — HELMET &amp; REGALIA</span>
-                <div className="flex flex-wrap gap-1">
-                  {Object.values(HELMET_CATALOG).map((h) => (
+              {/* Axis R — Unhelmeted Royal Race & Always-On Sand Aura */}
+              <div className="p-2 dj-panel-iron space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="dj-header-label text-[11px]">
+                    AXIS R — ROYAL RACE &amp; SAND AURA (UNHELMETED VIEW)
+                  </span>
+                  <span
+                    className="px-1.5 py-0.5 text-[10px] dj-plate-notched font-bold inline-flex items-center gap-1"
+                    style={{
+                      borderColor: resolvedRiderIdentity.primaryHex,
+                      color: resolvedRiderIdentity.primaryHex,
+                    }}
+                  >
+                    <span
+                      className="inline-block w-2 h-2"
+                      style={{ backgroundColor: resolvedRiderIdentity.primaryHex }}
+                    />
+                    {resolvedRiderIdentity.raceName} · {resolvedRiderIdentity.auraName}
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  {Object.values(FANTASY_RACE_SPECS).map((spec) => (
                     <button
-                      key={h.id}
+                      key={`race-${spec.race}`}
                       type="button"
-                      onClick={() => onUpdateRiderLoadout({ helmet: h.id as HelmetSlotId })}
-                      className={`px-2 py-0.5 dj-plate-notched cursor-pointer ${
-                        loadout.helmet === h.id
+                      onClick={() => setSelectedRace(spec.race)}
+                      className={`px-2 py-0.5 dj-plate-notched cursor-pointer truncate ${
+                        selectedRace === spec.race
                           ? 'border-[#FCE49C] text-[#FCE49C] font-bold'
                           : 'text-[#9E927E]'
                       }`}
+                      title={`${spec.name}: ${spec.auraName}`}
                     >
-                      {h.name}
+                      {spec.name}
                     </button>
                   ))}
                 </div>

@@ -1,8 +1,8 @@
 # Dragon Joust
 
-> **Strategic aerial dragon-jousting, falling-sand elemental chemistry, 4-axis Mendelian dragon genetics, side-scrolling egg heists, and dynastic hex-map warfare.**
+> **Strategic aerial dragon-jousting, V2 falling-sand elemental chemistry, 4-axis Mendelian dragon genetics, the 8×Element Royal Matrix & Always-On Racial Sand Auras, procedural VS Campaign warfare, and side-scrolling egg heists.**
 
-Dragon Joust combines classic arcade aerial jousting with a strategic multi-plane hex campaign, an endless **Infinite Dragons** gauntlet, cellular falling-sand alchemy, and procedural [PixelFX](https://github.com/patch-gg/pixelfx) visual effects. Every dragon, rider, breath stream, relic, resource, hex biome tile, and environmental hazard is simulated and rendered with interactive physical sand pixels paired with hitbox-locked PixelFX animations.
+Dragon Joust combines classic arcade aerial jousting with a strategic multi-plane hex campaign, a procedural **VS Campaign** against rival NPC Dragon Knights, an endless **Infinite Dragons** gauntlet, a cache-friendly Structure-of-Arrays (SoA) falling-sand & multi-genre kinematics engine (`src/engine/`), and procedural [PixelFX](https://github.com/patch-gg/pixelfx) visual effects. Every dragon, unhelmeted racial royal, breath stream, relic, resource, hex biome tile, and environmental hazard is simulated and rendered with interactive physical sand pixels paired with hitbox-locked PixelFX animations.
 
 ---
 
@@ -10,17 +10,18 @@ Dragon Joust combines classic arcade aerial jousting with a strategic multi-plan
 
 - [Core Features](#core-features)
 - [Game Modes](#game-modes)
-- [Falling-Sand Chemistry & PixelFX Combat Engine](#falling-sand-chemistry--pixelfx-combat-engine)
+- [Dragon-Joust V2 Falling-Sand & Multi-Genre Kinematics Engine](#dragon-joust-v2-falling-sand--multi-genre-kinematics-engine)
+- [8×Element Royal Matrix, Racial Sand Auras & Dynasty Court System](#8xelement-royal-matrix-racial-sand-auras--dynasty-court-system)
 - [Egg-Stealing POI & Flappy Escape Gauntlet](#egg-stealing-poi--flappy-escape-gauntlet)
 - [4-Axis Dragon Matrix & Dragon Sand Alchemy](#4-axis-dragon-matrix--dragon-sand-alchemy)
 - [Rider Loadout & Metallurgy Matrix](#rider-loadout--metallurgy-matrix)
 - [Biome Environments & Planar Escalation](#biome-environments--planar-escalation)
 - [Strategic Hex World & 3-Tab Lair Command](#strategic-hex-world--3-tab-lair-command)
 - [Arena Controls](#arena-controls)
-- [Sprite Catalog & Visual Reference](#sprite-catalog--visual-reference)
+- [Sprite Catalog & Visual Reference (146 Sprites)](#sprite-catalog--visual-reference-146-sprites)
 - [Project Architecture](#project-architecture)
 - [Getting Started](#getting-started)
-- [Automated Test Suite](#automated-test-suite)
+- [Automated Test Suite (39 Suites)](#automated-test-suite-39-suites)
 - [Tech Stack & License](#tech-stack--license)
 
 ---
@@ -30,73 +31,109 @@ Dragon Joust combines classic arcade aerial jousting with a strategic multi-plan
 - **Forged Draconic Metallurgy & Jousting Heraldry UI/UX (`index.css`, `LairDashboard.tsx`, `WorldHexMap.tsx`, `MatrixInspector.tsx`, `TitleScreen.tsx`):**
   - Locked `100vh` 16:9 **Stage-and-Ledger** layout inspired by *Unicorn Overlord*'s structural discipline, replacing generic fantasy/neon defaults with forged gold (`#FCE49C` → `#D49B2A` → `#8C6216`), blackened iron (`#171513`), `#070605` ink outlines, a storm-charcoal to hearth-bronze backdrop (`#0E1318` → `#151210` → `#2B150E`) layered with a 4% overlapping dragon-scale watermark, and `Cinzel` / `Marcellus` / `Alegreya` (`tabular-nums`) typography.
   - **Open Left Basalt Cliff Formation Dais & Element-Reactive Lighting:** The left ~48% of the Lair Command remains free of outer card frames so a carved isometric **2×4 stepped basalt cliff dais** with inlaid brass flight-rings sits directly on the backdrop, illuminated by an **element-reactive spotlight cone** (storm-gold/slate crackle for Lightning, forge-amber/white-gold rim for Metal, ember-crimson for Fire, frost-slate for Ice).
+  - **Unhelmeted Menu Portraits & True Elemental Bloodline Colors:** All menu views (Royal Court perches, Hostage Dungeon cells, Armory Recipient selectors, Hatchery Sire/Dam cards, and the Matrix Inspector) render Royals and Knights **without closed metal helmets**, showcasing their distinct `6×5` racial head silhouette (Elf ears, Minotaur horns, Birdman crests, Pterodactyl beaks, Dwarf beards, Orc tusks, Dogman snouts, Human crowns) and color-coded elemental armor ramps.
   - **Tactile Lance Pennants & Brass Ribcage Gauges:** Replaces native HTML `<select>` dropdowns and pill badges with 45° chamfered iron plates (`.dj-plate-notched`), asymmetric spear-tipped lance pennants (`.dj-pennant-spear`), a **Top-Right Lance Tab Rail** with `LB`/`RB` diamond shoulder bumpers, a **12-segment brass ribcage Belly Hoard weight gauge**, and a full-width bottom **Treasury Footer Bar**.
-  - **PixelFX-Animated Title Screen (`titleScreenPixelFx.ts`):** Full-bleed illustrated title artwork brought to life with landmark-aligned procedural PixelFX fire plumes, elemental breath roars, magical star bursts, and heat-shimmer border slices—launching directly into **Campaign**, **Infinite Dragons**, and the **Matrix Inspector**.
-- **Real-Time Aerial Jousting Arena (`1200×680` canvas):**
-  - Dual flight kinematics: **Flap-and-Glide** physics for Common winged dragons (`X-C01`–`X-C04`) and **360° Serpentine Loop** path-following (`snake.io`-style articulated spine) for Noble dragons (`X-N01`–`X-N04`).
+  - **PixelFX-Animated Title Screen (`titleScreenPixelFx.ts`):** Full-bleed illustrated title artwork brought to life with landmark-aligned procedural PixelFX fire plumes, elemental breath roars, magical star bursts, and heat-shimmer border slices—launching directly into **Campaign**, **VS Campaign**, **Infinite Dragons**, and the **Matrix Inspector**.
+- **Real-Time Aerial & Grounded Jousting Arena (`1200×680` canvas):**
+  - **Multi-Genre Kinematics:** Supports **Flap-and-Glide** aerial combat for Common winged dragons (`X-C01`–`X-C04`), **360° Serpentine Loop** path-following (`snake.io`-style articulated spine) for Noble dragons (`X-N01`–`X-N04`), and **Grounded Action Platforming** (`5-sensor` foot raycast + `3px` auto-step-up over jagged sand terrain) for dismounted Royals and Cave/Dungeon POIs.
+  - **Hold-UP Voluntarily Dismount, Whistle Recall & Two-Way Mount Hijacking:** Riders can hold `UP` (`0.4s`) to leap off their dragon mid-joust or press `UP` near their autonomous dragon to whistle-recall and remount; unmounted riders (`AI_STATE_SEEKING_MOUNT`) and riderless dragons (`AI_STATE_AUTOPILOT_JOUST`) can dynamically hijack or reclaim mounts mid-battle.
   - **Articulated Separated Wing Flapping (`dragonBaseSprites.ts`, `dragonRig.ts`):** The 4 Common dragon bodies (`X-C01`–`X-C04`) and the West Feathered Serpent (`X-N03`) dynamically separate their wing sprites from their torso templates so both near and far wings pivot around the shoulder socket through a full `-65°` upstroke to `+55°` downstroke flap cycle with vertical stretch/foreshortening.
-  - **Continuous `snake.io` Serpentine Spine Flow (`drawNobleSerpentine4GreySprite`):** All 4 Noble bodies (`X-N01` East Lung, `X-N02` South Sea Dragon, `X-N03` West Feathered Serpent, `X-N04` North Thick Linnorm) and their 4 matching Noble heads uncurl along an arc-length parameterized centerline and deform smoothly along the live `SerpentineHistory` trail (`snake.io` motion) while preserving 4-colour grey Matrix element recovery and physical Dragon Sand collision masks.
+  - **Continuous `snake.io` Serpentine Spine Flow (`drawNobleSerpentine4GreySprite`):** All 4 Noble bodies (`X-N01` East Lung, `X-N02` South Sea Dragon, `X-N03` West Feathered Serpent, `X-N04` North Thick Linnorm) and their 4 matching Noble heads uncurl along an arc-length parameterized centerline and deform smoothly along the live `SerpentineHistory` trail while preserving 4-colour grey Matrix element recovery and physical Dragon Sand collision masks.
   - **Distinct Common Dragon Anatomy & Signature Attacks:** **Drake (`X-C01`)** stands on 2 heavy legs with compact armored pinion wings; **Dragon (`X-C02`)** stands grounded on 4 legs with broad royal bat wings; **Wyvern (`X-C03`)** rides on 2 legs with wide swept wing-arms and a long trailing **barbed stinger tail** that auto-lashes opponents behind it; and **Rampant (`X-C04`)** rears upright on 2 hind legs with tall heraldic mantle wings while raking enemies ahead with its **front-leg claw slash**.
-  - **Match Pacing Timers:** 3-second pre-joust countdown to position before combat starts and a 5-second post-victory loot collection timer after defeating all waves so you can scoop up remaining crowns, royals, bones, sheep, and metals.
-  - **Hitbox-Locked PixelFX Breath Weapons & Left-Hand Relics** aligned to every dragon head/body rig—including upward and downward 360° Noble shots—depositing reactive cellular sand into the arena.
+  - **Tuned Breath Weapon Shapes & Sculpted Contained-Basin Biome Ledges:** Focused cone, beam, mortar, and cloud geometries with compact shatter crystals and fast-decaying rime ice, paired with sculpted multi-tone biome ledges and contained `Basalt`/`Obsidian` liquid basins that prevent match-start vapor explosions.
   - **Active Right-Hand Weapon Mechanics:**
-    - **Ballistic Auto-Targeting Warbow (`WP-02`):** Automatically tracks the nearest active enemy and fires balanced miniature physical sand arrows stamped directly into `WorkbookSandMatrix` that arc naturally under **gravity**, **global wind drift**, and **local thermal updrafts** (with optional manual `[C]` / click shots).
+    - **Ballistic Auto-Targeting Warbow (`WP-02`):** Automatically tracks the nearest active enemy and fires balanced miniature physical sand arrows that arc naturally under **gravity**, **global wind drift**, and **local thermal updrafts**.
     - **360° Returning Warhammer (`WP-03`):** Spins 360° around the knight, then launches as a short-range auto-targeting returning projectile that homes onto nearby enemies before arcing cleanly back to the knight's hand.
   - **Instant Single-Button Item Pickup:** Tap `[S]` / `[ArrowDown]` / `[E]` to swallow Floating Crowns, Dragon Eggs, Defending Royals, Gems, Live Sheep, Roast Lamb, Metals, Intact Dragon Bones, or stunned Monster Eggs directly into your dragon's biological Belly Hoard.
-- **Elemental & Falling-Sand Chemistry Overhaul (`WorkbookSandMatrix` & `DRAGON_ELEMENTS`):**
-  - Unified `Uint32Array` `300×170` cellular grid (`[8-bit MaterialID | 8-bit Owner | 8-bit Life | 1-bit Clock]`) synced 1:1 with the PixelFX framebuffer, supporting horizontal sand-column scrolling during side-scroll egg escapes and **22 interactive falling-sand materials** with a data-driven **Reaction LUT** centered on the **Water Hub**.
-  - **14 Element-First Dragon Lineages & Procedural Scale Shaders:** Every dragon color (`Y-C01`–`Y-P02`) uses element-first naming (**Fire, Ice, Lightning, Acid, Holy, Dark, Arcane, Ghost, Skeleton, Star Void, Metal, Dual-Element, Angel, Demon**) with custom per-pixel scale shaders (`arcVeins`, `haloGlow`, `oilGlint`, `alphaDither`, `ribMask`, `starfield`, `specularSweep`, `tigerStripe`, `magmaCracks`) and 7 named **Dual-Element Combo** reactions.
-  - **Density Stratification & Signature Alchemy:** Liquids, powders, and gases stratify cleanly by density (buoyant Shadow Pitch & Oil floating atop Water; heavy Molten Slag, Acid & Lava sinking below). Water acts as the elemental reaction hub (Fire boils Water to Steam; Ice freezes Water to Rime Ice; Lightning electrifies connected Water & Molten Slag pools; Brimstone Lava crusts Water into solid Obsidian; Arcane Aether suspends falling sand in zero-G and forks Lightning; Holy + Shadow Pitch detonates into Eclipse Flashes).
-  - **Dragon Sand Sprites & Tuned Death Novas:** All 14 dragon elements are composed of element-specific Dragon Sand that resists its own breath weapon, takes heightened elemental damage from weaknesses without transmuting while alive, and triggers controlled post-mortem elemental reactions and Intact Bone drops on death.
-  - **Interactive Resource & Royal Sand Sprites (`resourceSprites.ts`):**
-    - **Castle Royal Families & Magic Royal Shield:** Every castle across the Mortal and Planar realms starts with a full **4-member Royal Family** (King, Queen, Prince, and Princess). During castle sieges, **1 defending royal spawns in Wave 1**, walking and hopping across ledges like sheep until damaged—at which point they enter a glowing **Golden Magic Royal Shield bubble topped with a floating crown** that protects them from kicks, blasts, and further hazards until swallowed and carried back to your lair. Captured royals can be **fed to dragons** (from stomach cargo or the Hostage Dungeon) for a **major XP reward** (`+450 XP` Heirs, `+650 XP` Sovereigns) + healing, or ransomed, stripped of regalia, or force-wed.
-    - **Magic Gems (`GEM-01`–`GEM-08`):** Explode into elemental **Energy Novas** when swallowed and jettisoned mid-joust.
-    - **Live Wool Sheep:** Wander, reverse at ledge edges, and hop across platforms—contact with Fire or Lightning sand cooks them into eat-only **Roast Lamb**.
-    - **Coins & Ingots (`MET-01`–`MET-06`):** Invulnerable metal sand sprites that resist Fire, Lava, Acid, and Lightning while reacting physically to dragon kicks and explosions.
-- **PixelFX World Hex Map, Animated POI & Fortress Dioramas (`WorldHexCanvas.tsx`, `hexTilePixelFx.ts`, `poiSpritePixelFx.ts`, `lairSpritePixelFx.ts`, `worldMapFlight.ts`):**
-  - Every biome hex tile, all 9 **Point of Interest archetypes (`POI-01`–`POI-09`)**, and all 10 **Castle & Lair archetypes (`LAIR-01`–`LAIR-P02`)** render as animated procedural PixelFX falling-sand dioramas with flickering torches, faction banners, Two-Key Sovereign Crown crests, and atmospheric motion across the **Mortal Realm**, **Heaven**, and **Hell**.
-  - Dragon sprites visibly launch, fly across the hex map along curved aerial trajectories, and return home during joust sorties and 2× ferry transfers.
+- **PixelFX World Hex Map, Procedural VS Campaign & Animated Fortress Dioramas (`WorldHexCanvas.tsx`, `worldGenerator.ts`, `npcAi.ts`, `worldMapFlight.ts`):**
+  - Every biome hex tile, all 9 **Point of Interest archetypes (`POI-01`–`POI-09`)**, and all 10 **Castle & Lair archetypes (`LAIR-01`–`LAIR-P02`)** render as animated procedural PixelFX falling-sand dioramas with flickering torches, team conquest pennants, Two-Key Sovereign Crown crests, and atmospheric motion across the **Mortal Realm**, **Heaven**, and **Hell**.
+  - Occupied lairs display their **Slot-1 stationed dragon flying over the lair** on the world map, while player and NPC dragons visibly launch, fly across the hex map along curved aerial trajectories, and return home during joust sorties, 2× ferry transfers, and NPC turn resolution.
 
 ---
 
 ## Game Modes
 
 1. **Sovereign Hex Campaign:**
-   - Conquer Castles, recover Sovereign Crowns, raid **Egg-Stealing Nest POIs (`POI-09`)**, breed 4-axis Noble/Mutation dragons across a 3-Tab Lair Command, unlock Heaven & Hell planar rifts, and manage royal captives and dynasties.
-2. **Infinite Dragons (Endless Joust Mode — `src/game/infiniteDragons.ts`):**
+   - Conquer Castles, recover Sovereign Crowns, raid **Egg-Stealing Nest POIs (`POI-09`)** and **Dismounted Cave/Dungeon POIs (`POI-02`, `POI-04`, `POI-05`, `POI-08`)**, breed 4-axis Noble/Mutation dragons and Royal Heirs across a 3-Tab Lair Command, unlock Heaven & Hell planar rifts, and manage royal captives and dynasties.
+2. **VS Campaign Mode (Procedural World & Rival NPC Dragon Knights — `src/game/worldGenerator.ts`, `src/game/npcAi.ts`):**
+   - Generates a fresh procedural hex world where player and rival starting lairs are separated by **at least 10 hexes**, each commander starts with a personal **Mainland** cluster, **Noble biomes** are placed in the 4 cardinal directions (North Alpine Glacier, East Storm Peaks, South Pastoral/Sea Coast, West Volcanic/Canopy), and POIs are distributed evenly and semi-randomly across the map.
+   - Compete against **2 symmetrical NPC Dragon Knight commanders** (**High Lord Vaelor** and **Dread Knight Morvath**) who execute full turn cycles (breeding, hatching, foraging, ferrying, and launching castle/POI sorties with visible back-and-forth world-map dragon flights and colored team conquest pennants).
+3. **Infinite Dragons (Endless Joust Mode — `src/game/infiniteDragons.ts`):**
    - A parallel arcade mode launchable directly from the Title Screen.
    - Start mounted on a randomly generated 4-axis dragon & rider (`P6`-compliant), battle through **4 consecutive waves** of random dragons, rotate to a brand-new biome arena every 4 waves forever, and immediately respawn on a fresh random dragon whenever defeated while tracking wave streaks and stage clears.
-3. **4-Axis Matrix Inspector (`MatrixInspector.tsx`):**
-   - Live sandbox configurator to preview any combination of Dragon Body, Color, Head, Propulsion, Rider Gear, and live arena physics tuning sliders.
+4. **4-Axis Matrix Inspector (`MatrixInspector.tsx`):**
+   - Live sandbox configurator to preview any combination of Dragon Body, Color, Head, Propulsion, **Unhelmeted Royal Race & Sand Aura (Axis R)**, Elemental Bloodline, Rider Gear, and live arena physics tuning sliders.
 
 ---
 
-## Falling-Sand Chemistry & PixelFX Combat Engine
+## Dragon-Joust V2 Falling-Sand & Multi-Genre Kinematics Engine
 
-### Unified Cellular Material Grid (`src/simulation/WorkbookSandMatrix.ts`)
+### 1. V2 Structure-of-Arrays (SoA) Core (`src/engine/`)
+
+| Module | Architecture & Responsibilities |
+|---|---|
+| `SandWorld.ts` | Cache-friendly SoA TypedArrays (`material`, `flags`, `life`, `vx`, `vy`, `color`, `temp`) on a `336×170` grid (`300×170` visible arena + `36px` off-screen right staging buffer), zero-copy toroidal `scrollOffsetX` ring buffer, and `21×11` `16×16` bitwise chunk sleep manager (`activeChunks`, `nextActiveChunks`). |
+| `MaterialRegistry.ts` | Data-driven material definitions and 4 movement archetype solvers (`STATIC`, `POWDER`, `LIQUID`, `GAS`) with density stratification and buoyancy swaps. |
+| `ReactionLUT.ts` | Pre-compiled 1D `65,536`-entry (`256×256`) alchemical lookup table (`(matA << 8) \| matB`) for `O(1)` branchless contact chemistry and thermal phase transitions. |
+| `EntityManager.ts` & `SpriteMaskStamp.ts` | Two-layer entity bridge stamping rotated/articulated pixel masks into `entityMask` (`Int16Array`), displacing loose powders/liquids/gases on contact, and baking defeated corpses directly into Layer-1 falling sand (`bakeCorpseToSand`). |
+| `ProjectileSystem.ts` | Sub-pixel Bresenham raycasting ballistics (`maxSteps = ceil(max(|vx|, |vy|))`) for arrows, elemental blasts, and shrapnel so fast projectiles never tunnel through `1px` walls or shields. |
+| `KinematicsController.ts` | Hot-swappable state machine switching seamlessly between `FlapGlideKinematics` (aerial jousting & height-based lance resolution), `SerpentineKinematics` (fixed-arc-length spine solver, sand eating & segment severing), and `GroundedKinematics` (5-sensor foot raycast, `3px` auto-step-up, Sonic slope angles & mount landing). |
+| `LevelStreamer.ts` | Zero-copy horizontal level streamer (`scrollCameraRight`) advancing `scrollOffsetX` and spawning biome cavern ceilings, floors, and obstacle pipes into the `36px` off-screen staging zone. |
+| `OffscreenRenderer.ts` | Compositor blending Layer-1 `SandWorld` cells and Layer-2 `EntityManager` sprite masks into a `300×170` `ImageData` buffer upscaled `4×` (`1200×680`) with crisp nearest-neighbor pixels. |
+
+### 2. Cellular Material Categories (`WorkbookSandMatrix.ts` & `MaterialRegistry.ts`)
 
 | Category | Materials | Cellular & Combat Behavior |
 |---|---|---|
-| **Common Dragon Breath** | `Fire`, `CinderAsh`, `Frost`, `Lightning`, `VenomAcid` | Fire rises and boils Water/Ice; Frost sinks and freezes Water into Rime Ice; Lightning chains instantly through connected Water, Molten Slag, and conductive Bronze/Silver/Gold gear; Acid pools, corrodes poise, dissolves Timber Boughs, and releases flammable Toxic Vapor. |
+| **Common Dragon Breath** | `Fire`, `CinderAsh`, `Frost`, `Lightning`, `VenomAcid` | Fire rises and boils Water/Ice; Frost sinks and freezes Water into fast-decaying Rime Ice; Lightning chains instantly through connected Water, Molten Slag, and conductive Bronze/Silver/Gold gear; Acid pools, corrodes poise, dissolves Timber Boughs, and releases flammable Toxic Vapor. |
 | **Rare, Mythic & Planar Breath** | `HolyLight`, `DarkShadow` (Shadow Pitch), `ArcaneAether`, `GhostMist`, `BoneShrapnel`, `VoidMote`, `MoltenSlag`, `BrimstoneLava` | Holy purifies Dark Pitch into blinding **Eclipse Flashes**; Shadow Pitch floats atop Water and detonates on Fire/Spark; Arcane Aether suspends falling sand in **Zero-G** and forks Lightning into 3 refracted bolts; Ghost Mist phases through solid terrain; Bone Shrapnel smothers flames; Void Motes annihilate loose hazards; Molten Slag crushes flames and conducts Lightning; Brimstone Lava crusts Water into solid Obsidian. |
-| **Water Hub & Density Layers** | `Oil`, `DarkShadow`, `SeaWater`, `Steam`, `ToxicVapor`, `Lava`, `Obsidian`, `VenomAcid`, `CloudMist` | 22-material Chemistry LUT centered on the **Water Hub**: density-stratified fluid mixing (Oil & Shadow Pitch float atop Water; Water, Acid, Slag & Lava layer cleanly by weight; Steam & Toxic Vapor rise) plus hitbox-locked reaction bursts (`EclipseFlash`, `FumeBurst`, `ThermalGeyser`, `PrismConduit`). |
+| **Water Hub & Density Layers** | `Oil`, `DarkShadow`, `SeaWater`, `Steam`, `ToxicVapor`, `Lava`, `Obsidian`, `VenomAcid`, `CloudMist` | 22-material Chemistry LUT centered on the **Water Hub**: density-stratified fluid mixing (Oil & Shadow Pitch float atop Water; Water, Acid, Slag & Lava layer cleanly by weight in contained basins; Steam & Toxic Vapor rise) plus hitbox-locked reaction bursts (`EclipseFlash`, `FumeBurst`, `ThermalGeyser`, `PrismConduit`). |
 | **Noble Aura Wakes** | `CloudMist`, `SeaWater`, `WindPlume`, `RimeAsh` | Buoyant cloud concealment (`W-A01`), fire-quenching water ribbons (`W-A02`), projectile-deflecting updraft slipstreams (`W-A03`), and dual frost/cinder wakes (`W-A04`). |
-| **Sculpted Biome Terrain** | `Basalt`, `CrackedBasalt`, `RimeIce`, `PackedSnow`, `TimberBough`, `CloudLedge`, `Obsidian`, `Lava` | Multi-toned pixel-art ledges and animated biome floors; Cracked Basalt shatters under heavy dives, Timber Boughs occlude vertical Staff strikes (except Ghost), and Cloud Ledges phase on a timer. |
-| **Dragon & Gear Masks** | `DragonSand*` (14 element types), `GearBronze`, `GearSilver`, `GearGold`, `GearDragonBone` | Stamped per-frame from PixelFX 3D IK skeletons; governs element-specific immunity/weakness, `MAT-03` Gold lightning `SUPER_STUN`, and `MAT-04` Dragon Bone insulation. |
-| **Protected & Physical Pickups** | `CrownToken`, `BoneToken`, `GemCrystal`, `SheepWool`, `RoastLamb`, `InvulnMetal` | Invulnerable entity anchors (`CrownToken`, `BoneToken`, `InvulnMetal`) cannot be overwritten by hazards; `SheepWool` triggers Fire/Lightning roast events; `GemCrystal` triggers jettison Energy Novas. |
+| **Sculpted Biome Terrain** | `Basalt`, `CrackedBasalt`, `RimeIce`, `PackedSnow`, `TimberBough`, `CloudLedge`, `Obsidian`, `Lava` | Multi-toned pixel-art ledges with contained `Basalt`/`Obsidian` liquid basins; Cracked Basalt shatters under heavy dives, Timber Boughs occlude vertical Staff strikes (except Ghost), and Cloud Ledges phase on a timer. |
 
-### Custom Hitbox-Locked PixelFX Modules (`src/game/customJoustPixelFx.ts`)
+---
 
-Every breath weapon (`Z-01`–`Z-04` × 14 colors), left-hand relic (`LH-01`–`LH-04`), noble aura (`W-A01`–`W-A04`), melee weapon effect (`WP-01`–`WP-04`), and full-screen biome weather effect (`joust-weather/ENV-01`–`ENV-P02`) uses custom PixelFX modules synchronized with exact collision geometry evaluators and cellular sand deposition.
+## 8×Element Royal Matrix, Racial Sand Auras & Dynasty Court System
+
+Every Royal Family member, Castle POI defender, and Dragon Knight (`src/engine/entities/RoyalMatrixAndAuras.ts`) is generated from the **8×Element Royal Matrix**:
+
+### 1. The 8 Unhelmeted Fantasy Races & Always-On Same-Element Sand-Physics Auras
+
+| Race ID | Race Name | Unhelmeted `6×5` Head Silhouette | Always-On Same-Element Sand Aura | Aura Physics Behavior (Strict Same-Element Filter) |
+|---|---|---|---|---|
+| `0` | **Human** | Open brow + 3-prong royal crown tips | **Orbiting Shield Aura** | Pulls matching elemental particles into a centripetal orbiting shield ring at `0.65 × R`. |
+| `1` | **Elf** | Swept-back pointed ears (`cols 0 & 5`) + silver circlet | **Surface-Tension Lightfoot Aura** | Solidifies matching elemental powders/liquids directly beneath the rider's feet so Elves walk across lava, acid, or water. |
+| `2` | **Dwarf** | Heavy brow + full forked beard in row 4 | **Crystallize Forge Aura** | Compresses and freezes matching elemental particles underfoot into permanent `STATIC` stone/ice/obsidian ledges. |
+| `3` | **Orc** | Broad jaw + protruding lower white tusks (`cols 1 & 4`) | **Combustion Repulsor Aura** | Violently blasts matching elemental particles outward (`+3.5 × forceMult`) and boosts particle lifespan (`+40`). |
+| `4` | **Dogman** | Upright canine ears + projecting forward snout | **Subterranean Burrow Aura** | Fluidizes matching elemental terrain around the rider, allowing subterranean swimming/tunneling through matching dunes. |
+| `5` | **Minotaur** | Wide curved bull horns (`row 0, cols 0 & 5`) + heavy bovine muzzle | **Seismic Eruption Aura** | Heavy landings launch twin vertical geysers (`vy = -5.5 × forceMult`) of matching elemental sand on both flanks. |
+| `6` | **Birdman** | Swept feathered crest + sharp forward hooked beak | **Vortex Updraft Aura** | Spins matching elemental particles into a rising thermal cyclone (`vy = -2.8 × forceMult`) that grants low-gravity aerial glide. |
+| `7` | **Pterodactyl Man** | Long backward skull crest (`cols 0..1`) + toothed saurian jaw | **Slipstream Jet Aura** | Accelerates matching elemental particles behind the rider into a horizontal railgun jet stream (`vx = -facing × 6.0 × forceMult`). |
+
+### 2. Feudal Ranks, Dynasty Marriage (`wedRoyals`) & Mendelian Breeding (`spliceRoyalOffspring`)
+
+- **Feudal Rank Aura Scaling:**
+  - `BIO-02` **Royal Child / Baron:** `13px` aura radius (`1.25×` force, bronze circlet)
+  - `BIO-03` **Prince / Princess (Duke):** `16px` aura radius (`1.5×` force, silver crest)
+  - `BIO-04` **King / Queen (Monarch):** `20px` aura radius (`2.0×` force, golden sovereign crown)
+- **Castle POI Royal Families:** All 6 Mortal & Noble Castles plus the Heaven and Hell citadels house complete 4-member Royal Families spanning all 8 `FantasyRace` lineages and elemental bloodlines (`Fire`, `Frost`, `Lightning`, `Venom-Acid`, `Holy`, `Darkness`, `Arcane`, `Ghost`).
+- **Dynasty Marriage & Dual-Element Bloodline Union (`wedRoyals`):**
+  - Supports both **Court Pair Marriages** (`WED COURT PAIR` between two unwed court royals) and **Forced Hostage Marriages** (`FORCE WED (50S)` with a captured dungeon hostage).
+  - Marriage promotes both spouses to **`BIO-04` Monarchs** (expanding their Always-On Racial Sand Aura to `20px` and `2.0×` force) and grants a **Dual-Element Bloodline Union**: each spouse absorbs their partner's `nativeElement` as their `secondaryElement` and merges their `attunedElementsMask`, allowing their Racial Sand Aura to manipulate **both** elemental particle types simultaneously.
+- **Royal Breeding (`spliceRoyalOffspring` & `SIRE HEIR (40S)`):**
+  - Wedded court pairs can sire heirs on demand via **`SIRE HEIR (40S)`** in the Royal Pavilion or automatically on weekly court turns.
+  - Offspring (`BIO-02` Royal Child) deterministically inherit `race` (50% Sire / 50% Dam), `nativeElement` (50% Sire / 50% Dam), `secondaryElement` (if parents carry distinct elements, producing a Dual-Element Bloodline Heir), `attunedElementsMask`, and matching `loadout.leftHandElement`.
+- **Bonded Royal Elemental Bloodline Resonance in Dragon Breeding (`spliceDragonGenetics` & `computeBreedingGeneticsOdds`):**
+  - When Sire or Dam dragons are bonded (`P9`) to a Royal Rider, the bonded Royal's elemental bloodline (`nativeElement` + `secondaryElement`) resonates in the Hatchery Splice Altar—boosting matching dragon element inheritance odds and unlocking Dual-Element (`Y-M04`) and Rare/Mythic mutation pathways.
 
 ---
 
 ## Egg-Stealing POI & Flappy Escape Gauntlet
 
-The **Dragon Nest Egg Heist (`POI-09`, `src/game/eggStealing.ts`)** is a special multi-phase encounter with unique sculpted lair layouts, nest materials, and biome obstacle pillars across all 8 environments (`ENV-01`–`ENV-06`, `ENV-P01`, `ENV-P02`):
+The **Dragon Nest Egg Heist (`POI-09`, `src/game/eggStealing.ts`)** is a multi-phase encounter with unique sculpted lair layouts, nest materials, and biome obstacle pillars across all 8 environments (`ENV-01`–`ENV-06`, `ENV-P01`, `ENV-P02`):
 
 1. **Phase 1 — The Dragon Nest:** Enter a biome-tailored dragon lair guarding a prized **Dragon Egg** defended by a territorial **Mother Dragon**. You can either slay the Mother Dragon first for a clear getaway, or snatch the egg (`[S]` / `[E]`) and bolt immediately.
-2. **Phase 2 — Side-Scrolling Flappy Escape:** Swallowing the egg clears the static nest ledges, grants a brief launch grace period + adrenaline rally heal, and shifts the arena into a continuous **side-scrolling escape corridor** complete with parallax cavern silhouettes, leftward-scrolling cellular sand, biome obstacle pillars, and tuned escape flight physics.
+2. **Phase 2 — Side-Scrolling Flappy Escape:** Swallowing the egg clears the static nest ledges, grants a brief launch grace period + adrenaline rally heal, and shifts the arena into a continuous **side-scrolling escape corridor** complete with parallax cavern silhouettes, zero-copy ring-buffer terrain streaming, biome obstacle pillars, and tuned escape flight physics.
 3. **Chasing Mother Dragon:** If you stole the egg without defeating her, the enraged Mother Dragon pursues you through the obstacle gaps with telegraphed lunges and chase breath until you burst through the Lair Exit Portal.
 
 | Egg Rarity | Escape Length | Mother Level | Incubation | Bonus XP |
@@ -126,20 +163,20 @@ Dragons are defined by four independent genetic axes (active + dormant alleles) 
 | Slot | Options | Highlights |
 |---|---|---|
 | **Right-Hand Weapon (`WP`)** | `WP-01` Jousting Lance · `WP-02` Warbow · `WP-03` Warhammer · `WP-04` Twin Sabres | Lance reach, ballistic wind/gravity-affected auto-targeting sand arrows (`WP-02`), 360° spin + auto-targeting returning Warhammer throw (`WP-03`), and rapid clash parry speed (`WP-04`). |
-| **Left-Hand Relic (`LH`)** | `LH-01` Shield · `LH-02` Orbiting Orb · `LH-03` Vertical Staff · `LH-04` Wrapping Javelin | Powered by Rider Focus; socketed with any of the 8 Magic Gems (`GEM-01`–`GEM-08`) for elemental effects. |
-| **Armour (`A`) & Helmet (`H`)** | `A-01`–`A-04` (Plate, Scale, Brigandine, Runic Mantle) · `H-01`–`H-03` + Sovereign Crowns (`H-REG-02`, `H-REG-03`) | Modifies Poise, Focus gain on hit, vision radius, and Sovereign Crown command buffs. |
+| **Left-Hand Relic (`LH`)** | `LH-01` Shield · `LH-02` Orbiting Orb · `LH-03` Vertical Staff · `LH-04` Wrapping Javelin | Powered by Rider Focus; socketed with any of the 8 Magic Gems (`GEM-01`–`GEM-08`) for elemental effects and passive Primordial Relic sand emission into the rider's Racial Sand Aura. |
+| **Armour (`A`) & Regalia (`H-REG`)** | `A-01`–`A-04` (Plate, Scale, Brigandine, Runic Mantle) + Sovereign Crowns (`H-REG-02`, `H-REG-03`) | Modifies Poise, Focus gain on hit, Sovereign Crown command buffs, and renders in the rider's elemental bloodline color ramp with unhelmeted racial head silhouettes in menu views. |
 | **Metallurgy (`MAT`)** | `MAT-01` Bronze · `MAT-02` Silver · `MAT-03` Gold · `MAT-04` Dragon Bone | Governs cellular thermal/electrical conductivity (Gold triggers `SUPER_STUN` on Lightning; Dragon Bone insulates against Lightning and resists Acid). |
 
 ---
 
 ## Biome Environments & Planar Escalation
 
-| ID | Biome | Arena Hazard, Full-Screen Weather PixelFX & Egg Lair Setup |
+| ID | Biome | Arena Hazard, Contained Liquid Basins, Weather PixelFX & Egg Lair Setup |
 |---|---|---|
-| `ENV-01` | **Volcanic Caldera** | Molten `Lava` floor, thermal updraft vents, `CrackedBasalt` ledges, drifting ash/ember storms, and Magma Vent Egg Lairs. |
-| `ENV-02` | **Alpine Glacier** | Slippery `RimeIce` & `PackedSnow` surfaces, falling icicle shards, blizzard gusts, and Glacial Spire Egg Lairs. |
+| `ENV-01` | **Volcanic Caldera** | Molten `Lava` floor in contained `Obsidian` basins, thermal updraft vents, `CrackedBasalt` ledges, drifting ash/ember storms, and Magma Vent Egg Lairs. |
+| `ENV-02` | **Alpine Glacier** | Slippery `RimeIce` & `PackedSnow` surfaces, compact falling icicle shards, blizzard gusts, and Glacial Spire Egg Lairs. |
 | `ENV-03` | **Storm Peaks** | Conductive rain, jagged lightning arcs across clouds, high-altitude gale drafts, and Thunder Crag Egg Lairs. |
-| `ENV-04` | **Acid Canopy & Marsh** | Corrosive acid pools, `TimberBough` canopy ledges (occluding vertical Staff strikes), acid rain, and Venom Bog Egg Lairs. |
+| `ENV-04` | **Acid Canopy & Marsh** | Corrosive acid pools in contained `Basalt` basins, `TimberBough` canopy ledges (occluding vertical Staff strikes), acid rain, and Venom Bog Egg Lairs. |
 | `ENV-05` | **Pastoral Heartland** | Sunlit meadow ledges, drifting pollen motes, wandering live wool sheep pastures, and Sun-Meadow Aerie Egg Lairs. |
 | `ENV-06` | **Dragon Graveyard** | Rib-arch ossuary ledges, ghostly wisps, crypt bone recovery sites, and Ossuary Rib-Nest Egg Lairs. |
 | `ENV-P01` | **Celestial Spire (Heaven)** | Phasing `CloudLedge` platforms, golden light shafts, dynamic Top-4 Angelic roster led by the Dragon God, and Halo Sanctuary Egg Lairs. |
@@ -149,18 +186,18 @@ Dragons are defined by four independent genetic axes (active + dormant alleles) 
 
 ## Strategic Hex World & 3-Tab Lair Command
 
-The **World Hex Map (`WorldHexMap.tsx` + `WorldHexCanvas.tsx`)** renders procedural PixelFX biome hex tiles with animated flying dragon sorties, clickable/zoomable realm cameras, Fog of War toggles, forged-gold return / storm-teal 2× ferry range rings, live Sand+PixelFX garrison dragon & treasury plates, and a top **Forged Lance Tab Rail** into the **Stage-and-Ledger Lair Command (`LairDashboard.tsx`)**:
+The **World Hex Map (`WorldHexMap.tsx` + `WorldHexCanvas.tsx`)** renders procedural PixelFX biome hex tiles with animated flying dragon sorties, stationed Slot-1 dragons circling over occupied lairs, back-and-forth NPC mission trajectories, colored team conquest pennants, forged-gold return / storm-teal 2× ferry range rings, live Sand+PixelFX garrison dragon & treasury plates, and a top **Forged Lance Tab Rail** into the **Stage-and-Ledger Lair Command (`LairDashboard.tsx`)**:
 
 1. **Tab 1 — Garrison Formation Dais, Belly Hoard & Sky Routes**
    - **Left ~48% Open Backdrop Stage:** Carved isometric **2×4 stepped basalt cliff formation dais** with inlaid brass flight-rings (4 front-row Dragon Wave perches `W1`–`W4` + 4 back-row Wingman Monster perches), an element-reactive spotlight cone, upright pixel-art sprites with grounded shadows, and tactile bottom prompts (`[X] Edit`, `↑ Wave Up`, `↓ Reposition`, `[Y] Inspect Next`).
-   - **Upper-Right Unit Inspector & Belly Hoard Ledger:** Recessed `#0B0908` portrait alcove, `Cinzel` dragon title & level, shard gem pips, store feeding buttons, a **12-segment brass ribcage weight gauge**, and chamfered dark-slate cargo plates paired with `DIGEST` (ember-crimson spear pennant) and `REGURGITATE` / `INCUBATE` (storm-teal spear pennant) actions.
+   - **Upper-Right Unit Inspector & Belly Hoard Ledger:** Recessed `#0B0908` portrait alcove showing the unhelmeted bonded Royal Rider and color-coded Race/Element/Aura badges, `Cinzel` dragon title & level, shard gem pips, store feeding buttons, a **12-segment brass ribcage weight gauge**, and chamfered dark-slate cargo plates paired with `DIGEST` (ember-crimson spear pennant) and `REGURGITATE` / `INCUBATE` (storm-teal spear pennant) actions.
    - **Lower-Right Sky Routes Ledger:** Lists destinations as full-width asymmetric spear-tipped lance pennants (`.dj-pennant-spear`)—storm-teal `[FERRY]` pennants for one-click 2× one-way rebasing between owned roosts and ember-crimson `[SIEGE]` pennants for rival citadels—plus Wingman wave (`W1`–`W4`) notched plate assignment.
 2. **Tab 2 — Hatchery Splice Altar, 4-Axis Genetic Locus Matrix & Crypt Ossuary**
-   - **Left Stage:** Stepped basalt breeding dais showcasing the Sire perch, central Offspring Splice Altar under the element-reactive spotlight, Dam perch, and 4 lower-tier Egg & Ossuary Reliquary pedestals.
-   - **Right Ledgers:** Chamfered iron Sire/Dam selector strips and Gem/Ingot catalyst feeders (zero native `<select>` dropdowns), deterministic 4-Axis Mendelian & Catalyst probability cards (`computeBreedingGeneticsOdds`), incubating egg timers, and Crypt Intact Bone reanimation & scratch Skeleton assembly.
+   - **Left Stage:** Stepped basalt breeding dais showcasing the Sire perch, central Offspring Splice Altar under the element-reactive spotlight, Dam perch (with bonded Royal Race & Elemental Bloodline resonance badges), and 4 lower-tier Egg & Ossuary Reliquary pedestals.
+   - **Right Ledgers:** Chamfered iron Sire/Dam selector strips and Gem/Ingot catalyst feeders, deterministic 4-Axis Mendelian, Catalyst & **Bonded Royal Elemental Bloodline Resonance** probability cards (`computeBreedingGeneticsOdds`), incubating egg timers, and Crypt Intact Bone reanimation & scratch Skeleton assembly.
 3. **Tab 3 — Royal Pavilion, Hostage Dungeon, Draconic Armory & Hoard Vault**
-   - **Left Stage:** Stepped basalt Royal Pavilion showcasing the selected Armory Recipient portrait, stationed Dragon Mount, live Forge Anvil weapon/relic `PixelFxStage`, and 4 Royal Court / Captive Dungeon perches.
-   - **Right Ledgers:** 1:1 Arcane Gem Dragon-Bonding ritual plates, Hostage Dungeon action pennants (**Feed to Dragon for +450–650 XP**, Strip Regalia, Ransom, Force-Wed), unified **Right-Hand Weapon/Armour/Helmet Forge** + **Left-Hand Elemental Relic Forge** driven by chamfered iron selector plates, and the full-width bottom **Treasury Footer Bar** (`Silver`, `Gold`, `Sheep`, `Hoard Threat`, and `Incubation Bonus` / `Castle Tax`).
+   - **Left Stage:** Stepped basalt Royal Pavilion showcasing the unhelmeted Armory Recipient portrait, stationed Dragon Mount, live Forge Anvil weapon/relic `PixelFxStage`, and 4 Royal Court / Captive Dungeon perches displaying color-coded Race, Elemental Bloodline (including Dual-Element badges), and Always-On Sand Aura tags.
+   - **Right Ledgers:** 1:1 Arcane Gem Dragon-Bonding ritual plates, **Court Dynasty Controls (`WED COURT PAIR` & `SIRE HEIR (40S)`)**, Hostage Dungeon action pennants (**Feed to Dragon for +450–650 XP**, Strip Regalia, Ransom, **Force-Wed (`50S`) for Dual-Element Monarch union**), unified **Right-Hand Weapon/Armour Forge** + **Left-Hand Elemental Relic Forge** (with closed helmets removed from menu view so race and elemental color remain crystal clear), and the full-width bottom **Treasury Footer Bar**.
 
 ---
 
@@ -168,8 +205,9 @@ The **World Hex Map (`WorldHexMap.tsx` + `WorldHexCanvas.tsx`)** renders procedu
 
 | Action | Keyboard | Arena HUD / Touch |
 |---|---|---|
-| **Steer Left / Right** (Common) or **Turn CCW / CW** (Noble) | `A` / `D` or `←` / `→` | On-screen Left / Right buttons |
-| **Flap Wings** (Common) or **Forward Boost** (Noble) | `W`, `↑`, or `Space` | `Flap / Thrust [Space]` button |
+| **Steer Left / Right** (Common/Grounded) or **Turn CCW / CW** (Noble) | `A` / `D` or `←` / `→` | On-screen Left / Right buttons |
+| **Flap Wings / Jump** or **Forward Boost** (Noble) | `W`, `↑`, or `Space` | `Flap / Thrust [Space]` button |
+| **Voluntarily Dismount Dragon (Hold `0.4s`) / Whistle Recall Mount** | Hold `W` / `↑` (`0.4s`) | `Dismount / Recall` action |
 | **Instant Item Pickup / Snatch Egg / Grab Floating Crown** | `S`, `↓`, or `E` | `Pickup [S]` button |
 | **Trigger Breath Weapon** (Manual override) | `F` | `Breath [F]` button |
 | **Activate Left-Hand Elemental Relic** | `Shift` or `J` | `Left-Hand Relic [Shift / J]` button |
@@ -179,9 +217,9 @@ The **World Hex Map (`WorldHexMap.tsx` + `WorldHexCanvas.tsx`)** renders procedu
 
 ---
 
-## Sprite Catalog & Visual Reference
+## Sprite Catalog & Visual Reference (146 Sprites)
 
-All **113 sprites** below are exported directly from Dragon Joust's live procedural PixelFX 3D IK rigs, 4-colour grey base templates (`src/game/dragonBaseSprites.ts`), cellular `WorkbookSandMatrix` resource rasterizers, and world-map diorama modules via `src/game/spriteCatalogExporter.ts` into [`docs/sprites/`](docs/sprites/) so future visual iterations can be audited side by side.
+All **146 sprites** below are exported directly from Dragon Joust's live procedural PixelFX 3D IK rigs, 4-colour grey base templates (`src/game/dragonBaseSprites.ts` & `src/game/dragonExtendedSprites.ts`), the **8×Element Royal Matrix** (`src/engine/entities/RoyalMatrixAndAuras.ts`), cellular `WorkbookSandMatrix` resource rasterizers, and world-map diorama modules via `src/game/spriteCatalogExporter.ts` into [`docs/sprites/`](docs/sprites/) so visual iterations can be audited side by side.
 
 ### 1. Axis X — Common Winged Dragon Bodies, Wings & Anatomical Attacks (`src/game/dragonRig.ts`)
 
@@ -219,36 +257,69 @@ All **113 sprites** below are exported directly from Dragon Joust's live procedu
 |---|---|
 | ![Y-P01 Angel](docs/sprites/color-Y-P01.png)<br>`Y-P01` **Angel** *(Alabaster · `haloGlow` + Celestial Halo)* | ![Y-P02 Demon](docs/sprites/color-Y-P02.png)<br>`Y-P02` **Demon** *(Obsidian Magma · `magmaCracks` + Demon Horns)* |
 
-### 4. Axis Z — Dragon Heads, 4-Colour Grey Base Templates (`src/game/dragonBaseSprites.ts` & `src/game/dragonExtendedSprites.ts`) & Axis W — Wing Overrides
+### 4. 4-Colour Grey Base Templates, Axis Z — Dragon Heads (Common & Noble) & Axis W — Wing Overrides
 
 > All **8 Dragon Bodies** (`X-C01`–`X-C04` Common, `X-N01`–`X-N04` Noble) and **8 Interchangeable Axis-Z Heads** (4 Common `Z-01`–`Z-04` + 4 matching Noble `Z-01`–`Z-04`) are stored in strictly 4-colour grey (`#242424`, `#6b6b6b`, `#adadad`, `#f0f0f0`) and dynamically recovered across all 14 Axis-Y elemental palettes and scale shaders by the 4-Axis Dragon Matrix.
 
-| 4-Colour Grey Base Body (`X-C02`) | `Z-01` Base Grey (`24×20`) | `Z-02` Base Grey (`26×30`) | `Z-03` Base Grey (`25×18`) | `Z-04` Base Grey (`26×22`) |
-|---|---|---|---|---|
-| ![4-Grey Base Body](docs/sprites/base-grey-body-X-C02.png) | ![Z-01 4-Grey](docs/sprites/base-grey-head-Z-01.png) | ![Z-02 4-Grey](docs/sprites/base-grey-head-Z-02.png) | ![Z-03 4-Grey](docs/sprites/base-grey-head-Z-03.png) | ![Z-04 4-Grey](docs/sprites/base-grey-head-Z-04.png) |
-| Tone `0..3`: `#242424` · `#6b6b6b` · `#adadad` · `#f0f0f0` | `Z-01` **Horned (Cone)** | `Z-02` **Frilled (Beam)** | `Z-03` **Heavy Maw (Mortar Orb)** | `Z-04` **Armored Crest (Cloud)** |
-
-| `Z-01` Horned (Matrix Recovered) | `Z-02` Frilled (Matrix Recovered) | `Z-03` Heavy Maw (Matrix Recovered) | `Z-04` Armored Crest (Matrix Recovered) |
+| 4-Grey Common Bodies (`X-C01`–`X-C04`) | | | |
 |---|---|---|---|
-| ![Z-01 Horned](docs/sprites/head-Z-01.png) | ![Z-02 Frilled](docs/sprites/head-Z-02.png) | ![Z-03 Heavy Maw](docs/sprites/head-Z-03.png) | ![Z-04 Armored Crest](docs/sprites/head-Z-04.png) |
+| ![4-Grey X-C01](docs/sprites/base-grey-body-X-C01.png)<br>`X-C01` **Drake** (`96×51`) | ![4-Grey X-C02](docs/sprites/base-grey-body-X-C02.png)<br>`X-C02` **Dragon** (`85×59`) | ![4-Grey X-C03](docs/sprites/base-grey-body-X-C03.png)<br>`X-C03` **Wyvern** (`96×57`) | ![4-Grey X-C04](docs/sprites/base-grey-body-X-C04.png)<br>`X-C04` **Rampant** (`73×62`) |
+
+| 4-Grey Noble Bodies (`X-N01`–`X-N04`) | | | |
+|---|---|---|---|
+| ![4-Grey X-N01](docs/sprites/base-grey-body-X-N01.png)<br>`X-N01` **East Lung** (`209×114`) | ![4-Grey X-N02](docs/sprites/base-grey-body-X-N02.png)<br>`X-N02` **South Sea** (`213×116`) | ![4-Grey X-N03](docs/sprites/base-grey-body-X-N03.png)<br>`X-N03` **West Plumed** (`197×109`) | ![4-Grey X-N04](docs/sprites/base-grey-body-X-N04.png)<br>`X-N04` **North Linnorm** (`205×111`) |
+
+| Common Heads — 4-Grey Templates & Matrix-Recovered (`Z-01`–`Z-04`) | | | |
+|---|---|---|---|
+| ![Z-01 4-Grey](docs/sprites/base-grey-head-Z-01.png)<br>`Z-01` **Horned (4-Grey)** | ![Z-02 4-Grey](docs/sprites/base-grey-head-Z-02.png)<br>`Z-02` **Frilled (4-Grey)** | ![Z-03 4-Grey](docs/sprites/base-grey-head-Z-03.png)<br>`Z-03` **Heavy Maw (4-Grey)** | ![Z-04 4-Grey](docs/sprites/base-grey-head-Z-04.png)<br>`Z-04` **Armored Crest (4-Grey)** |
+| ![Z-01 Horned](docs/sprites/head-Z-01.png)<br>`Z-01` **Horned (Cone)** | ![Z-02 Frilled](docs/sprites/head-Z-02.png)<br>`Z-02` **Frilled (Beam)** | ![Z-03 Heavy Maw](docs/sprites/head-Z-03.png)<br>`Z-03` **Heavy Maw (Mortar)** | ![Z-04 Armored Crest](docs/sprites/head-Z-04.png)<br>`Z-04` **Armored Crest (Cloud)** |
+
+| Noble Heads — 4-Grey Templates & Matrix-Recovered (`Z-01`–`Z-04`) | | | |
+|---|---|---|---|
+| ![Noble Z-01 4-Grey](docs/sprites/base-grey-noble-head-Z-01.png)<br>Noble `Z-01` **Lung (4-Grey)** | ![Noble Z-02 4-Grey](docs/sprites/base-grey-noble-head-Z-02.png)<br>Noble `Z-02` **Sea (4-Grey)** | ![Noble Z-03 4-Grey](docs/sprites/base-grey-noble-head-Z-03.png)<br>Noble `Z-03` **Linnorm (4-Grey)** | ![Noble Z-04 4-Grey](docs/sprites/base-grey-noble-head-Z-04.png)<br>Noble `Z-04` **Plumed (4-Grey)** |
+| ![Noble Z-01](docs/sprites/noble-head-Z-01.png)<br>Noble `Z-01` **Horned Lung** | ![Noble Z-02](docs/sprites/noble-head-Z-02.png)<br>Noble `Z-02` **Frilled Sea** | ![Noble Z-03](docs/sprites/noble-head-Z-03.png)<br>Noble `Z-03` **Heavy Linnorm** | ![Noble Z-04](docs/sprites/noble-head-Z-04.png)<br>Noble `Z-04` **Plumed Crest** |
 
 | `W-W01` Bat Wings (Base) | `W-W04` Blade / Bone Wings | `W-P01` Angelic Override | `W-P02` Demonic Override |
 |---|---|---|---|
 | ![W-W01 Bat](docs/sprites/propulsion-W-W01.png) | ![W-W04 Blade](docs/sprites/propulsion-W-W04.png) | ![W-P01 Angelic](docs/sprites/propulsion-W-P01.png) | ![W-P02 Demonic](docs/sprites/propulsion-W-P02.png) |
 
-### 5. Mounted Rider Weapons, Metallurgy & Crowns (`src/game/dragonRig.ts`)
+### 5. Unhelmeted Mounted Riders, Weapons, Metallurgy & The 8×Element Royal Matrix (`src/engine/entities/RoyalMatrixAndAuras.ts`)
 
-| `WP-01` Sky-Lance | `WP-02` Warbow | `WP-03` Warhammer / Flail | `WP-04` Sword |
+#### 5A. Unhelmeted Mounted Riders — Weapons (`WP-01`–`WP-04`) & Metallurgy (`MAT-01`–`MAT-04`)
+
+| `WP-01` Sky-Lance *(Elf · Lightning)* | `WP-02` Warbow *(Birdman · Arcane)* | `WP-03` Warhammer *(Dwarf · Fire)* | `WP-04` Twin Sabres *(Minotaur · Holy)* |
 |---|---|---|---|
 | ![WP-01 Lance](docs/sprites/rider-weapon-WP-01.png) | ![WP-02 Warbow](docs/sprites/rider-weapon-WP-02.png) | ![WP-03 Warhammer](docs/sprites/rider-weapon-WP-03.png) | ![WP-04 Sword](docs/sprites/rider-weapon-WP-04.png) |
 
-| `MAT-01` Bronze | `MAT-02` Silver + Relic Ward | `MAT-03` Gold + Sovereign Crown | `MAT-04` Dragon Bone |
+| `MAT-01` Bronze *(Orc · Venom-Acid)* | `MAT-02` Silver + Ward *(Human · Frost)* | `MAT-03` Gold + Crown *(Dogman · Holy)* | `MAT-04` Dragon Bone *(Pterodactyl · Ghost)* |
 |---|---|---|---|
 | ![MAT-01 Bronze](docs/sprites/rider-material-MAT-01.png) | ![MAT-02 Silver](docs/sprites/rider-material-MAT-02.png) | ![MAT-03 Gold Crown](docs/sprites/rider-material-MAT-03.png) | ![MAT-04 Dragon Bone](docs/sprites/rider-material-MAT-04.png) |
 
-### 6. Wingman Monsters, Biome Bosses & Stunned Egg (`src/game/dragonRig.ts` · `drawModularMonsterRigged`)
+#### 5B. The 8 Unhelmeted Fantasy Races (`UNHELMETED_RACIAL_HEAD_MASKS_6X5` · Menu View Portraits)
 
-> **Sprite Iteration Note:** All 16 monster types (`M-T01`–`M-T08` Regulars, `M-B01`–`M-B08` Biome Bosses) currently render through the shared volumetric winged rig in `drawModularMonsterRigged` differentiated by scale (`1.55×` Regular vs. `2.1×` Boss), elemental coat palette, and faction banner pennant—making per-species monster silhouettes a prime target for future visual upgrades.
+| Race `0` — Human | Race `1` — Elf | Race `2` — Dwarf | Race `3` — Orc |
+|---|---|---|---|
+| ![Human](docs/sprites/royal-race-0-human.png)<br>**Human** *(Orbiting Shield Aura)* | ![Elf](docs/sprites/royal-race-1-elf.png)<br>**Elf** *(Surface-Tension Lightfoot)* | ![Dwarf](docs/sprites/royal-race-2-dwarf.png)<br>**Dwarf** *(Crystallize Forge Aura)* | ![Orc](docs/sprites/royal-race-3-orc.png)<br>**Orc** *(Combustion Repulsor Aura)* |
+
+| Race `4` — Dogman | Race `5` — Minotaur | Race `6` — Birdman | Race `7` — Pterodactyl Man |
+|---|---|---|---|
+| ![Dogman](docs/sprites/royal-race-4-dogman.png)<br>**Dogman** *(Subterranean Burrow)* | ![Minotaur](docs/sprites/royal-race-5-minotaur.png)<br>**Minotaur** *(Seismic Eruption)* | ![Birdman](docs/sprites/royal-race-6-birdman.png)<br>**Birdman** *(Vortex Updraft Aura)* | ![Pterodactyl Man](docs/sprites/royal-race-7-pterodactyl-man.png)<br>**Pterodactyl Man** *(Slipstream Jet)* |
+
+#### 5C. The 8 Elemental Bloodline Palettes, Dual-Element Monarch Union & Hostage Dungeon
+
+| Fire Bloodline | Frost Bloodline | Lightning Bloodline | Venom-Acid Bloodline |
+|---|---|---|---|
+| ![Fire Bloodline](docs/sprites/royal-element-Fire.png)<br>**Fire** (`#dc2626` / `#fb923c`) | ![Frost Bloodline](docs/sprites/royal-element-Frost.png)<br>**Frost** (`#0284c7` / `#7dd3fc`) | ![Lightning Bloodline](docs/sprites/royal-element-Lightning.png)<br>**Lightning** (`#ca8a04` / `#fde047`) | ![Venom Bloodline](docs/sprites/royal-element-Venom.png)<br>**Venom-Acid** (`#16a34a` / `#86efac`) |
+
+| Holy Bloodline | Darkness Bloodline | Arcane Bloodline | Ghost Bloodline |
+|---|---|---|---|
+| ![Holy Bloodline](docs/sprites/royal-element-Holy.png)<br>**Holy** (`#d97706` / `#fde68a`) | ![Dark Bloodline](docs/sprites/royal-element-Dark.png)<br>**Darkness** (`#4c1d95` / `#a78bfa`) | ![Arcane Bloodline](docs/sprites/royal-element-Arcane.png)<br>**Arcane** (`#9333ea` / `#f0abfc`) | ![Ghost Bloodline](docs/sprites/royal-element-Ghost.png)<br>**Ghost** (`#0d9488` / `#5eead4`) |
+
+| Dual-Element Wedded Monarch (`BIO-04` · `20px` Aura) | Captured Hostage Dungeon Portrait (Side-Only Cell Bars) |
+|---|---|
+| ![Dual-Element Monarch](docs/sprites/royal-dual-monarch.png)<br>**Lightning + Frost Dual-Element Monarch** *(Promoted via `wedRoyals`)* | ![Hostage Dungeon](docs/sprites/royal-hostage-dungeon.png)<br>**Captured Minotaur Holy Prince** *(Unobscured center racial head)* |
+
+### 6. Wingman Monsters, Biome Bosses & Stunned Egg (`src/game/dragonRig.ts` · `drawModularMonsterRigged`)
 
 | Regular Samples (`M-T01`–`M-T04`) | | | |
 |---|---|---|---|
@@ -262,7 +333,7 @@ All **113 sprites** below are exported directly from Dragon Joust's live procedu
 
 | Royals, Livestock & Regalia | | | | | |
 |---|---|---|---|---|---|
-| ![Walking Royal](docs/sprites/resource-royal-walking.png)<br>**Defending Royal** *(Walking)* | ![Shielded Royal](docs/sprites/resource-royal-shielded.png)<br>**Defending Royal** *(Golden Shield)* | ![Live Wool Sheep](docs/sprites/resource-sheep.png)<br>**Live Wool Sheep** | ![Roast Lamb](docs/sprites/resource-roast-lamb.png)<br>**Roast Lamb** | ![Sovereign Crown](docs/sprites/resource-crown.png)<br>**Sovereign Crown** | ![Dragon Bones](docs/sprites/resource-bone.png)<br>**Intact / Bulk Bone** |
+| ![Walking Royal](docs/sprites/resource-royal-walking.png)<br>**Defending Royal** *(Unhelmeted Minotaur · Holy)* | ![Shielded Royal](docs/sprites/resource-royal-shielded.png)<br>**Defending Royal** *(Golden Magic Shield)* | ![Live Wool Sheep](docs/sprites/resource-sheep.png)<br>**Live Wool Sheep** | ![Roast Lamb](docs/sprites/resource-roast-lamb.png)<br>**Roast Lamb** | ![Sovereign Crown](docs/sprites/resource-crown.png)<br>**Sovereign Crown** | ![Dragon Bones](docs/sprites/resource-bone.png)<br>**Intact / Bulk Bone** |
 
 | Dragon Eggs (4 Rarities) | | | |
 |---|---|---|---|
@@ -312,41 +383,62 @@ All **113 sprites** below are exported directly from Dragon Joust's live procedu
 |---|---|---|---|---|
 | ![LAIR-06](docs/sprites/lair-LAIR-06.png) | ![LAIR-07](docs/sprites/lair-LAIR-07.png) | ![LAIR-M01](docs/sprites/lair-LAIR-M01.png) | ![LAIR-P01](docs/sprites/lair-LAIR-P01.png) | ![LAIR-P02](docs/sprites/lair-LAIR-P02.png) |
 
-> **Regenerating the Sprite Catalog:** After editing any procedural renderer (`dragonRig.ts`, `resourceSprites.ts`, `hexTilePixelFx.ts`, `poiSpritePixelFx.ts`, or `lairSpritePixelFx.ts`), call `exportAllSpriteCatalogPngs()` from `src/game/spriteCatalogExporter.ts` in a running browser session to re-export all 113 PNGs into `docs/sprites/`.
+> **Regenerating the Sprite Catalog:** Call `exportAllSpriteCatalogPngs()` from `src/game/spriteCatalogExporter.ts` in either Node.js (`npx tsx`) or a browser session to re-export all **146 PNGs** directly into `docs/sprites/`.
 
 ---
 
 ## Project Architecture
 
 ```text
-├── docs/sprites/                     # 113 exported PNG sprite snapshots for README visual reference
+├── ARCHITECTURE_V2_HANDOFF.md        # Master V2 Falling-Sand & Multi-Genre Kinematics Specification
+├── docs/sprites/                     # 146 exported PNG sprite snapshots for README visual reference
 ├── index.html                        # HTML entry point & Cinzel / Marcellus / Alegreya fonts
 ├── metadata.json                     # App title & description metadata
 ├── package.json                      # Scripts & dependencies (React 19, Vite 8, Tailwind 4, pixelfx)
-├── public/assets/aistudio/           # Title screen artwork asset
+├── public/assets/aistudio/           # Title screen artwork & handoff specifications
 ├── src/
-│   ├── App.tsx                       # Top-level state machine (Title, Campaign, Infinite Dragons, Lair, Inspector, Arena)
+│   ├── App.tsx                       # Top-level state machine (Title, Campaign, VS Campaign, Infinite Dragons, Lair, Inspector, Arena)
 │   ├── components/
 │   │   ├── TitleScreen.tsx           # PixelFX-animated artwork title screen & mode launcher
-│   │   ├── WorldHexMap.tsx           # Interactive multi-plane hex UI, range rings, controls & Sand+PixelFX sidebar
-│   │   ├── WorldHexCanvas.tsx        # 60fps canvas rendering PixelFX biome hex tiles & animated flying dragon sprites
-│   │   ├── LairDashboard.tsx         # 3-Tab Lair & Royal Court Command (Slots/Ferry, Breeding/Genetics, Captives/Forge/Hoard)
-│   │   ├── JoustArena.tsx            # 60fps aerial jousting, Egg Escape side-scroller, anatomical claw/stinger attacks & Sand+PixelFX
-│   │   ├── MatrixInspector.tsx       # Live 4-Axis Dragon & Rider sandbox configurator + physics tuning sliders
-│   │   ├── SandSpriteStage.tsx       # Reusable 60fps Sand+PixelFX preview stages & computeBreedingGeneticsOdds
+│   │   ├── WorldHexMap.tsx           # Interactive multi-plane hex UI, range rings, NPC turn banner & Sand+PixelFX sidebar
+│   │   ├── WorldHexCanvas.tsx        # 60fps canvas rendering PixelFX biome hex tiles, stationed lair dragons, NPC flights & conquest pennants
+│   │   ├── LairDashboard.tsx         # 3-Tab Lair & Royal Court Command (Unhelmeted Royal Matrix, Court Weddings, Breeding & Armory)
+│   │   ├── JoustArena.tsx            # 60fps aerial/grounded jousting, Dismount/Hijack, Racial Sand Auras, Egg Escape & Sand+PixelFX
+│   │   ├── MatrixInspector.tsx       # Live 4-Axis Dragon & Unhelmeted Royal Race/Aura sandbox configurator + physics tuning sliders
+│   │   ├── SandSpriteStage.tsx       # Reusable 60fps Sand+PixelFX preview stages (Unhelmeted Royal portraits & Dragon stages)
 │   │   └── PixelFxStage.tsx          # Reusable 60fps PixelFX canvas wrapper with palette recoloring & auto-replay
+│   ├── engine/                       # V2 Structure-of-Arrays (SoA) Falling-Sand & Multi-Genre Kinematics Engine
+│   │   ├── core/
+│   │   │   ├── SandWorld.ts          # 336×170 SoA TypedArrays, toroidal ring buffer & 16×16 chunk sleep manager
+│   │   │   ├── MaterialRegistry.ts   # Data-driven material definitions & 4 movement archetype solvers
+│   │   │   ├── ReactionLUT.ts        # Pre-compiled 1D 65,536-entry (256×256) alchemical lookup table
+│   │   │   └── OffscreenRenderer.ts  # 300×170 ImageData compositor (World + EntityMask) -> 1200×680 Canvas
+│   │   ├── entities/
+│   │   │   ├── EntityManager.ts      # Entity registry, Layer-2 EntityMask stamper, corpse-to-sand baker & mount hijacking AI
+│   │   │   ├── ProjectileSystem.ts   # Sub-pixel Bresenham raycasting ballistics
+│   │   │   ├── SpriteMaskStamp.ts    # Rotated/articulated pixel-mask stamping & velocity displacement
+│   │   │   └── RoyalMatrixAndAuras.ts# 8×Element Royal Matrix, Unhelmeted 6×5 Racial Head Masks & 8 Always-On Racial Sand Auras
+│   │   ├── kinematics/
+│   │   │   ├── KinematicsController.ts # Hot-swappable state machine (Aerial <-> Serpentine <-> Grounded + Hold-UP Dismount)
+│   │   │   ├── FlapGlideKinematics.ts  # Impulse flap, glide drag & height-joust resolution
+│   │   │   ├── SerpentineKinematics.ts # Fixed-distance arc-length spine solver, sand eating & segment severing
+│   │   │   └── GroundedKinematics.ts   # 5-sensor raycast rig, 3px auto-step-up, slope angles & skid physics
+│   │   └── scrolling/
+│   │       └── LevelStreamer.ts      # Zero-copy ring-buffer level streamer spawning pipes & caverns into the 36px staging buffer
 │   ├── simulation/
 │   │   └── WorkbookSandMatrix.ts     # 300×170 Uint32Array falling-sand engine, 22-material chemistry LUT, Water Hub & scrolling
 │   ├── game/
-│   │   ├── types.ts                  # Locked domain types (Dragons, Riders, Settlements, Crowns, Cargo, WorldState)
+│   │   ├── types.ts                  # Locked domain types (Dragons, Royals with Race/Element bloodlines, Settlements, Crowns, WorldState)
 │   │   ├── catalogs.ts               # All Dragon (X/Y/Z/W + DRAGON_ELEMENTS), Rider (A/WP/LH/H/MAT), Biome, Lair & Gem catalogs
-│   │   ├── rules.ts                  # Pure domain rules & Prism invariants (P1–P13), breeding, bonding & auto-battle
-│   │   ├── worldInit.ts              # Initial multi-plane world state, factions, settlements, POIs & turn advancement
+│   │   ├── rules.ts                  # Pure domain rules & Prism invariants (P1–P13), wedRoyals, spliceRoyalOffspring & breeding resonance
+│   │   ├── worldInit.ts              # Initial multi-plane world state, 8-Race Castle Royal Families, POIs & turn advancement
+│   │   ├── worldGenerator.ts         # Procedural VS Campaign hex world generator (>=10 hex lair separation, Mainlands, Cardinal Realms)
+│   │   ├── npcAi.ts                  # Symmetrical NPC Dragon Knight AI controller (breeding, foraging, ferrying & sorties)
 │   │   ├── dragonBaseSprites.ts      # 4-colour grey base templates (X-C02 + 4 Common Z-heads), unified registries & Matrix recovery
 │   │   ├── dragonExtendedSprites.ts  # 4-colour grey RLE templates for X-C01/C03/C04, X-N01..N04 Noble bodies & 4 Noble Z-heads
-│   │   ├── dragonRig.ts              # PixelFX 3D IK rig rendering all 8 4-grey bodies + 8 heads, claw/stinger attacks & Noble 360° loops
+│   │   ├── dragonRig.ts              # PixelFX 3D IK rig rendering all 8 4-grey bodies + 8 heads, unhelmeted riders & Noble 360° loops
 │   │   ├── renderSprites.ts          # Physical sand pixel dragon, rider & monster rasterization
-│   │   ├── resourceSprites.ts        # Sand sprites for Royals + Magic Shield bubble, Gems, Wool Sheep, Roast Lamb, Metals, Bones & Eggs
+│   │   ├── resourceSprites.ts        # Sand sprites for Unhelmeted Royals + Magic Shield bubble, Gems, Sheep, Metals, Bones & Eggs
 │   │   ├── bow.ts                    # Balanced WP-02 Warbow auto-targeting & gravity/wind-affected sand arrow ballistics
 │   │   ├── warhammer.ts              # WP-03 Warhammer 360° spin, short-range auto-targeting throw & return physics
 │   │   ├── eggStealing.ts            # POI-09 Egg-Stealing biome lair setups, rarity escape configs, gates & Mother pursuit
@@ -354,12 +446,12 @@ All **113 sprites** below are exported directly from Dragon Joust's live procedu
 │   │   ├── hexTilePixelFx.ts         # Procedural PixelFX biome terrain tile sprites & variations for WorldHexCanvas
 │   │   ├── poiSpritePixelFx.ts       # Animated 48×48 PixelFX falling-sand World Map POI dioramas (POI-01..POI-09)
 │   │   ├── lairSpritePixelFx.ts      # Animated 56×56 PixelFX Castle & Lair fortress dioramas (LAIR-01..LAIR-P02)
-│   │   ├── worldMapFlight.ts         # Animated world-map dragon flight & ferry trajectory interpolation
+│   │   ├── worldMapFlight.ts         # Stationed Slot-1 lair dragons, animated sortie/ferry flights & back-and-forth NPC mission flights
 │   │   ├── titleScreenPixelFx.ts     # Landmark-aligned PixelFX animator for the illustrated Title Screen
-│   │   ├── customJoustPixelFx.ts     # Hitbox-locked breath, relic, aura, weapon & 8 full-screen biome weather PixelFX modules
+│   │   ├── customJoustPixelFx.ts     # Tuned hitbox-locked breath, relic, aura, weapon & 8 full-screen biome weather PixelFX modules
 │   │   ├── pixelfxMaps.ts            # Unified registry mapping workbook entities to stock & custom PixelFX modules
-│   │   ├── spriteCatalogExporter.ts  # Automated PNG sprite catalog exporter backing README.md's Sprite Catalog
-│   │   └── rules.test.ts             # 31 automated test suites covering all invariants, chemistry, 4-grey sprites, royals & dioramas
+│   │   ├── spriteCatalogExporter.ts  # Cross-environment PNG sprite catalog exporter backing README.md's 146-sprite catalog
+│   │   └── rules.test.ts             # 39 automated test suites covering all invariants, V2 engine, Royal Matrix, VS Campaign & sprites
 │   └── types/
 │       └── pixelfx.d.ts              # TypeScript declarations for pixelfx
 ```
@@ -387,15 +479,15 @@ npm install
 | `npm run build` | Builds the production bundle into `dist/`. |
 | `npm run preview` | Serves the production build locally for preview. |
 | `npm run lint` | Runs strict TypeScript type-checking (`tsc --noEmit`). |
-| `npx tsx --test src/game/rules.test.ts` | Runs all 31 automated domain, physics, chemistry, 4-grey sprite matrix, anatomy, PixelFX, and gameplay test suites. |
+| `npx tsx --test src/game/rules.test.ts` | Runs all **39 automated test suites** covering domain invariants, V2 falling-sand engine, 8×Element Royal Matrix, VS Campaign procedural generation, 4-grey sprite matrix, and PixelFX modules. |
 
 > **Tip:** Append `?autostart=1` to the dev URL (`http://localhost:3000/?autostart=1`) to jump straight past the Title Screen onto the World Hex Map.
 
 ---
 
-## Automated Test Suite
+## Automated Test Suite (39 Suites)
 
-The test suite (`src/game/rules.test.ts`) verifies **31 end-to-end suites** covering core invariants and simulation guarantees:
+The test suite (`src/game/rules.test.ts`) verifies **39 end-to-end suites** covering core invariants and simulation guarantees:
 
 1. Level-to-size scaling formulas (Scale, Stomach Capacity, Hex Range)
 2. `P1`: Bone & Afterlife Conservation (living drops once; Skeleton/Angel/Demon drop 0)
@@ -428,11 +520,19 @@ The test suite (`src/game/rules.test.ts`) verifies **31 end-to-end suites** cove
 29. Elemental Overhaul: 14 Element-First Palettes & Scale Shaders, 22-Material Chemistry LUT, Water Hub, Zero-G Arcane & Dual-Element Combos
 30. Common Dragon Body & Wing Refinements: Distinct 2-Leg/4-Leg Silhouettes, Wing Profiles, Rampant Front-Claw Slash & Wyvern Rear Stinger Lash
 31. 4-Colour Grey Dragon Base Sprites (All 4 Common Bodies + All 4 Noble Bodies + 4 Common Heads + 4 Noble Heads) & 4-Axis Dragon Matrix Color Recovery across all 14 Elements
+32. VS Campaign Mode: Procedural World Map Generator (`>=10` Hex Separation, Personal Mainlands, 4 Cardinal Noble Realms, Even-Random POIs) & Symmetrical NPC AI
+33. Menu Regressions: Left-Hand Relics Render Selected Element Palettes (All 8 Elements × `LH-01`–`LH-04`) & Wingman Wave Ring Assignment
+34. VS Campaign World Map: Stationed First-Slot Dragons Over All Occupied Lairs, Back-and-Forth NPC Mission Flights & Team Conquest Pennants
+35. Dragon-Joust V2 Falling-Sand Engine (SoA `SandWorld`, 64K `ReactionLUT`, Two-Layer `EntityMask`, Ballistic Projectiles, Multi-Genre Kinematics & Zero-Copy `LevelStreamer`)
+36. Breath Weapon Shape Tuning & Toned-Down Compact Shatter / Rime-Ice Decay Invariants
+37. Biome Joust Arena Ledge Sculpting, Contained Ledge Basins, Match-Start Liquid Stability & Transient Sprite Ledge Preservation
+38. 8×Element Royal Matrix, 8 Always-On Same-Element Sand-Physics Auras, Hold-UP Dismount/Recall, Two-Way Mount Hijacking & Dismounted POIs
+39. Royal Matrix Court System, Castle POI Royalty, Marriage & Breeding Dual-Bloodlines, Unhelmeted Menu Masks & True Elemental Colors
 
 ---
 
 ## Tech Stack & License
 
 - **Frontend:** React 19, TypeScript, Vite 8, Tailwind CSS 4, Lucide Icons, Motion
-- **Procedural VFX & Rigging:** [`patch-gg/pixelfx`](https://github.com/patch-gg/pixelfx) + custom cellular `WorkbookSandMatrix` engine
+- **Procedural VFX, V2 Sand Engine & Rigging:** [`patch-gg/pixelfx`](https://github.com/patch-gg/pixelfx) + V2 SoA `SandWorld` (`src/engine/`) & `WorkbookSandMatrix` (`src/simulation/`)
 - **License:** [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)

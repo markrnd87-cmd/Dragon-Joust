@@ -24,9 +24,15 @@ import {
 import { DRAGON_COLOR_PIXELFX } from './pixelfxMaps';
 import { calculateDragonScale } from './rules';
 import {
+  FantasyRace,
+  resolveRoyalMatrixIdentity,
+  UNHELMETED_RACIAL_HEAD_MASKS_6X5,
+} from '../engine/entities/RoyalMatrixAndAuras';
+import {
   DragonEntity,
   MonsterEntity,
   RiderLoadout,
+  RoyalPerson,
 } from './types';
 import {
   CELL_OWNER_NEUTRAL,
@@ -467,12 +473,32 @@ let sharedOffscreen: HTMLCanvasElement | null = null;
 let sharedOffscreenCtx: CanvasRenderingContext2D | null = null;
 let sharedImageData: ImageData | null = null;
 
+let headlessImageData: ImageData | null = null;
+
 function ensureOffscreen(): {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
   imgData: ImageData;
 } | null {
-  if (typeof document === 'undefined') return null;
+  if (typeof document === 'undefined') {
+    if (!headlessImageData) {
+      headlessImageData = {
+        data: new Uint8ClampedArray(RW * RH * 4),
+        width: RW,
+        height: RH,
+        colorSpace: 'srgb',
+      } as ImageData;
+    }
+    return {
+      canvas: {
+        width: RW,
+        height: RH,
+        _rgba: headlessImageData.data,
+      } as unknown as HTMLCanvasElement,
+      ctx: { putImageData() {} } as unknown as CanvasRenderingContext2D,
+      imgData: headlessImageData,
+    };
+  }
   if (!sharedOffscreen) {
     sharedOffscreen = document.createElement('canvas');
     sharedOffscreen.width = RW;
@@ -538,6 +564,10 @@ function stampPixelFxRiderIntoBuffer(params: {
   weaponSpinAngle?: number;
   weaponThrownOutOfHand?: boolean;
   riderScale?: number;
+  hideHelmet?: boolean;
+  riderRoyal?: RoyalPerson | null;
+  riderRace?: number;
+  riderElement?: string;
 }) {
   const {
     saddleX,
@@ -552,7 +582,28 @@ function stampPixelFxRiderIntoBuffer(params: {
     weaponSpinAngle,
     weaponThrownOutOfHand = false,
     riderScale = 0.72,
+    hideHelmet = false,
+    riderRoyal = null,
+    riderRace,
+    riderElement,
   } = params;
+
+  const royalIdentity = resolveRoyalMatrixIdentity(
+    riderRoyal ?? {
+      race: riderRace,
+      nativeElement: riderElement,
+    },
+    loadout
+  );
+  const elementalRamp = [
+    hex(royalIdentity.crownHex) >>> 0,
+    hex(royalIdentity.midtoneHex) >>> 0,
+    hex(royalIdentity.primaryHex) >>> 0,
+    hex(royalIdentity.outlineHex) >>> 0,
+  ];
+  const secondaryCol = royalIdentity.secondaryHex
+    ? hex(royalIdentity.secondaryHex) >>> 0
+    : elementalRamp[2];
 
   const weaponMap: Record<string, PixelFxPose['weapon']> = {
     'WP-01': 'spear', // Sky-Lance
@@ -594,7 +645,7 @@ function stampPixelFxRiderIntoBuffer(params: {
   const riderSkel = skeleton(riderPose);
   const armourRamp = MATERIAL_ARMOUR_RAMPS[loadout.armourMaterial] ?? MATERIAL_ARMOUR_RAMPS['MAT-02'];
   const helmetRamp = MATERIAL_ARMOUR_RAMPS[loadout.helmetMaterial] ?? MATERIAL_ARMOUR_RAMPS['MAT-02'];
-  const inkCol = hex('#090a12') >>> 0;
+  const inkCol = hex(royalIdentity.outlineHex) >>> 0;
   const whiteCol = hex('#ffffff') >>> 0;
 
   // Foot-to-saddle offset: in pixelfx rig, pelvis is around y = -16 from feet (0, 0)
@@ -607,6 +658,12 @@ function stampPixelFxRiderIntoBuffer(params: {
     // Weapon pixels (further out horizontally from torso) keep steel/gold weapon tones
     const isWeaponPixel = Math.abs(posedRider.xs[i]) > 11 || posedRider.ys[i] < -34;
     if (weaponThrownOutOfHand && isWeaponPixel) {
+      continue;
+    }
+
+    const isHeadPixel = posedRider.ys[i] < -23 && Math.abs(posedRider.xs[i]) <= 8;
+    // When hideHelmet is true (or in unhelmeted menu views), skip the closed metal helm pixels so the racial head mask is clear
+    if (hideHelmet && isHeadPixel) {
       continue;
     }
 
@@ -629,7 +686,6 @@ function stampPixelFxRiderIntoBuffer(params: {
     const lum = (0.3 * r8 + 0.59 * g8 + 0.11 * b8) / 255;
     const toneIdx = lum > 0.78 ? 0 : lum > 0.55 ? 1 : lum > 0.32 ? 2 : 3;
 
-    const isHeadPixel = posedRider.ys[i] < -23 && Math.abs(posedRider.xs[i]) <= 8;
     const isGoldPiece =
       (isHeadPixel && loadout.helmetMaterial === 'MAT-03') ||
       (!isHeadPixel && !isWeaponPixel && loadout.armourMaterial === 'MAT-03');
@@ -637,6 +693,12 @@ function stampPixelFxRiderIntoBuffer(params: {
       isGoldPiece &&
       toneIdx === 0 &&
       ((Math.round(wx) * 7 + Math.round(wy) * 13 + Math.floor(flapPhase * 5)) & 15) === 0;
+
+    // In menu views (hideHelmet) or when a Royal/Race is mounted, tint the torso armor base with their Elemental Bloodline color
+    const useElementalArmor =
+      !isWeaponPixel &&
+      !isHeadPixel &&
+      (hideHelmet || Boolean(riderRoyal) || riderRace !== undefined || riderElement !== undefined);
 
     const mappedColor = hitFlash
       ? whiteCol
@@ -646,12 +708,22 @@ function stampPixelFxRiderIntoBuffer(params: {
       ? rawC
       : isHeadPixel
       ? helmetRamp[toneIdx]
+      : useElementalArmor
+      ? toneIdx === 0
+        ? elementalRamp[0]
+        : toneIdx === 1
+        ? elementalRamp[1]
+        : toneIdx === 2
+        ? royalIdentity.secondaryHex && ((Math.round(wy) & 1) === 1)
+          ? secondaryCol
+          : elementalRamp[2]
+        : armourRamp[3]
       : armourRamp[toneIdx];
 
     plotVoxel(wx, wy, saddleZ + 2.8, lum, 91, 2, mappedColor);
   }
 
-  // Render 4-Axis Helmet Crest / Royal Crown at the solved 3D head/crown joint
+  // Render Unhelmeted 6×5 Racial Head Mask OR 4-Axis Helmet Crest / Royal Crown at the solved 3D head/crown joint
   const headJoint = riderSkel.joints.head;
   if (headJoint) {
     const hx = footX + headJoint[0] * facing * R_SCALE;
@@ -660,9 +732,47 @@ function stampPixelFxRiderIntoBuffer(params: {
       loadout.helmet === 'H-REG-01' ||
       loadout.helmet === 'H-REG-02' ||
       loadout.helmet === 'H-REG-03' ||
-      Boolean(loadout.equippedCrownId);
+      Boolean(loadout.equippedCrownId) ||
+      riderRoyal?.rank === 'BIO-04' ||
+      riderRoyal?.hasTiara;
 
-    if (isCrown) {
+    if (hideHelmet || riderRoyal || riderRace !== undefined) {
+      // Stamp the crisp Unhelmeted 6×5 Racial Head Mask directly at the head bone in the rider's Elemental Bloodline colors
+      const headMask =
+        UNHELMETED_RACIAL_HEAD_MASKS_6X5[royalIdentity.race as FantasyRace] ??
+        UNHELMETED_RACIAL_HEAD_MASKS_6X5[FantasyRace.HUMAN];
+      const hStep = Math.max(0.85, R_SCALE * 1.15);
+      for (let r = 0; r < 5; r++) {
+        for (let c = 0; c < 6; c++) {
+          const val = headMask[r * 6 + c];
+          if (val === 0) continue;
+          const colIdx = facing === 1 ? c : 5 - c;
+          const px = hx + (colIdx - 2.5) * hStep;
+          const py = hy + (r - 3.2) * hStep;
+          const vCol = hitFlash
+            ? whiteCol
+            : val === 1
+            ? elementalRamp[3]
+            : val === 2
+            ? elementalRamp[2]
+            : val === 3
+            ? elementalRamp[1]
+            : elementalRamp[0];
+          plotVoxel(px, py, saddleZ + 4.2, val === 4 ? 1 : 0.7, 92, 2, vCol);
+        }
+      }
+
+      if (isCrown) {
+        const goldHi = hex('#fef08a') >>> 0;
+        const goldMid = hex('#facc15') >>> 0;
+        // Open 3-spire royal crown perched cleanly above the unhelmeted racial brow
+        plotVoxel(hx - 2.2 * hStep, hy - 4.4 * hStep, saddleZ + 4.6, 1, 92, 2, goldHi);
+        plotVoxel(hx, hy - 5.2 * hStep, saddleZ + 4.6, 1, 92, 2, goldHi);
+        plotVoxel(hx + 2.2 * hStep, hy - 4.4 * hStep, saddleZ + 4.6, 1, 92, 2, goldHi);
+        plotVoxel(hx - 1.1 * hStep, hy - 4.1 * hStep, saddleZ + 4.5, 1, 92, 2, goldMid);
+        plotVoxel(hx + 1.1 * hStep, hy - 4.1 * hStep, saddleZ + 4.5, 1, 92, 2, goldMid);
+      }
+    } else if (isCrown) {
       const goldHi = hex('#fef08a') >>> 0;
       const goldMid = hex('#facc15') >>> 0;
       const gemRed = hex('#ef4444') >>> 0;
@@ -1575,6 +1685,10 @@ function rasterizeCommonWingedDragonRig3D(params: {
   weaponThrownOutOfHand?: boolean;
   clawSlashPhase?: number;
   stingerStrikePhase?: number;
+  hideHelmet?: boolean;
+  riderRoyal?: RoyalPerson | null;
+  riderRace?: number;
+  riderElement?: string;
 }) {
   const {
     facing: f,
@@ -1590,6 +1704,10 @@ function rasterizeCommonWingedDragonRig3D(params: {
     weaponThrownOutOfHand,
     clawSlashPhase = 0,
     stingerStrikePhase = 0,
+    hideHelmet = false,
+    riderRoyal = null,
+    riderRace,
+    riderElement,
   } = params;
 
   void animTime;
@@ -1762,6 +1880,10 @@ function rasterizeCommonWingedDragonRig3D(params: {
       hitFlash,
       weaponSpinAngle,
       weaponThrownOutOfHand,
+      hideHelmet,
+      riderRoyal,
+      riderRace,
+      riderElement,
     });
   }
 }
@@ -1932,6 +2054,10 @@ function rasterizeNobleSerpentineDragonRig3D(params: {
   serpentineHistory?: SerpentinePathHistory;
   weaponSpinAngle?: number;
   weaponThrownOutOfHand?: boolean;
+  hideHelmet?: boolean;
+  riderRoyal?: RoyalPerson | null;
+  riderRace?: number;
+  riderElement?: string;
 }): {
   localSpine: { pos: Vec3; angle: number }[];
   denseSpine: DenseSerpentineSample[];
@@ -1952,6 +2078,10 @@ function rasterizeNobleSerpentineDragonRig3D(params: {
     serpentineHistory,
     weaponSpinAngle,
     weaponThrownOutOfHand,
+    hideHelmet = false,
+    riderRoyal = null,
+    riderRace,
+    riderElement,
   } = params;
 
   const scale = calculateDragonScale(dragon.level);
@@ -2301,6 +2431,10 @@ function rasterizeNobleSerpentineDragonRig3D(params: {
       weaponSpinAngle,
       weaponThrownOutOfHand,
       riderScale: 1.25,
+      hideHelmet,
+      riderRoyal,
+      riderRace,
+      riderElement,
     });
   }
 
@@ -2434,6 +2568,10 @@ export function drawModularDragonAndRider(params: {
   weaponThrownOutOfHand?: boolean;
   clawSlashPhase?: number;
   stingerStrikePhase?: number;
+  hideHelmet?: boolean;
+  riderRoyal?: RoyalPerson | null;
+  riderRace?: number;
+  riderElement?: string;
 }) {
   const {
     ctx,
@@ -2458,6 +2596,10 @@ export function drawModularDragonAndRider(params: {
     weaponThrownOutOfHand,
     clawSlashPhase = 0,
     stingerStrikePhase = 0,
+    hideHelmet = false,
+    riderRoyal = null,
+    riderRace,
+    riderElement,
   } = params;
 
   const off = ensureOffscreen();
@@ -2491,6 +2633,10 @@ export function drawModularDragonAndRider(params: {
       serpentineHistory,
       weaponSpinAngle,
       weaponThrownOutOfHand,
+      hideHelmet,
+      riderRoyal,
+      riderRace,
+      riderElement,
     });
   } else {
     // ------------------------------------------------------------------------
@@ -2510,6 +2656,10 @@ export function drawModularDragonAndRider(params: {
       weaponThrownOutOfHand,
       clawSlashPhase,
       stingerStrikePhase,
+      hideHelmet,
+      riderRoyal,
+      riderRace,
+      riderElement,
     });
   }
 

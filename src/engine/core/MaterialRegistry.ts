@@ -19,10 +19,22 @@ export enum MoveArchetype {
   GAS_ENERGY = 4, // Flame, Steam, ToxicFume, ArcLightning, VoidMiasma
 }
 
+export enum ElementType {
+  NONE = 0,
+  FIRE = 1 << 0, // Matches Fire, Magma, CinderAsh, Ember, Hellfire, MoltenSlag
+  ICE = 1 << 1, // Matches RimeIce, Snow, Frost, ChilledWater, IcicleShard
+  VENOM = 1 << 2, // Matches VenomAcid, ToxicFume, BlightSludge
+  STORM = 1 << 3, // Matches ArcLightning, StormCloud, ChargedWater, WindPlume
+  SHADOW = 1 << 4, // Matches ShadowPitch (Oil), VoidMiasma, BoneAsh, DarkShadow
+  ARCANE = 1 << 5, // Matches AetherCrystal, ManaVapor, StarlightSand, HolyLight
+}
+
 export interface MaterialDef {
   id: number;
   name: string;
   archetype: MoveArchetype;
+  /** Elemental affinity bitflag for Royal Matrix Racial Sand Auras */
+  element: ElementType;
   /** Controls sinking/floating stratification (e.g. Pitch/Oil < Water < Acid < Sand/Slag) */
   density: number;
   /** Horizontal step distance for liquids/gases (e.g., Water=4, Magma=1) */
@@ -53,6 +65,72 @@ function registerMat(def: MaterialDef): void {
   MATERIAL_REGISTRY[def.id & 0xff] = def;
 }
 
+function inferMaterialElement(id: CellMat): ElementType {
+  switch (id) {
+    case CellMat.Fire:
+    case CellMat.CinderAsh:
+    case CellMat.Hellfire:
+    case CellMat.Lava:
+    case CellMat.ThermalUpdraft:
+    case CellMat.MoltenSlag:
+    case CellMat.Smoke:
+    case CellMat.RoastLamb:
+    case CellMat.DragonSandCrimson:
+    case CellMat.DragonSandTiger:
+    case CellMat.DragonSandDemon:
+      return ElementType.FIRE;
+    case CellMat.Frost:
+    case CellMat.RimeIce:
+    case CellMat.IcicleShard:
+    case CellMat.PackedSnow:
+    case CellMat.SeaWater:
+    case CellMat.DragonSandCobalt:
+      return ElementType.ICE;
+    case CellMat.VenomAcid:
+    case CellMat.ToxicVapor:
+    case CellMat.TimberBough:
+    case CellMat.DragonSandEmerald:
+      return ElementType.VENOM;
+    case CellMat.Lightning:
+    case CellMat.CloudMist:
+    case CellMat.WindPlume:
+    case CellMat.Steam:
+    case CellMat.CloudLedge:
+    case CellMat.GearBronze:
+    case CellMat.GearSilver:
+    case CellMat.GearGold:
+    case CellMat.InvulnMetal:
+    case CellMat.DragonSandGold:
+    case CellMat.DragonSandMetal:
+      return ElementType.STORM;
+    case CellMat.DarkShadow:
+    case CellMat.GhostMist:
+    case CellMat.Obsidian:
+    case CellMat.Oil:
+    case CellMat.VoidMotes:
+    case CellMat.BoneToken:
+    case CellMat.BoneShrapnel:
+    case CellMat.GearDragonBone:
+    case CellMat.DragonSandDark:
+    case CellMat.DragonSandGhost:
+    case CellMat.DragonSandSkeleton:
+    case CellMat.DragonSandStarVoid:
+      return ElementType.SHADOW;
+    case CellMat.HolyLight:
+    case CellMat.ArcaneAether:
+    case CellMat.CelestialLight:
+    case CellMat.RelicWard:
+    case CellMat.GemCrystal:
+    case CellMat.CrownToken:
+    case CellMat.DragonSandHoly:
+    case CellMat.DragonSandArcane:
+    case CellMat.DragonSandAngel:
+      return ElementType.ARCANE;
+    default:
+      return ElementType.NONE;
+  }
+}
+
 // Initialize all 256 slots with AIR fallback so O(1) array indexing never hits undefined
 const AIR_COLORS = new Uint32Array([0x00000000, 0x00000000, 0x00000000, 0x00000000]);
 for (let id = 0; id < 256; id++) {
@@ -60,6 +138,7 @@ for (let id = 0; id < 256; id++) {
     id,
     name: id === 0 ? 'Empty' : `Mat_${id}`,
     archetype: id === 0 ? MoveArchetype.AIR : MoveArchetype.STATIC,
+    element: ElementType.NONE,
     density: id === 0 ? 0 : 500,
     dispersion: 0,
     inertialResistance: 1.0,
@@ -70,11 +149,12 @@ for (let id = 0; id < 256; id++) {
   };
 }
 
-// Populate all 57+ Dragon-Joust CellMat entries with exact V2 archetype, density, dispersion & palette
+// Populate all 57+ Dragon-Joust CellMat entries with exact V2 archetype, element, density, dispersion & palette
 const ALL_CELL_MATS: Array<{
   id: CellMat;
   name: string;
   archetype: MoveArchetype;
+  element?: ElementType;
   density?: number;
   dispersion?: number;
   inertialResistance?: number;
@@ -88,6 +168,7 @@ const ALL_CELL_MATS: Array<{
     id: CellMat.Empty,
     name: 'Empty',
     archetype: MoveArchetype.AIR,
+    element: ElementType.NONE,
     density: 0,
     dispersion: 0,
     inertialResistance: 0,
@@ -98,6 +179,7 @@ const ALL_CELL_MATS: Array<{
     id: CellMat.Fire,
     name: 'Fire',
     archetype: MoveArchetype.GAS_ENERGY,
+    element: ElementType.FIRE,
     density: -48,
     dispersion: 2,
     defaultLife: 38,
@@ -600,6 +682,7 @@ for (let i = 0; i < ALL_CELL_MATS.length; i++) {
     id: entry.id,
     name: entry.name,
     archetype: entry.archetype,
+    element: entry.element ?? inferMaterialElement(entry.id),
     density,
     dispersion: entry.dispersion ?? (entry.archetype === MoveArchetype.LIQUID ? 3 : 1),
     inertialResistance:

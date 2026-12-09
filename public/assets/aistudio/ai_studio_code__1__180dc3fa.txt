@@ -1,0 +1,819 @@
+# DRAGON-JOUST V2: MASTER FALLING-SAND ENGINE, ROYAL MATRIX & RPG HANDOFF DOCUMENT
+
+**Target Repository:** `https://github.com/markrnd87-cmd/Dragon-Joust`  
+**Tech Stack:** TypeScript, HTML5 Canvas (`ImageData` 4× pipeline), React, Vite, Bun  
+**Target Performance:** Locked 60 FPS on a single CPU thread  
+
+---
+
+## 1. EXECUTIVE SUMMARY & ARCHITECTURAL GOALS
+
+This document provides the complete ground-up architectural specification and reference TypeScript implementation to overhaul **Dragon-Joust**. It replaces the original packed `Uint32Array` matrix (`WorkbookSandMatrix.ts`) with a cache-friendly, Structure-of-Arrays (SoA) falling-sand engine, a modular kinematics suite, and an RPG Royal Matrix.
+
+The engine simultaneously powers four gameplay paradigms on a unified pixel grid:
+1. **Arena Wrap-Around Jousting (*Dragon Joust*):** Flap-and-glide aerial combat, height-based lance superiority, and left-to-right toroidal screen wrapping.
+2. **One-Way Side-Scrolling Gauntlets (*Flappy Bird* Egg-Escape & Dungeon Side-Scroll POIs):** Continuous horizontal terrain streaming using a zero-copy `336×170` ring buffer with a 36-pixel off-screen staging zone.
+3. **360° Articulated Serpents (*Snake.io* / Noble Dragons):** Fixed-arc-length serpentine spines (`SerpentineHistory`) with pixel eating, growth, and body-segment severing.
+4. **Grounded Action Platforming & Dismounted Combat (*Mega Man* / *Sonic*):** Raycast foot sensors, 3-pixel auto-step-up over jagged sand terrain, slope-angle calculation, dynamic mount/dismount, wild dragon taming, and two-way mount hijacking.
+
+---
+
+## 2. TARGET REPOSITORY FILE STRUCTURE
+
+Refactor and scaffold the simulation core under `src/engine/` with zero React dependencies inside the simulation loop:
+
+```text
+src/
+└── engine/
+    ├── core/
+    │   ├── SandWorld.ts              # 336x170 SoA TypedArrays, Ring-Buffer indexing, 16x16 bitwise chunk sleep
+    │   ├── MaterialRegistry.ts       # 22+ elemental materials & 4 movement archetype solvers
+    │   ├── ReactionLUT.ts            # 1D 65,536-entry (256x256) alchemical & entity-damage lookup table
+    │   └── OffscreenRenderer.ts      # 300x170 ImageData compositor (Layer 2 over Layer 1) -> 1200x680 Canvas
+    ├── entities/
+    │   ├── RoyalMatrixAndAuras.ts    # Universal Greyscale Body, 8 Racial Heads, 8 Always-On Sand Auras, RPG state
+    │   ├── EntityManager.ts          # Layer-2 EntityMask stamper, elemental palette tinter, corpse-to-sand baker
+    │   └── ProjectileSystem.ts       # Sub-pixel Bresenham raycasting ballistics & Runed Weapon sand trails
+    ├── kinematics/
+    │   ├── KinematicsAndMounting.ts  # 5-Sensor Grounded Platformer, Hold-UP Dismount/Recall, Taming & Hijacking
+    │   ├── FlapGlideKinematics.ts    # Joust / Flappy impulse flap, glide drag, height-superiority lancing
+    │   └── SerpentineKinematics.ts   # Fixed-arc-length 360° Noble Dragon spine solver, sand eating & severing
+    └── poi/
+        ├── RoyalDuelPOI.ts           # Dismounted 1v1 coliseum manager & Feudal Rank / Bloodline rewards
+        └── DungeonSideScrollPOI.ts   # 36px staging-buffer platformer streamer & Vault Relic / Tome rewards
+```
+
+---
+
+## 3. CORE ENGINE ARCHITECTURE
+
+### 3.1 Grid Resolution, Ring Buffer & Bitwise Chunking
+* **Visible Viewport:** `300 × 170` cells (rendered to a `300 × 170` offscreen `ImageData` buffer and blitted 4× to the `1200 × 680` main canvas with `imageSmoothingEnabled = false`).
+* **Internal Memory Grid:** **`336 × 170`** (`57,120` cells).
+  * `336` provides the `300px` visible viewport plus a **`36px` off-screen staging zone** on the right where side-scrolling pipes, cavern walls, and platforms spawn and settle before scrolling into view.
+  * `336` is cleanly divisible by `16` (`21 × 11 = 231` chunks of `16 × 16` pixels), enabling bitwise chunk lookups (`x >> 4`, `y >> 4`).
+* **Zero-Copy Toroidal Ring Buffer:**
+  * Never copy or shift columns in memory when scrolling.
+  * Map logical X coordinates to memory column via `mx = ((logicalX + cameraX) % wrapSpan + wrapSpan) % wrapSpan`, where `wrapSpan = 300` in `WRAP_ARENA` mode and `wrapSpan = 336` in `SIDE_SCROLL` mode.
+
+### 3.2 Two-Layer "Dragon Sand" Architecture
+To allow living entities (Dragons, Serpentine Spines, Royals, Sheep, Arrows) to look and react like physical sand pixels without erasing background terrain as they move:
+* **Layer 1 (World Sand — `material`, `owner`, `life`, `flags`, `vx`, `vy`, `color`):** Holds world terrain, liquids, gases, fire, embedded arrows, and dead/dissolving corpses.
+* **Layer 2 (Living Entity Overlay — `entityMask`, `entityColor`):** Cleared at the start of every frame (`entityMask.fill(0)`) and re-stamped with all living entity silhouettes (`(entityId << 8) | bodyMaterialId`).
+  * **Entity $\rightarrow$ World Splashing:** When an entity stamps into `entityMask[idx]`, if `material[idx]` is a `LIQUID` or `POWDER`, the entity's `(vx, vy)` transfers to the world pixel, creating physical wakes and splashes.
+  * **World $\rightarrow$ Entity Alchemical Damage:** When a Layer-1 breath particle (`Flame`, `VenomAcid`, `ArcLightning`, `RimeFrost`) checks neighbor `nIdx` and sees `entityMask[nIdx] !== 0`, it queries `REACTION_LUT[(worldMat << 8) | bodyMat]` and applies damage directly to `entityId`.
+  * **Death $\rightarrow$ Corpse Dissolution (`bakeEntityToWorldSand`):** The exact frame an entity's HP reaches `0` (or a *Snake.io* tail segment is severed), its pixels stop stamping into Layer 2 and bake directly into Layer 1 (`material`, `color`, `vx`, `vy`) as real crumbling sand, meat, and ash.
+
+### 3.3 Sub-Pixel Ballistic Projectiles (`ProjectileSystem.ts`)
+Fast projectiles (Warbow arrows, Runed bolts, Lances, Mega Man blasts) update with sub-pixel float coordinates `(x, y, vx, vy)` and step along a **Bresenham Raycast Line** each frame:
+* In flight, they stamp their multi-pixel silhouette into Layer 2 (`entityMask`) so breath weapons can burn or deflect them mid-air.
+* On wall impact, they bake into Layer 1 (`material`) so arrows physically stick out of dungeon walls.
+* If fired from a **Runed Weapon** (Dungeon POI reward), they spawn trailing elemental sand pixels along their Bresenham path every frame.
+
+---
+
+## 4. THE 8×ELEMENT ROYAL MATRIX & ALWAYS-ON SAND-PHYSICS AURAS
+
+Every Royal and Dismounted Rider is composed of:
+1. **A Universal `6×8` Greyscale Humanoid Body Rig** (`UNIVERSAL_HUMANOID_BODY_6X8`).
+2. **One of 8 Swappable `6×5` Greyscale Racial Head Masks** (`RACIAL_HEAD_MASKS_6X5`) anchored to the neck joint.
+3. **Dynamic Elemental Palette Tinting:** The greyscale rig is colored by the Rider's `nativeElement` (`FIRE`, `ICE`, `VENOM`, `STORM`, `SHADOW`, `ARCANE`), matching the Dragon palettes, plus metallic crown highlights scaled by `FeudalRank`.
+4. **An Always-On Same-Element Sand-Physics Aura:** Every tick, the Rider manipulates all Layer-1 sand particles within their Aura radius (`R = 12 + feudalRank * 4`) whose element matches the Rider's `attunedElementsMask`:
+
+| ID | Fantasy Race | Group | Always-On Same-Element Sand-Physics Aura |
+| :- | :--- | :--- | :--- |
+| `0` | **Human** | Common | **Orbiting Shield Aura:** Pulls matching-element sand into a spinning centripetal ring (`0.65 * R`) around the Human to intercept incoming breath and arrows. |
+| `1` | **Elf** | Common | **Surface Tension / Lightfoot Aura:** Locks matching liquid, powder, or gas pixels directly beneath the Elf's feet (`vy = 0`, `auraLocked`) so the Elf runs and jumps across the surface of matching acid, fire, or water. |
+| `2` | **Dwarf** | Common | **Crystallize / Forge Aura:** Compresses loose matching particles underfoot into solid `STATIC` bridges and bunker walls (`Obsidian` at high Feudal Ranks). |
+| `3` | **Orc** | Common | **Combustion / Repulsor Aura:** Violently accelerates matching particles outward in a centrifugal shockwave while extending their `life` timer. |
+| `4` | **Dogman** | Beastman | **Subterranean Burrow Aura:** Fluidizes dense matching `POWDER` around the Dogman's hitbox, zeroing solid collision so they swim through elemental sand dunes. |
+| `5` | **Minotaur** | Beastman | **Seismic Eruption Aura:** Heavy landings/stomps launch all matching pixels within `±R` straight up (`vy = -11 * forceMult`) in twin vertical geysers. |
+| `6` | **Birdman** | Beastman | **Vortex Updraft Aura:** Creates a rising thermal tornado (`vy = -4 * forceMult`) of matching sand around the Birdman and reduces their fall gravity (`0.12`). |
+| `7` | **Pterodactyl Man** | Beastman | **Slipstream Jet Aura:** Focuses matching particles into a high-velocity horizontal railgun stream (`vx = facingDir * 9 * forceMult`) for sand-blasting and jet propulsion. |
+
+---
+
+## 5. MOUNT LIFECYCLE, TAMING, TWO-WAY HIJACKING & POIs
+
+### 5.1 Dismounting, Recall, Taming & Hijacking
+* **Hold D-Pad UP (`>= 0.4s`) While Mounted (Voluntary Dismount):** The Rider vaults upward (`vy = -5.0`) and switches to 5-sensor `GroundedKinematics`. Their Dragon enters `AI_STANDBY_CANOPY` and flies upward to wait safely at the top of the arena.
+* **Hold D-Pad UP (`>= 0.4s`) While Dismounted (Dragon Recall):** If not inside an indoor POI, the Rider's bonded Dragon switches from `AI_STANDBY_CANOPY` to `AI_RECALL_SWOOP`, diving down to catch and remount the Rider automatically.
+* **Forced Ejection on Dragon Death:** When a mounted Dragon's HP hits `0`, the Dragon dissolves into Layer-1 falling sand via `bakeEntityToWorldSand()`, while the Rider survives, ejecting into `GroundedKinematics` to fight on foot.
+* **Wild Dragon Taming & Two-Way Hijacking:**
+  * Whenever a dismounted Rider descends (`vy >= 0`) from above onto any Dragon's **Saddle Zone** (`|dx| <= 7`, `-8 <= dy <= 4`):
+  * If the Dragon is `WILD`, the Rider immediately mounts and **tames** it (`ownerId = rider.factionId`).
+  * If an **Enemy Rider** is seated in the saddle, the enemy is knocked out (`ejectRiderFromMount` with a `0.35s` cooldown) and the attacker **hijacks the Dragon**!
+  * Because the ejected rider is now on foot right next to the dragon, they can immediately wall-jump or use their Racial Aura to boost back above the saddle and **hijack their Dragon back**.
+
+### 5.2 Dismounted POIs & RPG Reward Tracks
+
+#### A. The Royal Duel POI (`RoyalDuelPOI.ts` — `BOUNDED_DUEL` / `WRAP_ARENA`)
+* **Gameplay:** Dragons wait outside in `AI_STANDBY_CANOPY`. Riders battle 1v1 (or free-for-all) on foot inside a destructible coliseum fed by elemental sand chutes.
+* **RPG Rewards on Victory:**
+  1. **Feudal Rank Promotion (`KNIGHT -> BARON -> DUKE -> MONARCH`):** Expands the Rider's Always-On Racial Aura radius (`16px -> 28px`), increases its physics force multiplier (`1.0x -> 1.75x`), and adds golden crown pixels to their rig.
+  2. **Dual-Element Bloodline Absorption:** Claims the defeated Royal's Elemental Crest (`rpg.attunedElementsMask |= rival.rpg.nativeElement`), allowing the victor's Racial Aura to manipulate multiple elements simultaneously.
+  3. **Wagered Mount Claim:** Converts the defeated rival's waiting standby Dragon to the victor's faction.
+
+#### B. The Dungeon Side-Scroll POI (`DungeonSideScrollPOI.ts` — `SIDE_SCROLL`)
+* **Gameplay:** One-way horizontal action-platforming gauntlet streamed via the 36px off-screen staging buffer (`logicalX = 300..335`). Riders traverse acid/magma moats, crumbling bridges, and guards using the 5-sensor `GroundedKinematics` rig (with 3-pixel auto-step-up) and their Always-On Racial Aura.
+* **RPG Rewards at the Dungeon Vault:**
+  1. **Primordial Relics (Self-Fueling Aura Engines):** Artifacts (e.g., *Ever-Burning Brazier*, *Chalice of Venom*, *Storm-Coil*, *Rime-Heart*) that passively trickle the Rider's matching elemental sand every tick (`spawnRatePerTick`), ensuring their Racial Aura never runs out of fuel even in barren arenas.
+  2. **Runed Weapons (Ballistic Sand-Casters):** Upgrades Warbows, Lances, and Hammers so sub-pixel projectiles leave trailing wakes of elemental sand across the sky to fuel the Rider's Aura.
+  3. **Elder Dragon Eggs & Serpentine Ascension Tomes:** Hatches a fresh high-tier Dragon if unmounted, or evolves the Rider's waiting Dragon to `mountEvolutionTier = 3` (a **360° Serpentine Noble Dragon** running `SerpentineKinematics`).
+
+---
+
+## 6. COMPLETE TYPESCRIPT REFERENCE IMPLEMENTATION
+
+### 6.1 `src/engine/core/SandWorld.ts`
+```typescript
+export type ScrollMode = 'WRAP_ARENA' | 'SIDE_SCROLL' | 'BOUNDED_DUEL';
+
+export enum ElementType {
+  NONE   = 0,
+  FIRE   = 1 << 0,
+  ICE    = 1 << 1,
+  VENOM  = 1 << 2,
+  STORM  = 1 << 3,
+  SHADOW = 1 << 4,
+  ARCANE = 1 << 5,
+}
+
+export enum MoveArchetype {
+  AIR        = 0,
+  STATIC     = 1,
+  POWDER     = 2,
+  LIQUID     = 3,
+  GAS_ENERGY = 4,
+}
+
+export interface MaterialDef {
+  id: number;
+  name: string;
+  element: ElementType;
+  archetype: MoveArchetype;
+  density: number;
+  dispersion: number;
+  isConductive: boolean;
+  isQuicksand: boolean;
+  baseColors: Uint32Array; // 0xAABBGGRR
+}
+
+export interface ReactionRule {
+  id: number;
+  selfBecomes: number;      // 0xFF = unchanged
+  neighborBecomes: number;  // 0xFF = unchanged
+  probability: number;      // 1..255
+  velocityBurst: number;
+  entityDamage: number;
+}
+
+export class SandWorld {
+  readonly viewWidth = 300;
+  readonly viewHeight = 170;
+  readonly memWidth = 336;   // 300 visible + 36px off-screen staging buffer (21 * 16)
+  readonly memHeight = 170;
+  readonly size = 336 * 170; // 57,120 cells
+
+  scrollMode: ScrollMode = 'WRAP_ARENA';
+  cameraX = 0;
+  tickClock = 0;
+
+  // --- LAYER 1: WORLD CELLULAR AUTOMATA (SoA) ---
+  material = new Uint8Array(this.size);
+  owner    = new Uint8Array(this.size);
+  life     = new Uint8Array(this.size);
+  flags    = new Uint8Array(this.size); // Bit 0: clock, Bit 1: isInert, Bit 2: auraLocked
+  vx       = new Int8Array(this.size);
+  vy       = new Int8Array(this.size);
+  color    = new Uint32Array(this.size);
+
+  // --- LAYER 2: LIVING ENTITY HITMASK & COMPOSITE COLORS ---
+  // Packed: (entityId << 8) | bodyMaterialId
+  entityMask  = new Uint16Array(this.size);
+  entityColor = new Uint32Array(this.size);
+
+  // --- 16x16 BITWISE CHUNK SLEEPING (21 x 11 = 231 Chunks) ---
+  readonly chunksX = 21;
+  readonly chunksY = 11;
+  chunkActiveThisTick = new Uint8Array(231);
+  chunkActiveNextTick = new Uint8Array(231);
+
+  // --- REGISTRIES & 64K REACTION LUT ---
+  materials: MaterialDef[] = new Array(256);
+  reactionLUT = new Uint16Array(65536); // Indexed via (matA << 8) | matB
+  reactionRules: ReactionRule[] = [];
+
+  constructor() {
+    this.chunkActiveThisTick.fill(1);
+    this.chunkActiveNextTick.fill(1);
+  }
+
+  public getIndex(logicalX: number, y: number): number {
+    if (y < 0 || y >= this.memHeight) return -1;
+    if (this.scrollMode === 'BOUNDED_DUEL') {
+      if (logicalX < 0 || logicalX >= this.viewWidth) return -1;
+      return y * this.memWidth + ((logicalX + this.cameraX) % this.memWidth);
+    }
+    const wrapSpan = this.scrollMode === 'WRAP_ARENA' ? this.viewWidth : this.memWidth;
+    const mx = ((logicalX + this.cameraX) % wrapSpan + wrapSpan) % wrapSpan;
+    return y * this.memWidth + mx;
+  }
+
+  public wakeCell(mx: number, my: number): void {
+    const cx = mx >> 4;
+    const cy = my >> 4;
+    this.chunkActiveNextTick[cy * this.chunksX + cx] = 1;
+    if ((mx & 15) === 0 && cx > 0) this.chunkActiveNextTick[cy * this.chunksX + (cx - 1)] = 1;
+    if ((mx & 15) === 15 && cx < 20) this.chunkActiveNextTick[cy * this.chunksX + (cx + 1)] = 1;
+    if ((my & 15) === 0 && cy > 0) this.chunkActiveNextTick[(cy - 1) * this.chunksX + cx] = 1;
+    if ((my & 15) === 15 && cy < 10) this.chunkActiveNextTick[(cy + 1) * this.chunksX + cx] = 1;
+  }
+
+  public spawnCell(
+    logicalX: number,
+    y: number,
+    matId: number,
+    ownerId = 0,
+    initVx = 0,
+    initVy = 0,
+    life = 255
+  ): void {
+    const idx = this.getIndex(logicalX, y);
+    if (idx === -1) return;
+    const def = this.materials[matId];
+    this.material[idx] = matId;
+    this.owner[idx] = ownerId;
+    this.life[idx] = life;
+    this.vx[idx] = initVx;
+    this.vy[idx] = initVy;
+    this.flags[idx] = this.tickClock;
+    if (def && def.baseColors.length > 0) {
+      this.color[idx] = def.baseColors[(Math.random() * def.baseColors.length) | 0];
+    } else {
+      this.color[idx] = 0;
+    }
+    const mx = idx % this.memWidth;
+    this.wakeCell(mx, y);
+  }
+
+  public swapCells(idxA: number, idxB: number): void {
+    const m = this.material[idxA]; this.material[idxA] = this.material[idxB]; this.material[idxB] = m;
+    const o = this.owner[idxA];    this.owner[idxA]    = this.owner[idxB];    this.owner[idxB]    = o;
+    const l = this.life[idxA];     this.life[idxA]     = this.life[idxB];     this.life[idxB]     = l;
+    const f = this.flags[idxA];    this.flags[idxA]    = this.flags[idxB];    this.flags[idxB]    = f;
+    const vx = this.vx[idxA];      this.vx[idxA]       = this.vx[idxB];       this.vx[idxB]       = vx;
+    const vy = this.vy[idxA];      this.vy[idxA]       = this.vy[idxB];       this.vy[idxB]       = vy;
+    const c = this.color[idxA];    this.color[idxA]    = this.color[idxB];    this.color[idxB]    = c;
+
+    this.flags[idxA] = (this.flags[idxA] & ~1) | this.tickClock;
+    this.flags[idxB] = (this.flags[idxB] & ~1) | this.tickClock;
+  }
+
+  public advanceSideScrollCamera(): number {
+    this.cameraX = (this.cameraX + 1) % this.memWidth;
+    const newRightmostLogicalX = this.memWidth - 1;
+    for (let y = 0; y < this.memHeight; y++) {
+      const idx = this.getIndex(newRightmostLogicalX, y);
+      if (idx !== -1) {
+        this.material[idx] = 0;
+        this.color[idx] = 0;
+        this.vx[idx] = 0;
+        this.vy[idx] = 0;
+      }
+    }
+    return newRightmostLogicalX;
+  }
+}
+
+export class OffscreenRenderer {
+  private offscreenCanvas: HTMLCanvasElement;
+  private offscreenCtx: CanvasRenderingContext2D;
+  private imageData: ImageData;
+  private pixelView: Uint32Array;
+
+  constructor() {
+    this.offscreenCanvas = document.createElement('canvas');
+    this.offscreenCanvas.width = 300;
+    this.offscreenCanvas.height = 170;
+    this.offscreenCtx = this.offscreenCanvas.getContext('2d')!;
+    this.imageData = this.offscreenCtx.createImageData(300, 170);
+    this.pixelView = new Uint32Array(this.imageData.data.buffer);
+  }
+
+  public render(world: SandWorld, targetCtx: CanvasRenderingContext2D): void {
+    const viewW = world.viewWidth;
+    const viewH = world.viewHeight;
+    const memW  = world.memWidth;
+    const wrapSpan = world.scrollMode === 'WRAP_ARENA' ? viewW : memW;
+    const camX  = world.cameraX;
+
+    let outIdx = 0;
+    for (let y = 0; y < viewH; y++) {
+      const rowBase = y * memW;
+      for (let sx = 0; sx < viewW; sx++) {
+        const mx = (sx + camX) % wrapSpan;
+        const memIdx = rowBase + mx;
+        this.pixelView[outIdx++] =
+          world.entityMask[memIdx] !== 0 ? world.entityColor[memIdx] : world.color[memIdx];
+      }
+    }
+
+    this.offscreenCtx.putImageData(this.imageData, 0, 0);
+    targetCtx.imageSmoothingEnabled = false;
+    targetCtx.drawImage(this.offscreenCanvas, 0, 0, 1200, 680);
+  }
+}
+```
+
+---
+
+### 6.2 `src/engine/entities/RoyalMatrixAndAuras.ts`
+```typescript
+import { ElementType, MoveArchetype, SandWorld } from '../core/SandWorld';
+
+export enum FantasyRace {
+  HUMAN           = 0, // Orbiting Shield Aura (Centripetal Ring)
+  ELF             = 1, // Surface Tension / Lightfoot Aura (Hydro-Levitation)
+  DWARF           = 2, // Crystallize / Forge Aura (Solidification)
+  ORC             = 3, // Combustion / Repulsor Aura (Centrifugal Shockwave)
+  DOGMAN          = 4, // Subterranean Burrow Aura (Fluidization / Swim)
+  MINOTAUR        = 5, // Seismic Eruption Aura (Twin Geyser Stomp)
+  BIRDMAN         = 6, // Vortex Updraft Aura (Thermal Column)
+  PTERODACTYL_MAN = 7, // Slipstream Jet Aura (Directional Railgun / Propulsion)
+}
+
+export enum FeudalRank {
+  KNIGHT  = 1, // Base Aura (R = 16px, 1.0x force)
+  BARON   = 2, // Promoted via Royal Duel POI (R = 20px, 1.25x force)
+  DUKE    = 3, // Promoted via Royal Duel POI (R = 24px, 1.5x force)
+  MONARCH = 4, // Max Sovereignty (R = 28px, 1.75x force + Crown Tint)
+}
+
+export interface PrimordialRelic {
+  id: string;
+  name: string;
+  element: ElementType;
+  passiveSandMaterialId: number;
+  spawnRatePerTick: number;
+}
+
+export interface RunedWeapon {
+  id: string;
+  name: string;
+  type: 'WARBOW' | 'LANCE' | 'HALBERD' | 'EARTHSHAKER_HAMMER';
+  runeElement: ElementType;
+  trailMaterialId: number;
+}
+
+export interface RPGProfile {
+  race: FantasyRace;
+  nativeElement: ElementType;
+  attunedElementsMask: number; // Bitmask: unlocks Dual/Multi-Element control via Royal Duel POI
+  feudalRank: FeudalRank;
+  weapon: RunedWeapon;
+  relic: PrimordialRelic | null; // Claimed from Dungeon Side-Scroll POI Vault
+  mountEvolutionTier: 1 | 2 | 3; // 3 = 360-degree Serpentine Noble Ascension
+}
+
+export const UNIVERSAL_HUMANOID_BODY_6X8: ReadonlyArray<number> = [
+  0, 2, 3, 3, 2, 0,
+  1, 2, 3, 3, 2, 1,
+  1, 2, 2, 2, 2, 1,
+  0, 2, 3, 3, 2, 0,
+  0, 2, 2, 2, 2, 0,
+  0, 2, 0, 0, 2, 0,
+  0, 2, 0, 0, 2, 0,
+  1, 3, 0, 0, 3, 1,
+];
+
+export const RACIAL_HEAD_MASKS_6X5: Record<FantasyRace, ReadonlyArray<number>> = {
+  [FantasyRace.HUMAN]: [
+    0, 3, 0, 3, 0, 3,
+    0, 3, 3, 3, 3, 0,
+    0, 2, 3, 3, 2, 0,
+    0, 2, 2, 2, 2, 0,
+    0, 0, 2, 2, 0, 0,
+  ],
+  [FantasyRace.ELF]: [
+    0, 0, 3, 3, 0, 0,
+    3, 2, 3, 3, 2, 3,
+    0, 2, 2, 2, 2, 0,
+    0, 0, 2, 2, 0, 0,
+    0, 0, 2, 2, 0, 0,
+  ],
+  [FantasyRace.DWARF]: [
+    3, 0, 2, 2, 0, 3,
+    2, 3, 3, 3, 3, 2,
+    0, 2, 2, 2, 2, 0,
+    0, 3, 3, 3, 3, 0,
+    0, 3, 3, 3, 3, 0,
+  ],
+  [FantasyRace.ORC]: [
+    0, 2, 2, 2, 2, 0,
+    0, 3, 2, 2, 3, 0,
+    0, 2, 2, 2, 2, 0,
+    3, 2, 2, 2, 2, 3,
+    0, 3, 3, 3, 3, 0,
+  ],
+  [FantasyRace.DOGMAN]: [
+    0, 3, 0, 0, 3, 0,
+    0, 2, 2, 2, 2, 0,
+    0, 2, 2, 3, 3, 3,
+    0, 2, 2, 2, 2, 0,
+    0, 0, 2, 2, 0, 0,
+  ],
+  [FantasyRace.MINOTAUR]: [
+    3, 0, 0, 0, 0, 3,
+    3, 3, 2, 2, 3, 3,
+    0, 2, 3, 3, 2, 0,
+    0, 3, 3, 3, 3, 0,
+    0, 0, 3, 3, 0, 0,
+  ],
+  [FantasyRace.BIRDMAN]: [
+    0, 3, 3, 2, 0, 0,
+    0, 2, 3, 3, 0, 0,
+    0, 2, 2, 3, 3, 3,
+    0, 2, 2, 2, 3, 0,
+    0, 0, 2, 2, 0, 0,
+  ],
+  [FantasyRace.PTERODACTYL_MAN]: [
+    3, 3, 3, 2, 0, 0,
+    0, 3, 3, 3, 0, 0,
+    0, 2, 2, 3, 3, 3,
+    0, 0, 2, 2, 3, 3,
+    0, 0, 2, 2, 0, 0,
+  ],
+};
+
+export function updateRacialSandAura(
+  world: SandWorld,
+  riderX: number,
+  riderY: number,
+  riderVx: number,
+  riderVy: number,
+  facingDir: 1 | -1,
+  justStomped: boolean,
+  rpg: RPGProfile,
+  solidifiedMaterialId: number
+): void {
+  if (rpg.relic && Math.random() < rpg.relic.spawnRatePerTick) {
+    world.spawnCell(
+      Math.round(riderX - facingDir * 2),
+      Math.round(riderY + 2),
+      rpg.relic.passiveSandMaterialId,
+      0,
+      -facingDir,
+      -1
+    );
+  }
+
+  const radius = 12 + rpg.feudalRank * 4;
+  const forceMult = 0.75 + rpg.feudalRank * 0.25;
+  const rSq = radius * radius;
+  const cx = Math.round(riderX);
+  const cy = Math.round(riderY);
+
+  for (let dy = -radius; dy <= radius; dy++) {
+    const py = cy + dy;
+    if (py < 0 || py >= world.memHeight) continue;
+
+    for (let dx = -radius; dx <= radius; dx++) {
+      const distSq = dx * dx + dy * dy;
+      if (distSq > rSq || distSq === 0) continue;
+
+      const px = cx + dx;
+      const idx = world.getIndex(px, py);
+      if (idx === -1) continue;
+
+      const matId = world.material[idx];
+      if (matId === 0) continue;
+
+      const matDef = world.materials[matId];
+      if (!matDef || (matDef.element & rpg.attunedElementsMask) === 0) continue;
+
+      const dist = Math.sqrt(distSq);
+
+      switch (rpg.race) {
+        case FantasyRace.HUMAN: {
+          const targetR = radius * 0.65;
+          const radialPull = (targetR - dist) * 0.35;
+          const nx = dx / dist;
+          const ny = dy / dist;
+          world.vx[idx] = Math.round((-ny * 4 + nx * radialPull) * forceMult);
+          world.vy[idx] = Math.round((nx * 4 + ny * radialPull) * forceMult);
+          break;
+        }
+        case FantasyRace.ELF: {
+          if (dy >= 4 && Math.abs(dx) <= 6) {
+            world.vy[idx] = 0;
+            world.vx[idx] = 0;
+            world.flags[idx] |= 4;
+          }
+          break;
+        }
+        case FantasyRace.DWARF: {
+          if (dy >= 5 && Math.abs(dx) <= 6 && matDef.archetype !== MoveArchetype.STATIC) {
+            world.material[idx] = solidifiedMaterialId;
+            world.vx[idx] = 0;
+            world.vy[idx] = 0;
+          }
+          break;
+        }
+        case FantasyRace.ORC: {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          world.vx[idx] = Math.round(nx * 6 * forceMult + riderVx);
+          world.vy[idx] = Math.round(ny * 6 * forceMult - 2);
+          world.life[idx] = Math.min(255, world.life[idx] + 20);
+          break;
+        }
+        case FantasyRace.DOGMAN: {
+          if (dist <= 9 && matDef.archetype === MoveArchetype.POWDER) {
+            world.vx[idx] = -Math.sign(riderVx || facingDir) * 2;
+            world.vy[idx] = -1;
+          }
+          break;
+        }
+        case FantasyRace.MINOTAUR: {
+          if (justStomped && Math.abs(dx) >= 5 && Math.abs(dx) <= radius) {
+            world.vy[idx] = Math.round(-11 * forceMult);
+            world.vx[idx] = Math.sign(dx);
+          }
+          break;
+        }
+        case FantasyRace.BIRDMAN: {
+          world.vy[idx] = Math.round(-4 * forceMult);
+          world.vx[idx] = Math.round(-dx * 0.25);
+          break;
+        }
+        case FantasyRace.PTERODACTYL_MAN: {
+          world.vx[idx] = Math.round(facingDir * 9 * forceMult);
+          world.vy[idx] = Math.round(-dy * 0.4);
+          break;
+        }
+      }
+    }
+  }
+}
+```
+
+---
+
+### 6.3 `src/engine/kinematics/KinematicsAndMounting.ts`
+```typescript
+import { MoveArchetype, SandWorld } from '../core/SandWorld';
+import { FantasyRace, RPGProfile, updateRacialSandAura } from '../entities/RoyalMatrixAndAuras';
+
+export type KinematicsMode = 'FLAP_GLIDE' | 'SERPENTINE' | 'GROUNDED';
+export type DragonMountState = 'RIDDEN' | 'WILD' | 'AI_STANDBY_CANOPY' | 'AI_RECALL_SWOOP';
+
+export interface RiderInput {
+  moveX: -1 | 0 | 1;
+  jumpOrFlapPressed: boolean;
+  upHeldDurationSec: number;
+  attackPressed: boolean;
+}
+
+export interface DragonEntity {
+  id: number;
+  ownerId: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  hp: number;
+  isSerpentineNoble: boolean;
+  mountState: DragonMountState;
+  riderId: number | null;
+  bondedRiderId: number | null;
+  saddleOffsetX: number;
+  saddleOffsetY: number;
+}
+
+export interface RiderEntity {
+  id: number;
+  factionId: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facingDir: 1 | -1;
+  isGrounded: boolean;
+  mountedDragonId: number | null;
+  bondedDragonId: number | null;
+  hijackCooldownSec: number;
+  inDismountedPOI: boolean;
+  rpg: RPGProfile;
+}
+
+export class RiderAndMountController {
+  readonly maxStepUpPx = 3;
+  readonly dismountHoldThresholdSec = 0.4;
+
+  public updateRider(
+    world: SandWorld,
+    rider: RiderEntity,
+    dragons: Map<number, DragonEntity>,
+    allRiders: Map<number, RiderEntity>,
+    input: RiderInput,
+    dt: number,
+    solidifiedMatId: number
+  ): void {
+    if (rider.hijackCooldownSec > 0) {
+      rider.hijackCooldownSec = Math.max(0, rider.hijackCooldownSec - dt);
+    }
+
+    let justStomped = false;
+
+    if (rider.mountedDragonId !== null) {
+      const dragon = dragons.get(rider.mountedDragonId);
+
+      if (!dragon || dragon.hp <= 0) {
+        this.ejectRiderFromMount(rider, -rider.facingDir * 2.5, -4.5);
+      } else {
+        rider.x = dragon.x + dragon.saddleOffsetX;
+        rider.y = dragon.y + dragon.saddleOffsetY;
+        rider.vx = dragon.vx;
+        rider.vy = dragon.vy;
+
+        if (input.upHeldDurationSec >= this.dismountHoldThresholdSec) {
+          dragon.riderId = null;
+          dragon.mountState = 'AI_STANDBY_CANOPY';
+          this.ejectRiderFromMount(rider, dragon.vx * 0.5, -5.0);
+        }
+      }
+    }
+
+    if (rider.mountedDragonId === null) {
+      if (
+        input.upHeldDurationSec >= this.dismountHoldThresholdSec &&
+        !rider.inDismountedPOI &&
+        rider.bondedDragonId !== null
+      ) {
+        const bondedDragon = dragons.get(rider.bondedDragonId);
+        if (bondedDragon && bondedDragon.hp > 0 && bondedDragon.riderId === null) {
+          bondedDragon.mountState = 'AI_RECALL_SWOOP';
+        }
+      }
+
+      const accel = rider.isGrounded ? 0.65 : 0.35;
+      const maxSpeed = 3.2;
+      if (input.moveX !== 0) {
+        rider.facingDir = input.moveX;
+        rider.vx = Math.max(-maxSpeed, Math.min(maxSpeed, rider.vx + input.moveX * accel));
+      } else {
+        rider.vx *= rider.isGrounded ? 0.75 : 0.94;
+      }
+
+      let gravity = 0.28;
+      if (rider.rpg.race === FantasyRace.BIRDMAN && rider.vy > 0) {
+        gravity = 0.12;
+      }
+      rider.vy = Math.min(6.5, rider.vy + gravity);
+
+      if (input.jumpOrFlapPressed && rider.isGrounded) {
+        rider.vy = -5.2;
+        rider.isGrounded = false;
+      }
+
+      this.moveHorizontalWithAutoStep(world, rider);
+
+      const wasGrounded = rider.isGrounded;
+      const prevVy = rider.vy;
+      this.moveVerticalWithFootSensors(world, rider);
+      if (!wasGrounded && rider.isGrounded && prevVy >= 3.0) {
+        justStomped = true;
+      }
+
+      if (rider.hijackCooldownSec <= 0 && rider.vy >= 0) {
+        this.checkMountTameOrHijack(rider, dragons, allRiders);
+      }
+    }
+
+    updateRacialSandAura(
+      world,
+      rider.x,
+      rider.y,
+      rider.vx,
+      rider.vy,
+      rider.facingDir,
+      justStomped,
+      rider.rpg,
+      solidifiedMatId
+    );
+  }
+
+  private ejectRiderFromMount(rider: RiderEntity, ejectVx: number, ejectVy: number): void {
+    rider.mountedDragonId = null;
+    rider.vx = ejectVx;
+    rider.vy = ejectVy;
+    rider.isGrounded = false;
+    rider.hijackCooldownSec = 0.35;
+  }
+
+  private checkMountTameOrHijack(
+    rider: RiderEntity,
+    dragons: Map<number, DragonEntity>,
+    allRiders: Map<number, RiderEntity>
+  ): void {
+    for (const dragon of dragons.values()) {
+      if (dragon.hp <= 0) continue;
+
+      const saddleX = dragon.x + dragon.saddleOffsetX;
+      const saddleY = dragon.y + dragon.saddleOffsetY;
+      const dx = Math.abs(rider.x - saddleX);
+      const dy = rider.y - saddleY;
+
+      if (dx <= 7 && dy >= -8 && dy <= 4) {
+        if (dragon.riderId !== null && dragon.riderId !== rider.id) {
+          const previousRider = allRiders.get(dragon.riderId);
+          if (previousRider) {
+            this.ejectRiderFromMount(previousRider, -rider.facingDir * 3.0, -4.0);
+          }
+        }
+
+        dragon.riderId = rider.id;
+        dragon.ownerId = rider.factionId;
+        dragon.mountState = 'RIDDEN';
+        rider.mountedDragonId = dragon.id;
+        if (rider.bondedDragonId === null) {
+          rider.bondedDragonId = dragon.id;
+          dragon.bondedRiderId = rider.id;
+        }
+        rider.hijackCooldownSec = 0.35;
+        return;
+      }
+    }
+  }
+
+  private isSolidForRider(world: SandWorld, lx: number, ly: number, rider: RiderEntity): boolean {
+    const idx = world.getIndex(Math.round(lx), Math.round(ly));
+    if (idx === -1) return true;
+    const matId = world.material[idx];
+    if (matId === 0) return false;
+
+    if (rider.rpg.race === FantasyRace.ELF && (world.flags[idx] & 4) !== 0) {
+      return true;
+    }
+
+    const def = world.materials[matId];
+    if (!def) return false;
+
+    if (
+      rider.rpg.race === FantasyRace.DOGMAN &&
+      def.archetype === MoveArchetype.POWDER &&
+      (def.element & rider.rpg.attunedElementsMask) !== 0
+    ) {
+      return false;
+    }
+
+    return def.archetype === MoveArchetype.STATIC || def.archetype === MoveArchetype.POWDER;
+  }
+
+  private moveHorizontalWithAutoStep(world: SandWorld, rider: RiderEntity): void {
+    const targetX = rider.x + rider.vx;
+    const footY = rider.y + 6;
+
+    if (!this.isSolidForRider(world, targetX, footY, rider)) {
+      rider.x = targetX;
+      return;
+    }
+
+    for (let step = 1; step <= this.maxStepUpPx; step++) {
+      if (!this.isSolidForRider(world, targetX, footY - step, rider)) {
+        rider.x = targetX;
+        rider.y -= step;
+        return;
+      }
+    }
+
+    rider.vx = 0;
+  }
+
+  private moveVerticalWithFootSensors(world: SandWorld, rider: RiderEntity): void {
+    rider.y += rider.vy;
+    const footY = rider.y + 6;
+    const leftFootSolid = this.isSolidForRider(world, rider.x - 2, footY, rider);
+    const rightFootSolid = this.isSolidForRider(world, rider.x + 2, footY, rider);
+
+    if (rider.vy >= 0 && (leftFootSolid || rightFootSolid)) {
+      rider.y = Math.floor(rider.y);
+      rider.vy = 0;
+      rider.isGrounded = true;
+    } else {
+      rider.isGrounded = false;
+    }
+  }
+}
+```
+
+---
+
+## 7. AI STUDIO EXECUTION CHECKLIST
+
+1. **Milestone 1 (Core Grid & Renderer):** Create `src/engine/core/SandWorld.ts` and `OffscreenRenderer.ts`. Replace `WorkbookSandMatrix.ts` with the `336×170` SoA Ring-Buffer grid and verify 60 FPS `ImageData` rendering at `1200×680`.
+2. **Milestone 2 (Materials & 64K LUT):** Port the 22 materials and Water-Hub alchemies into `MaterialRegistry.ts` and `ReactionLUT.ts`, assigning an `ElementType` bitflag to every elemental material.
+3. **Milestone 3 (Royal Matrix & Always-On Sand Auras):** Implement `src/engine/entities/RoyalMatrixAndAuras.ts` and `EntityManager.ts`. Verify that all 8 Racial Head masks stamp cleanly onto the `6×8` Universal Greyscale Body with elemental palette tinting, and verify all 8 Always-On Same-Element Sand-Physics Auras.
+4. **Milestone 4 (Kinematics, Taming & Two-Way Hijacking):** Implement `src/engine/kinematics/KinematicsAndMounting.ts`, `FlapGlideKinematics.ts`, and `SerpentineKinematics.ts`. Test Hold-UP dismount/recall, dragon death ejection, wild dragon taming, and two-way mount hijacking.
+5. **Milestone 5 (Dismounted POIs & RPG Progression):** Implement `RoyalDuelPOI.ts` and `DungeonSideScrollPOI.ts`, wiring the `RPGProfile` rewards (Feudal Rank, Dual-Element Bloodline bitmask, Primordial Relics, Runed Weapons, and Serpentine Ascension) into the main game loop and HUD.

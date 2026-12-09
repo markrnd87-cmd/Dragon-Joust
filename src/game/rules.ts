@@ -19,6 +19,11 @@ import {
   WEAPON_CATALOG,
 } from './catalogs';
 import {
+  FantasyRace,
+  gemElementToElementType,
+  resolveRoyalMatrixIdentity,
+} from '../engine/entities/RoyalMatrixAndAuras';
+import {
   BodySlotId,
   CargoItem,
   ColorSlotId,
@@ -26,6 +31,7 @@ import {
   DragonEntity,
   EggItem,
   FactionId,
+  GemElement,
   GemSlotId,
   HeadSlotId,
   IntactRemains,
@@ -434,8 +440,34 @@ export function validateBreedingAttempt(
   return { valid: true };
 }
 
+export function gemElementToDragonColor(el?: GemElement | string): ColorSlotId {
+  switch (el) {
+    case 'Fire':
+      return 'Y-C01';
+    case 'Frost':
+      return 'Y-C02';
+    case 'Lightning':
+      return 'Y-C03';
+    case 'Venom':
+    case 'Venom-Acid':
+      return 'Y-C04';
+    case 'Holy':
+      return 'Y-R01';
+    case 'Dark':
+    case 'Darkness':
+      return 'Y-R02';
+    case 'Arcane':
+      return 'Y-R03';
+    case 'Ghost':
+      return 'Y-R04';
+    default:
+      return 'Y-C01';
+  }
+}
+
 /**
  * Section 9.2: Dragon Gene Splicing & Dormant Inheritance Rules
+ * Includes Bonded Royal Elemental Bloodline Resonance when Sire or Dam is 1:1 bonded to a Court Royal.
  */
 export function spliceDragonGenetics(
   settlement: LairOrCastle,
@@ -488,7 +520,7 @@ export function spliceDragonGenetics(
     }
   }
 
-  // 3. Color (Y) Inheritance & Catalysts
+  // 3. Color (Y) Inheritance, Catalysts & Bonded Royal Elemental Bloodline Resonance
   let color: ColorSlotId;
   let secondaryColor: ColorSlotId | undefined;
   let dormantColor: ColorSlotId = rng() < 0.5 ? dam.color : sire.color;
@@ -515,6 +547,25 @@ export function spliceDragonGenetics(
 
   const catalystGem = sire.catalystGemDigested || dam.catalystGemDigested;
 
+  // Check if Sire or Dam is 1:1 bonded to a Royal in the court for Elemental Bloodline Resonance
+  const sireRoyal = sire.bondedRoyalId
+    ? settlement.royalCourt.find((r) => r.id === sire.bondedRoyalId)
+    : undefined;
+  const damRoyal = dam.bondedRoyalId
+    ? settlement.royalCourt.find((r) => r.id === dam.bondedRoyalId)
+    : undefined;
+  const bondedRoyalElements: GemElement[] = [];
+  if (sireRoyal) {
+    const idA = resolveRoyalMatrixIdentity(sireRoyal);
+    bondedRoyalElements.push(idA.nativeGemElement);
+    if (idA.secondaryGemElement) bondedRoyalElements.push(idA.secondaryGemElement);
+  }
+  if (damRoyal) {
+    const idB = resolveRoyalMatrixIdentity(damRoyal);
+    bondedRoyalElements.push(idB.nativeGemElement);
+    if (idB.secondaryGemElement) bondedRoyalElements.push(idB.secondaryGemElement);
+  }
+
   const roll = rng();
   if (metalChance > 0 && roll < metalChance) {
     color = 'Y-M03';
@@ -525,6 +576,10 @@ export function spliceDragonGenetics(
     secondaryColor = dam.color;
   } else if (catalystGem && rng() < 0.4) {
     color = GEM_CATALOG[catalystGem].colorLink;
+  } else if (bondedRoyalElements.length > 0 && rng() < 0.25) {
+    const chosenEl = bondedRoyalElements[Math.floor(rng() * bondedRoyalElements.length)];
+    color = gemElementToDragonColor(chosenEl);
+    dormantColor = sire.color;
   } else {
     const cRoll = rng();
     if (cRoll < 0.45) {
@@ -721,6 +776,180 @@ export function revertRecapturedRoyal(
     ...royal,
     currentFactionId: capturingFactionId,
     isHostage: royal.originFactionId !== capturingFactionId,
+  };
+}
+
+/**
+ * Royal Matrix Marriage & Dual-Element Bloodline Union
+ * Weds two unwed adult royals (`royalA` from Court, `royalB` from Court or Hostages),
+ * promotes both to Monarch (`BIO-04`, expanding their Always-On Racial Sand Aura to 20px / 2.0x force),
+ * and merges their elemental bloodlines so inter-elemental marriages grant Dual-Element manipulation!
+ */
+export function wedRoyals(
+  royalA: RoyalPerson,
+  royalB: RoyalPerson,
+  isForcedHostageWedding = false
+): { updatedRoyalA: RoyalPerson; updatedRoyalB: RoyalPerson } {
+  if (royalA.id === royalB.id) {
+    throw new Error('A Royal cannot wed themselves.');
+  }
+  if (royalA.rank === 'BIO-02' || royalB.rank === 'BIO-02') {
+    throw new Error('Royal Children cannot wed until maturing into Prince/Princess.');
+  }
+  if (royalA.spouseId || royalB.spouseId) {
+    throw new Error('Both Royals must be unwed to enter a Dynasty Marriage.');
+  }
+
+  const idA = resolveRoyalMatrixIdentity(royalA);
+  const idB = resolveRoyalMatrixIdentity(royalB);
+  const mergedMask = idA.attunedElementsMask | idB.attunedElementsMask;
+
+  const secondaryForA =
+    idB.nativeGemElement !== idA.nativeGemElement
+      ? idB.nativeGemElement
+      : royalA.secondaryElement ?? idB.secondaryGemElement;
+  const secondaryForB =
+    idA.nativeGemElement !== idB.nativeGemElement
+      ? idA.nativeGemElement
+      : royalB.secondaryElement ?? idA.secondaryGemElement;
+
+  const updatedRoyalA: RoyalPerson = {
+    ...royalA,
+    rank: 'BIO-04',
+    spouseId: royalB.id,
+    race: idA.race,
+    nativeElement: idA.nativeGemElement,
+    secondaryElement: secondaryForA,
+    attunedElementsMask: mergedMask,
+  };
+
+  const updatedRoyalB: RoyalPerson = {
+    ...royalB,
+    rank: 'BIO-04',
+    spouseId: royalA.id,
+    currentFactionId: royalA.currentFactionId,
+    isHostage: false,
+    isForceWed: isForcedHostageWedding ? true : royalB.isForceWed,
+    race: idB.race,
+    nativeElement: idB.nativeGemElement,
+    secondaryElement: secondaryForB,
+    attunedElementsMask: mergedMask,
+  };
+
+  return { updatedRoyalA, updatedRoyalB };
+}
+
+const RACIAL_HEIR_NAMES: Record<FantasyRace, { M: string[]; F: string[] }> = {
+  [FantasyRace.HUMAN]: {
+    M: ['Edmund', 'Aldric', 'Gareth', 'Julian'],
+    F: ['Helena', 'Rosalind', 'Evelyn', 'Beatrice'],
+  },
+  [FantasyRace.ELF]: {
+    M: ['Aelar', 'Caelum', 'Thalion', 'Sylvar'],
+    F: ['Aeris', 'Liora', 'Syllana', 'Elenya'],
+  },
+  [FantasyRace.DWARF]: {
+    M: ['Thorin', 'Baelin', 'Durin', 'Thrain'],
+    F: ['Brunhilde', 'Dagna', 'Helga', 'Astrid'],
+  },
+  [FantasyRace.ORC]: {
+    M: ['Gorak', 'Kaelok', 'Drogash', 'Throm'],
+    F: ['Grisha', 'Varka', 'Mogra', 'Draka'],
+  },
+  [FantasyRace.DOGMAN]: {
+    M: ['Fenris', 'Wulfgar', 'Rollo', 'Bryn'],
+    F: ['Lyra', 'Freya', 'Skadi', 'Ylva'],
+  },
+  [FantasyRace.MINOTAUR]: {
+    M: ['Asterion', 'Tauron', 'Minos', 'Karnos'],
+    F: ['Pasiphae', 'Ariadne', 'Kallisto', 'Thera'],
+  },
+  [FantasyRace.BIRDMAN]: {
+    M: ['Zephyrus', 'Aquilo', 'Talon', 'Corvus'],
+    F: ['Zephyra', 'Aurelia', 'Sora', 'Valeria'],
+  },
+  [FantasyRace.PTERODACTYL_MAN]: {
+    M: ['Soran', 'Quetzal', 'Pteran', 'Tlaloc'],
+    F: ['Itzel', 'Xochitl', 'Azura', 'Kalani'],
+  },
+};
+
+/**
+ * Mendelian Royal Offspring Gene Splicing (`spliceRoyalOffspring`)
+ * Splices two wedded Royals (`parentA` and `parentB`) to produce a `BIO-02` Royal Child
+ * who inherits Race (50% Sire / 50% Dam), Primary Elemental Bloodline (50% Sire / 50% Dam),
+ * and Dual-Element Bloodline (`secondaryElement` + combined `attunedElementsMask`) when parents differ!
+ */
+export function spliceRoyalOffspring(
+  parentA: RoyalPerson,
+  parentB: RoyalPerson,
+  settlementOwnerFactionId: FactionId,
+  day: number,
+  rng: () => number
+): RoyalPerson {
+  const idA = resolveRoyalMatrixIdentity(parentA);
+  const idB = resolveRoyalMatrixIdentity(parentB);
+
+  const gender: 'M' | 'F' = rng() < 0.5 ? 'M' : 'F';
+  const inheritRaceFromA = rng() < 0.5;
+  const race: FantasyRace = inheritRaceFromA ? idA.race : idB.race;
+
+  const inheritElemFromA = rng() < 0.5;
+  const nativeElement: GemElement = inheritElemFromA
+    ? idA.nativeGemElement
+    : idB.nativeGemElement;
+  const otherParentElement: GemElement = inheritElemFromA
+    ? idB.nativeGemElement
+    : idA.nativeGemElement;
+
+  const secondaryElement: GemElement | undefined =
+    otherParentElement !== nativeElement
+      ? otherParentElement
+      : idA.secondaryGemElement && idA.secondaryGemElement !== nativeElement
+      ? idA.secondaryGemElement
+      : idB.secondaryGemElement && idB.secondaryGemElement !== nativeElement
+      ? idB.secondaryGemElement
+      : undefined;
+
+  const attunedElementsMask =
+    gemElementToElementType(nativeElement) |
+    (secondaryElement ? gemElementToElementType(secondaryElement) : 0);
+
+  const namePool = RACIAL_HEIR_NAMES[race]?.[gender] ?? ['Edmund', 'Helena'];
+  const givenName = namePool[Math.floor(rng() * namePool.length)];
+  const material = rng() < 0.5 ? parentA.loadout.armourMaterial : parentB.loadout.armourMaterial;
+
+  return {
+    id: `royal-child-${day}-${Math.floor(rng() * 10000)}`,
+    name: `Royal Heir ${givenName}`,
+    gender,
+    rank: 'BIO-02',
+    originFactionId: settlementOwnerFactionId,
+    currentFactionId: settlementOwnerFactionId,
+    isForceWed: false,
+    isHostage: false,
+    maturationDaysRemaining: 14,
+    spouseId: null,
+    bondedDragonId: null,
+    isGovernor: false,
+    woundedTurns: 0,
+    hasTiara: true,
+    race,
+    nativeElement,
+    secondaryElement,
+    attunedElementsMask,
+    loadout: {
+      helmet: 'H-REG-01',
+      helmetMaterial: material,
+      equippedCrownId: null,
+      armour: rng() < 0.5 ? parentA.loadout.armour : parentB.loadout.armour,
+      armourMaterial: material,
+      weapon: rng() < 0.5 ? parentA.loadout.weapon : parentB.loadout.weapon,
+      weaponMaterial: material,
+      leftHandForm: rng() < 0.5 ? parentA.loadout.leftHandForm : parentB.loadout.leftHandForm,
+      leftHandElement: nativeElement,
+      leftHandMaterial: material,
+    },
   };
 }
 

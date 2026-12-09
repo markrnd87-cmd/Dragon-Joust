@@ -17,7 +17,9 @@
 
 import { CellMat, ReactionStatusEvent } from '../../simulation/WorkbookSandMatrix';
 import {
+  ElementType,
   MATERIAL_REGISTRY,
+  MaterialDef,
   MoveArchetype,
   pickMaterialAbgrColor,
   shouldStratifySwap,
@@ -28,10 +30,14 @@ import {
   UNCHANGED_MAT,
 } from './ReactionLUT';
 
-export type ScrollMode = 'WRAP_ARENA' | 'SIDE_SCROLL';
+export { ElementType, MoveArchetype };
+export type { MaterialDef };
+
+export type ScrollMode = 'WRAP_ARENA' | 'SIDE_SCROLL' | 'BOUNDED_DUEL';
 
 export const CELL_FLAG_UPDATED = 1 << 0;
 export const CELL_FLAG_INERT = 1 << 1;
+export const CELL_FLAG_AURA_LOCKED = 1 << 2;
 export const CELL_FLAG_SUSPENDED = 1 << 2;
 export const CELL_FLAG_ELECTRIFIED = 1 << 3;
 export const CELL_OWNER_SHIFT = 4;
@@ -81,6 +87,7 @@ export class SandWorld {
 
   private rngState: number;
   public onEntityPixelHit?: EntityHitCallback;
+  public readonly materials: Array<MaterialDef> = MATERIAL_REGISTRY;
 
   constructor(seed = 1337, scrollMode: ScrollMode = 'WRAP_ARENA') {
     this.rngState = seed >>> 0 || 1337;
@@ -125,6 +132,10 @@ export class SandWorld {
    */
   public getIndex(logicalX: number, y: number): number {
     if (y < 0 || y >= this.memHeight) return -1;
+    if (this.scrollMode === 'BOUNDED_DUEL') {
+      if (logicalX < 0 || logicalX >= this.viewWidth) return -1;
+      return Math.floor(y) * this.memWidth + Math.floor(logicalX);
+    }
     const wrapSpan = this.scrollMode === 'WRAP_ARENA' ? this.viewWidth : this.memWidth;
     const wrappedX = (((Math.floor(logicalX) + this.cameraX) % wrapSpan) + wrapSpan) % wrapSpan;
     return Math.floor(y) * this.memWidth + wrappedX;
@@ -134,8 +145,29 @@ export class SandWorld {
    * Converts a logical X coordinate into the physical memory column `mx` (`0..335`).
    */
   public getMemoryX(logicalX: number): number {
+    if (this.scrollMode === 'BOUNDED_DUEL') {
+      return Math.max(0, Math.min(this.viewWidth - 1, Math.floor(logicalX)));
+    }
     const wrapSpan = this.scrollMode === 'WRAP_ARENA' ? this.viewWidth : this.memWidth;
     return (((Math.floor(logicalX) + this.cameraX) % wrapSpan) + wrapSpan) % wrapSpan;
+  }
+
+  /**
+   * Advances the side-scrolling camera by 1 pixel column (`SIDE_SCROLL` mode)
+   * by clearing the outgoing column at `(cameraX + 335) % 336` and incrementing `cameraX`.
+   */
+  public advanceSideScrollCamera(): void {
+    const recycledMemCol = (this.cameraX + 335) % this.memWidth;
+    for (let y = 0; y < this.memHeight; y++) {
+      const idx = y * this.memWidth + recycledMemCol;
+      this.material[idx] = 0;
+      this.color[idx] = 0;
+      this.vx[idx] = 0;
+      this.vy[idx] = 0;
+      this.life[idx] = 0;
+      this.flags[idx] = 0;
+    }
+    this.cameraX = (this.cameraX + 1) % this.memWidth;
   }
 
   /**
@@ -262,9 +294,51 @@ export class SandWorld {
   }
 
   /**
-   * Swaps two Layer 1 cells at memory indices `idxA` and `idxB` and wakes both coordinates.
+   * Spawns a Layer 1 cell at `(logicalX, y)` with initial velocity `(initVx, initVy)`.
    */
-  public swapCells(idxA: number, mxA: number, myA: number, idxB: number, mxB: number, myB: number): void {
+  public spawnCell(
+    logicalX: number,
+    y: number,
+    matId: number,
+    initVx = 0,
+    initVy = 0,
+    customLife?: number
+  ): void {
+    this.setCell(logicalX, y, matId, 0, customLife, undefined, initVx, initVy);
+  }
+
+  /**
+   * Swaps two Layer 1 cells at memory indices `idxA` and `idxB` and wakes both coordinates.
+   * Supports both 2-argument `(idxA, idxB)` and 6-argument `(idxA, mxA, myA, idxB, mxB, myB)` calls.
+   */
+  public swapCells(
+    idxA: number,
+    mxAOrIdxB: number,
+    myA?: number,
+    idxB?: number,
+    mxB?: number,
+    myB?: number
+  ): void {
+    let realIdxB: number;
+    let realMxA: number;
+    let realMyA: number;
+    let realMxB: number;
+    let realMyB: number;
+
+    if (idxB === undefined) {
+      realIdxB = mxAOrIdxB;
+      realMxA = idxA % this.memWidth;
+      realMyA = Math.floor(idxA / this.memWidth);
+      realMxB = realIdxB % this.memWidth;
+      realMyB = Math.floor(realIdxB / this.memWidth);
+    } else {
+      realIdxB = idxB;
+      realMxA = mxAOrIdxB;
+      realMyA = myA!;
+      realMxB = mxB!;
+      realMyB = myB!;
+    }
+
     const tmpMat = this.material[idxA];
     const tmpCol = this.color[idxA];
     const tmpVx = this.vx[idxA];
@@ -272,28 +346,31 @@ export class SandWorld {
     const tmpLife = this.life[idxA];
     const tmpFlags = this.flags[idxA];
 
-    this.material[idxA] = this.material[idxB];
-    this.color[idxA] = this.color[idxB];
-    this.vx[idxA] = this.vx[idxB];
-    this.vy[idxA] = this.vy[idxB];
-    this.life[idxA] = this.life[idxB];
-    this.flags[idxA] = (this.flags[idxB] & ~CELL_FLAG_INERT) | (this.tickClock & 1);
+    this.material[idxA] = this.material[realIdxB];
+    this.color[idxA] = this.color[realIdxB];
+    this.vx[idxA] = this.vx[realIdxB];
+    this.vy[idxA] = this.vy[realIdxB];
+    this.life[idxA] = this.life[realIdxB];
+    this.flags[idxA] = (this.flags[realIdxB] & ~CELL_FLAG_INERT) | (this.tickClock & 1);
 
-    this.material[idxB] = tmpMat;
-    this.color[idxB] = tmpCol;
-    this.vx[idxB] = tmpVx;
-    this.vy[idxB] = tmpVy;
-    this.life[idxB] = tmpLife;
-    this.flags[idxB] = (tmpFlags & ~CELL_FLAG_INERT) | (this.tickClock & 1);
+    this.material[realIdxB] = tmpMat;
+    this.color[realIdxB] = tmpCol;
+    this.vx[realIdxB] = tmpVx;
+    this.vy[realIdxB] = tmpVy;
+    this.life[realIdxB] = tmpLife;
+    this.flags[realIdxB] = (tmpFlags & ~CELL_FLAG_INERT) | (this.tickClock & 1);
 
-    this.wakeCell(mxA, myA);
-    this.wakeCell(mxB, myB);
+    this.wakeCell(realMxA, realMyA);
+    this.wakeCell(realMxB, realMyB);
   }
 
   /**
-   * Wraps a memory X coordinate horizontally within the active span (`300` in WRAP_ARENA, `336` in SIDE_SCROLL).
+   * Wraps a memory X coordinate horizontally within the active span (`300` in WRAP_ARENA / BOUNDED_DUEL, `336` in SIDE_SCROLL).
    */
   public wrapMemoryX(mx: number): number {
+    if (this.scrollMode === 'BOUNDED_DUEL') {
+      return Math.max(0, Math.min(this.viewWidth - 1, mx));
+    }
     const span = this.scrollMode === 'WRAP_ARENA' ? this.viewWidth : this.memWidth;
     if (mx < 0) return (mx % span) + span;
     if (mx >= span) return mx % span;
@@ -498,6 +575,15 @@ export class SandWorld {
             }
 
             if (def.archetype === MoveArchetype.STATIC) {
+              continue;
+            }
+
+            // 2b. Elf Surface-Tension / Lightfoot Aura Lock (`auraLocked` bit 2 = 4):
+            // Holds particle suspended underfoot for 1 tick and clears the lock bit for next frame.
+            if ((cellFlags & CELL_FLAG_AURA_LOCKED) !== 0) {
+              this.vy[idx] = 0;
+              this.flags[idx] &= ~CELL_FLAG_AURA_LOCKED;
+              this.wakeCell(mx, my);
               continue;
             }
 

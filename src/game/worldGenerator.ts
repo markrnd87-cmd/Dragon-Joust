@@ -14,6 +14,11 @@
  *   distributed evenly across every mainland & realm yet randomized per seed
  */
 
+import {
+  FantasyRace,
+  gemElementToElementType,
+  inferRaceFromFactionOrId,
+} from '../engine/entities/RoyalMatrixAndAuras';
 import { FACTION_TEMPLATES } from './catalogs';
 import { createBiomeEggPoiConfig } from './eggStealing';
 import {
@@ -240,6 +245,18 @@ function fbmNoise(x: number, y: number, seed: number): number {
   );
 }
 
+const CASTLE_KEY_TO_RACE: Record<string, FantasyRace> = {
+  ml0: FantasyRace.HUMAN,
+  ml1: FantasyRace.MINOTAUR,
+  ml2: FantasyRace.DOGMAN,
+  east: FantasyRace.BIRDMAN,
+  south: FantasyRace.ELF,
+  west: FantasyRace.PTERODACTYL_MAN,
+  north: FantasyRace.DWARF,
+  heaven: FantasyRace.DOGMAN,
+  hell: FantasyRace.ORC,
+};
+
 function createCastleRoyalFamily(opts: {
   castleKey: string;
   factionId: FactionId;
@@ -249,11 +266,18 @@ function createCastleRoyalFamily(opts: {
   princessName: string;
   element: GemElement;
   material: MaterialSlotId;
+  race?: FantasyRace;
 }): RoyalPerson[] {
   const kingId = `royal-${opts.castleKey}-king`;
   const queenId = `royal-${opts.castleKey}-queen`;
   const princeId = `royal-${opts.castleKey}-prince`;
   const princessId = `royal-${opts.castleKey}-princess`;
+  const familyRace =
+    opts.race ??
+    CASTLE_KEY_TO_RACE[opts.castleKey] ??
+    inferRaceFromFactionOrId(opts.factionId, opts.castleKey);
+  const elemMask = gemElementToElementType(opts.element);
+
   return [
     {
       id: kingId,
@@ -270,6 +294,9 @@ function createCastleRoyalFamily(opts: {
       isGovernor: true,
       woundedTurns: 0,
       hasTiara: true,
+      race: familyRace,
+      nativeElement: opts.element,
+      attunedElementsMask: elemMask,
       loadout: makeDefaultLoadout({
         helmet: 'H-REG-01',
         helmetMaterial: opts.material,
@@ -297,6 +324,9 @@ function createCastleRoyalFamily(opts: {
       isGovernor: false,
       woundedTurns: 0,
       hasTiara: true,
+      race: familyRace,
+      nativeElement: opts.element,
+      attunedElementsMask: elemMask,
       loadout: makeDefaultLoadout({
         helmet: 'H-REG-01',
         helmetMaterial: opts.material,
@@ -324,6 +354,9 @@ function createCastleRoyalFamily(opts: {
       isGovernor: false,
       woundedTurns: 0,
       hasTiara: true,
+      race: familyRace,
+      nativeElement: opts.element,
+      attunedElementsMask: elemMask,
       loadout: makeDefaultLoadout({
         helmet: 'H-REG-01',
         helmetMaterial: opts.material,
@@ -351,6 +384,9 @@ function createCastleRoyalFamily(opts: {
       isGovernor: false,
       woundedTurns: 0,
       hasTiara: true,
+      race: familyRace,
+      nativeElement: opts.element,
+      attunedElementsMask: elemMask,
       loadout: makeDefaultLoadout({
         helmet: 'H-REG-01',
         helmetMaterial: opts.material,
@@ -910,6 +946,12 @@ export function createVsCampaignWorldState(
     const princeId = `royal-${facId.toLowerCase()}-2`;
     d2.bondedRoyalId = princessId;
 
+    const facRace =
+      idx === 0 ? FantasyRace.ELF : inferRaceFromFactionOrId(facId, princessId);
+    const princeRace =
+      idx === 0 ? FantasyRace.HUMAN : inferRaceFromFactionOrId(facId, princeId);
+    const facElemMask = gemElementToElementType(preset.element);
+
     const royalCourt: RoyalPerson[] = [
       {
         id: princessId,
@@ -926,6 +968,9 @@ export function createVsCampaignWorldState(
         isGovernor: true,
         woundedTurns: 0,
         hasTiara: true,
+        race: facRace,
+        nativeElement: preset.element,
+        attunedElementsMask: facElemMask,
         loadout: makeDefaultLoadout({
           helmet: 'H-03',
           helmetMaterial: 'MAT-02',
@@ -953,6 +998,9 @@ export function createVsCampaignWorldState(
         isGovernor: false,
         woundedTurns: 0,
         hasTiara: true,
+        race: princeRace,
+        nativeElement: preset.element,
+        attunedElementsMask: facElemMask,
         loadout: makeDefaultLoadout({
           helmet: 'H-02',
           armour: 'A-02',

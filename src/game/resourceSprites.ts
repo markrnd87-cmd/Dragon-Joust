@@ -26,6 +26,14 @@ import {
   CellMat,
   WorkbookSandMatrix,
 } from '../simulation/WorkbookSandMatrix';
+import {
+  applyRacialSandAuraToWorkbookMatrix,
+  bioRankToFeudalRank,
+  createDefaultRPGProfile,
+  inferElementFromFactionOrEnv,
+  inferRaceFromFactionOrId,
+  stampRoyalMatrixToWorkbookMatrix,
+} from '../engine/entities/RoyalMatrixAndAuras';
 
 export interface ArenaLedgeRect {
   x: number;
@@ -635,47 +643,43 @@ export function stampResourcePickupSprite(params: {
     }
 
     case 'ROYAL': {
-      const originBanner =
-        FACTION_TEMPLATES[item.royal.originFactionId]?.bannerHex ?? '#be123c';
-      const isSovereign = item.royal.rank === 'BIO-04';
       const crownGlint = Math.sin(animTime * 8 + arenaX * 0.04) > 0.25;
-      const hairHex =
-        item.royal.gender === 'F'
-          ? isSovereign
-            ? '#78350f'
-            : '#d97706'
-          : isSovereign
-          ? '#475569'
-          : '#451a03';
-      const bmp = royalShielded
-        ? ROYAL_BITMAP_SHIELDED
-        : isAirborne
-        ? ROYAL_BITMAP_SKIP
-        : Math.sin(hopPhase * 9) >= 0
-        ? ROYAL_BITMAP_WALK_A
-        : ROYAL_BITMAP_WALK_B;
+      const royalRace = inferRaceFromFactionOrId(
+        item.royal.originFactionId,
+        item.royal.id
+      );
+      const royalElement = inferElementFromFactionOrEnv(
+        item.royal.originFactionId
+      );
+      const feudalRank = bioRankToFeudalRank(item.royal.rank);
 
-      const palette: Record<string, number> = {
-        O: hex('#1c1917') >>> 0,
-        Y: hex('#facc15') >>> 0,
-        S: crownGlint ? hex('#ffffff') >>> 0 : hex('#fef08a') >>> 0,
-        K: hex(hairHex) >>> 0,
-        F: hex('#fde68a') >>> 0,
-        E: hex('#0f172a') >>> 0,
-        G: isSovereign ? hex('#facc15') >>> 0 : hex('#fde047') >>> 0,
-        R: hex(originBanner) >>> 0,
-        D: scaleHexColor(originBanner, 0.52),
-        L: hex('#292524') >>> 0,
-      };
-
-      let count = stampBitmap(
+      // Stamp the 8xElement Royal Matrix sprite (6x5 Racial Head + 6x8 Universal Humanoid Body)
+      let count = stampRoyalMatrixToWorkbookMatrix(
         sandMatrix,
         gx,
         gy,
-        bmp,
-        palette,
+        royalRace,
+        royalElement,
+        feudalRank,
+        !royalShielded && facing === -1,
         royalShielded ? CellMat.CrownToken : CellMat.SheepWool,
-        !royalShielded && facing === -1
+        CELL_OWNER_NEUTRAL
+      );
+
+      // Execute the Royal's Always-On Same-Element Racial Sand Aura on surrounding matching particles
+      const royalRpg = createDefaultRPGProfile(
+        royalRace,
+        royalElement,
+        feudalRank
+      );
+      applyRacialSandAuraToWorkbookMatrix(
+        sandMatrix,
+        gx,
+        gy,
+        facing,
+        false,
+        royalRpg,
+        Math.floor(animTime * 60)
       );
 
       // Magic Royal Shield: Shimmering Golden Protective Bubble + Crown Crest!
