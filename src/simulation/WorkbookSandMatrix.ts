@@ -791,7 +791,6 @@ bindSymmetricReaction(CellMat.SeaWater, CellMat.Lava, {
 bindSymmetricReaction(CellMat.Frost, CellMat.SeaWater, {
   nextSource: CellMat.RimeIce,
   nextTarget: CellMat.RimeIce,
-  fxSpawn: 'SHATTER_SHARDS',
   reactionLabel: 'FLASH FROZEN!',
 });
 bindSymmetricReaction(CellMat.Frost, CellMat.Lava, {
@@ -834,9 +833,9 @@ bindSymmetricReaction(CellMat.VenomAcid, CellMat.Fire, {
   specialFx: 'FUME_BURST',
   burstFx: 'FUME_BURST',
   statusTarget: 'BURN',
-  explosionRadius: 7,
-  explosionMat: CellMat.Fire,
-  explosionSecondaryMat: CellMat.Steam,
+  explosionRadius: 5,
+  explosionMat: CellMat.Steam,
+  explosionSecondaryMat: CellMat.Fire,
   explosionForce: 290,
   reactionLabel: 'VOLATILE ACID IGNITION!',
 });
@@ -847,7 +846,7 @@ bindSymmetricReaction(CellMat.ToxicVapor, CellMat.Fire, {
   specialFx: 'FUME_BURST',
   burstFx: 'FUME_BURST',
   statusTarget: 'BURN',
-  explosionRadius: 7,
+  explosionRadius: 5,
   explosionMat: CellMat.Fire,
   explosionSecondaryMat: CellMat.Smoke,
   explosionForce: 290,
@@ -860,7 +859,7 @@ bindSymmetricReaction(CellMat.ToxicVapor, CellMat.Lightning, {
   specialFx: 'FUME_BURST',
   burstFx: 'FUME_BURST',
   statusTarget: 'STUN',
-  explosionRadius: 7,
+  explosionRadius: 5,
   explosionMat: CellMat.Fire,
   explosionSecondaryMat: CellMat.Smoke,
   explosionForce: 295,
@@ -873,9 +872,9 @@ bindSymmetricReaction(CellMat.VenomAcid, CellMat.Hellfire, {
   specialFx: 'FUME_BURST',
   burstFx: 'FUME_BURST',
   statusTarget: 'BURN',
-  explosionRadius: 8,
-  explosionMat: CellMat.Hellfire,
-  explosionSecondaryMat: CellMat.CinderAsh,
+  explosionRadius: 5,
+  explosionMat: CellMat.CinderAsh,
+  explosionSecondaryMat: CellMat.Hellfire,
   explosionForce: 340,
   reactionLabel: 'HELL-ACID DETONATION!',
 });
@@ -886,9 +885,9 @@ bindSymmetricReaction(CellMat.VenomAcid, CellMat.Lava, {
   specialFx: 'FUME_BURST',
   burstFx: 'FUME_BURST',
   statusTarget: 'BURN',
-  explosionRadius: 8,
-  explosionMat: CellMat.Fire,
-  explosionSecondaryMat: CellMat.Steam,
+  explosionRadius: 5,
+  explosionMat: CellMat.Steam,
+  explosionSecondaryMat: CellMat.CinderAsh,
   explosionForce: 320,
   reactionLabel: 'ACID-MAGMA ERUPTION!',
 });
@@ -993,7 +992,7 @@ bindSymmetricReaction(CellMat.ArcaneAether, CellMat.Hellfire, {
   nextTarget: CellMat.ArcaneAether,
   fxSpawn: 'ALCHEMICAL_DETONATION',
   statusTarget: 'SUPER_STUN',
-  explosionRadius: 8,
+  explosionRadius: 6,
   explosionMat: CellMat.ArcaneAether,
   explosionSecondaryMat: CellMat.Lightning,
   explosionForce: 350,
@@ -1004,15 +1003,15 @@ bindSymmetricReaction(CellMat.ArcaneAether, CellMat.Lava, {
   nextTarget: CellMat.Obsidian,
   fxSpawn: 'ALCHEMICAL_DETONATION',
   statusTarget: 'STUN',
-  explosionRadius: 7,
-  explosionMat: CellMat.ArcaneAether,
-  explosionSecondaryMat: CellMat.Fire,
+  explosionRadius: 5,
+  explosionMat: CellMat.Fire,
+  explosionSecondaryMat: CellMat.CinderAsh,
   explosionForce: 310,
   reactionLabel: 'ARCANE MAGMA RUPTURE!',
 });
 bindSymmetricReaction(CellMat.ArcaneAether, CellMat.VenomAcid, {
   nextSource: CellMat.GhostMist,
-  nextTarget: CellMat.ArcaneAether,
+  nextTarget: CellMat.GhostMist,
   fxSpawn: 'SPARK_BURST',
   reactionLabel: 'TRANSMUTED TO ECTOPLASM!',
 });
@@ -2568,6 +2567,88 @@ export interface CellularReactionBurstTrigger {
 // MAIN WORKBOOK SAND MATRIX SIMULATION CLASS (300 x 170 CELLULAR GRID)
 // ============================================================================
 
+export interface BiomeArenaLedgeSpec {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  cracked: boolean;
+  hasBasin?: boolean;
+}
+
+/**
+ * Returns the tailored 5-ledge jousting arena layout for each of the 8 environments (`ENV-01..ENV-P02`)
+ * in 1200x680 arena pixel coordinates (4x integer scale of the 300x170 cellular grid).
+ */
+export function getBiomeArenaLedges(envId: EnvironmentId): BiomeArenaLedgeSpec[] {
+  switch (envId) {
+    case 'ENV-01': // Volcanic Caldera: Forged Basalt Bastions & Central Cracked Magma-Bridge
+      return [
+        { x: 124, y: 452, w: 252, h: 24, cracked: false },
+        { x: 468, y: 340, w: 264, h: 22, cracked: true },
+        { x: 824, y: 452, w: 252, h: 24, cracked: false },
+        { x: 244, y: 208, w: 212, h: 20, cracked: false },
+        { x: 744, y: 208, w: 212, h: 20, cracked: false },
+      ];
+    case 'ENV-02': // Alpine Glacier: Stepped Glacial Shelves & Crystalline Rime Spires
+      return [
+        { x: 116, y: 456, w: 256, h: 24, cracked: false },
+        { x: 472, y: 332, w: 256, h: 22, cracked: false },
+        { x: 828, y: 456, w: 256, h: 24, cracked: false },
+        { x: 248, y: 196, w: 212, h: 20, cracked: false },
+        { x: 740, y: 196, w: 212, h: 20, cracked: false },
+      ];
+    case 'ENV-03': // Storm Peaks: Bronze-Riveted Aqueduct Viaducts with Recessed Rainwater Basins
+      return [
+        { x: 128, y: 448, w: 248, h: 24, cracked: false, hasBasin: true },
+        { x: 476, y: 336, w: 248, h: 22, cracked: false, hasBasin: true },
+        { x: 824, y: 448, w: 248, h: 24, cracked: false, hasBasin: true },
+        { x: 244, y: 204, w: 208, h: 20, cracked: false, hasBasin: true },
+        { x: 748, y: 204, w: 208, h: 20, cracked: false, hasBasin: true },
+      ];
+    case 'ENV-04': // Coastal Sea / Acid Canopy: Gnarled Ancient Ironwood Boughs & Mossy Canopies
+      return [
+        { x: 120, y: 444, w: 260, h: 24, cracked: false },
+        { x: 464, y: 336, w: 272, h: 22, cracked: false },
+        { x: 820, y: 444, w: 260, h: 24, cracked: false },
+        { x: 236, y: 204, w: 216, h: 20, cracked: false },
+        { x: 748, y: 204, w: 216, h: 20, cracked: false },
+      ];
+    case 'ENV-05': // Pastoral Heartland: Dressed Limestone Terraces & Central Fountain Archway
+      return [
+        { x: 120, y: 452, w: 252, h: 24, cracked: false },
+        { x: 472, y: 340, w: 256, h: 22, cracked: false, hasBasin: true },
+        { x: 828, y: 452, w: 252, h: 24, cracked: false },
+        { x: 248, y: 208, w: 208, h: 20, cracked: false },
+        { x: 744, y: 208, w: 208, h: 20, cracked: false },
+      ];
+    case 'ENV-06': // Dragon Graveyard: Carved Ossuary Bone-Stone Vaults & Necropolis Altar
+      return [
+        { x: 132, y: 452, w: 248, h: 24, cracked: false },
+        { x: 476, y: 332, w: 248, h: 22, cracked: false },
+        { x: 820, y: 452, w: 248, h: 24, cracked: false },
+        { x: 244, y: 200, w: 212, h: 20, cracked: false },
+        { x: 744, y: 200, w: 212, h: 20, cracked: false },
+      ];
+    case 'ENV-P01': // Celestial Spire (Heaven): Gilded Cloud-Marble Colonnades & Sanctum Dais
+      return [
+        { x: 128, y: 448, w: 252, h: 24, cracked: false },
+        { x: 472, y: 332, w: 256, h: 22, cracked: false },
+        { x: 820, y: 448, w: 252, h: 24, cracked: false },
+        { x: 248, y: 198, w: 208, h: 20, cracked: false },
+        { x: 744, y: 198, w: 208, h: 20, cracked: false },
+      ];
+    case 'ENV-P02': // Brimstone Abyss (Hell): Obsidian Crucible Slabs & Blood-Vein Altar Bridge
+      return [
+        { x: 124, y: 452, w: 252, h: 24, cracked: false, hasBasin: true },
+        { x: 468, y: 336, w: 264, h: 22, cracked: true },
+        { x: 824, y: 452, w: 252, h: 24, cracked: false, hasBasin: true },
+        { x: 240, y: 204, w: 212, h: 20, cracked: false },
+        { x: 748, y: 204, w: 212, h: 20, cracked: false },
+      ];
+  }
+}
+
 export class WorkbookSandMatrix {
   public readonly width: number;
   public readonly height: number;
@@ -2637,6 +2718,54 @@ export class WorkbookSandMatrix {
     return isSolidTerrainMat(this.getMat(x, y), this.cloudPhaseSolid);
   }
 
+  /**
+   * Returns true if the cell at `(x, y)` is an anchored permanent biome floor sea, mist bed,
+   * or recessed ledge liquid basin seeded by `initBiomeArena` (`life === 255` and `owner === CELL_OWNER_NEUTRAL`).
+   * Permanent biome pool cells stay anchored at their level and react at their surface
+   * without draining or chain-vaporizing the level.
+   */
+  public isPermanentBiomePoolCell(x: number, y: number, cell = this.getRaw(x, y)): boolean {
+    if (cell === 0 || unpackLife(cell) !== 255 || unpackOwner(cell) !== CELL_OWNER_NEUTRAL) {
+      return false;
+    }
+    const mat = unpackMat(cell);
+    if (isSolidTerrainMat(mat, true) || isTransientSpriteMat(mat)) {
+      return false;
+    }
+    return (
+      y >= this.height - 12 ||
+      mat === CellMat.SeaWater ||
+      mat === CellMat.Lava ||
+      mat === CellMat.VenomAcid
+    );
+  }
+
+  /**
+   * Returns true if the cell at `(x, y)` is either an anchored permanent biome pool cell OR
+   * permanent structural biome masonry/ice/timber (`life === 255` and `owner === CELL_OWNER_NEUTRAL`,
+   * excluding destructible `CrackedBasalt`).
+   */
+  public isPermanentBiomeTerrainOrPoolCell(
+    x: number,
+    y: number,
+    cell = this.getRaw(x, y)
+  ): boolean {
+    if (cell === 0 || unpackLife(cell) !== 255 || unpackOwner(cell) !== CELL_OWNER_NEUTRAL) {
+      return false;
+    }
+    const mat = unpackMat(cell);
+    if (mat === CellMat.CrackedBasalt || isTransientSpriteMat(mat)) {
+      return false;
+    }
+    return (
+      isSolidTerrainMat(mat, true) ||
+      y >= this.height - 12 ||
+      mat === CellMat.SeaWater ||
+      mat === CellMat.Lava ||
+      mat === CellMat.VenomAcid
+    );
+  }
+
   public setCell(
     x: number,
     y: number,
@@ -2648,8 +2777,10 @@ export class WorkbookSandMatrix {
   ): void {
     if (y < 0 || y >= this.height) return;
     const wx = ((Math.floor(x) % this.width) + this.width) % this.width;
-    const idx = Math.floor(y) * this.width + wx;
-    const existing = unpackMat(this.cells[idx]);
+    const gy = Math.floor(y);
+    const idx = gy * this.width + wx;
+    const existingCell = this.cells[idx];
+    const existing = unpackMat(existingCell);
     // Invariant P1, P2 & Invulnerable Metals: Never overwrite protected CrownToken, BoneToken, or InvulnMetal cells
     if (
       (existing === CellMat.CrownToken ||
@@ -2659,6 +2790,13 @@ export class WorkbookSandMatrix {
       mat !== CellMat.CrownToken &&
       mat !== CellMat.BoneToken &&
       mat !== CellMat.InvulnMetal
+    ) {
+      return;
+    }
+    // Never overwrite solid terrain or anchored biome pools with transient sprite materials (e.g. LH-01 RelicWard)
+    if (
+      isTransientSpriteMat(mat) &&
+      (isSolidTerrainMat(existing, true) || this.isPermanentBiomePoolCell(wx, gy, existingCell))
     ) {
       return;
     }
@@ -2956,6 +3094,15 @@ export class WorkbookSandMatrix {
       }
     }
 
+    // Never overwrite solid biome terrain or anchored permanent biome pool cells with transient sprite masks
+    // (otherwise clearTransientSpriteMasks() on the next frame erases holes out of ledges and floor pools!)
+    if (
+      isSolidTerrainMat(existingMat, true) ||
+      this.isPermanentBiomePoolCell(wx, Math.floor(gy), existingCell)
+    ) {
+      return;
+    }
+
     this.cells[idx] = packCell(spriteMat, owner, 255, this.clockBit);
     this.spriteColors[idx] = abgrColor >>> 0;
   }
@@ -3005,68 +3152,80 @@ export class WorkbookSandMatrix {
 
   public initBiomeArena(
     envId: EnvironmentId,
-    ledges: { x: number; y: number; w: number; h: number; cracked: boolean }[] = []
+    ledges?: BiomeArenaLedgeSpec[]
   ): void {
     this.environmentId = envId;
     this.cells.fill(0);
     this.spriteColors.fill(0);
     for (const p of this.ballisticPool) p.active = false;
 
-    // 1. Seed Sculpted, Beveled Pixel-Art Ledge Platforms (300x170 cellular grid)
+    const activeLedges = ledges ?? getBiomeArenaLedges(envId);
+
+    // 1. Seed Sculpted, Multi-Tier Pixel-Art Ledge Platforms (300x170 cellular grid)
     let ledgeMat = CellMat.Basalt;
     if (envId === 'ENV-02') ledgeMat = CellMat.RimeIce;
     else if (envId === 'ENV-04') ledgeMat = CellMat.TimberBough;
     else if (envId === 'ENV-P01') ledgeMat = CellMat.CloudLedge;
     else if (envId === 'ENV-P02') ledgeMat = CellMat.Obsidian;
 
-    // Pre-computed ABGR palettes per biome for crisp hand-crafted stone/ice/timber/cloud masonry
+    // Pre-computed 6-tone ABGR palettes per biome for crisp hand-crafted stone/ice/timber/cloud masonry
     const C = {
       // ENV-01 Volcanic Basalt & Cracked Magma Stone
+      vSpec: hex('#a8a29e') >>> 0,
       vRim: hex('#78716c') >>> 0,
       vLight: hex('#57534e') >>> 0,
       vMid: hex('#3f3a36') >>> 0,
       vDark: hex('#262220') >>> 0,
-      vShadow: hex('#171413') >>> 0,
+      vShadow: hex('#141110') >>> 0,
       vCrackHot: hex('#fb923c') >>> 0,
       vCrackCore: hex('#fef08a') >>> 0,
-      // ENV-02 Alpine Glacier Ice & Snow
-      iSnow: hex('#f0f9ff') >>> 0,
-      iRim: hex('#bae6fd') >>> 0,
-      iMid: hex('#38bdf8') >>> 0,
+      // ENV-02 Alpine Glacier Ice & Snowdrift
+      iSnow: hex('#f8fafc') >>> 0,
+      iFrost: hex('#e0f2fe') >>> 0,
+      iRim: hex('#7dd3fc') >>> 0,
+      iMid: hex('#0284c7') >>> 0,
       iDeep: hex('#0369a1') >>> 0,
-      iShadow: hex('#0c4a6e') >>> 0,
-      // ENV-03 Storm Peaks Slate & Bronze Trim
+      iShadow: hex('#082f49') >>> 0,
+      // ENV-03 Storm Peaks Slate & Burnished Bronze Viaduct
+      sSpec: hex('#cbd5e1') >>> 0,
       sRim: hex('#94a3b8') >>> 0,
       sLight: hex('#64748b') >>> 0,
       sMid: hex('#475569') >>> 0,
       sDark: hex('#1e293b') >>> 0,
+      sRivetHi: hex('#fbbf24') >>> 0,
       sRivet: hex('#d97706') >>> 0,
-      // ENV-04 Acid Canopy Timber & Moss
+      // ENV-04 Acid Canopy Ironwood Timber & Bioluminescent Moss
+      tSpore: hex('#d9f99d') >>> 0,
       tMossBright: hex('#4ade80') >>> 0,
-      tMossDark: hex('#166534') >>> 0,
-      tBarkLight: hex('#78350f') >>> 0,
+      tMossDark: hex('#15803d') >>> 0,
+      tBarkLight: hex('#854d0e') >>> 0,
       tBarkMid: hex('#5c280b') >>> 0,
       tBarkDark: hex('#3b1806') >>> 0,
-      // ENV-05 Pastoral Stone & Lush Turf
+      // ENV-05 Pastoral Dressed Limestone & Wildflower Turf
       pGrassBright: hex('#84cc16') >>> 0,
       pGrassMid: hex('#4d7c0f') >>> 0,
-      pFlower: hex('#fef08a') >>> 0,
-      pStoneLight: hex('#a8a29e') >>> 0,
+      pFlowerGold: hex('#fef08a') >>> 0,
+      pFlowerWhite: hex('#f8fafc') >>> 0,
+      pStoneLight: hex('#d6d3d1') >>> 0,
       pStoneMid: hex('#78716c') >>> 0,
       pStoneDark: hex('#44403c') >>> 0,
       pDirt: hex('#713f12') >>> 0,
-      // ENV-06 Dragon Graveyard Bone-Stone
+      // ENV-06 Dragon Graveyard Ossuary Bone-Stone & Soul-Teal Runes
+      gBoneHi: hex('#e2e8f0') >>> 0,
       gRim: hex('#cbd5e1') >>> 0,
       gLight: hex('#94a3b8') >>> 0,
       gMid: hex('#475569') >>> 0,
       gDark: hex('#1e293b') >>> 0,
-      gTeal: hex('#2dd4bf') >>> 0,
-      // ENV-P01 Heaven Cloud-Marble & Gold Trim
-      hGold: hex('#facc15') >>> 0,
+      gTealHi: hex('#99f6e4') >>> 0,
+      gTeal: hex('#14b8a6') >>> 0,
+      // ENV-P01 Heaven Cloud-Marble Colonnade & Forged Gold Filigree
+      hGoldHi: hex('#fef08a') >>> 0,
+      hGold: hex('#eab308') >>> 0,
       hWhite: hex('#ffffff') >>> 0,
       hCloud: hex('#e2e8f0') >>> 0,
       hShade: hex('#94a3b8') >>> 0,
-      // ENV-P02 Hell Obsidian & Brimstone Veins
+      // ENV-P02 Hell Obsidian Altar & Brimstone Veins
+      dSpec: hex('#6d28d9') >>> 0,
       dRim: hex('#4c1d95') >>> 0,
       dMid: hex('#271738') >>> 0,
       dDark: hex('#140b20') >>> 0,
@@ -3082,69 +3241,110 @@ export class WorkbookSandMatrix {
       cracked: boolean
     ): number => {
       const isTop = ly === 0;
+      const isSecondRow = ly === 1;
       const isBottom = ly === gh - 1;
       const isEdge = lx === 0 || lx === gw - 1;
-      const brickRow = ly % 2;
-      const brickShift = brickRow * 4;
-      const isMortar = (lx + brickShift) % 8 === 0 || ly === 2;
+      const isPilaster = lx >= 3 && lx <= gw - 4 && (lx % 12 === 4 || lx % 12 === 5);
+      const brickRow = Math.floor(ly / 2);
+      const brickShift = (brickRow % 2) * 4;
+      const isMortar = (lx + brickShift) % 8 === 0 || (ly > 1 && ly % 2 === 0 && (lx + brickShift) % 4 === 0);
 
       if (envId === 'ENV-02') {
-        if (isTop) return (lx * 7 + ly) % 5 === 0 ? C.iRim : C.iSnow;
+        const snowDrape = (lx * 5) % 3 === 0 ? 1 : 0;
+        if (isTop) return (lx * 7) % 6 === 0 ? C.iFrost : C.iSnow;
+        if (isSecondRow && snowDrape === 1 && !isEdge) return C.iFrost;
         if (isBottom) return C.iShadow;
         if (isEdge) return C.iDeep;
-        return (lx + ly * 3) % 7 === 0 ? C.iRim : (lx + ly) % 3 === 0 ? C.iMid : C.iDeep;
+        if (isPilaster) return C.iRim;
+        return (lx + ly * 3) % 6 === 0 ? C.iRim : (lx + ly) % 3 === 0 ? C.iMid : C.iDeep;
       }
       if (envId === 'ENV-04') {
-        if (isTop) return lx % 3 === 0 ? C.tMossBright : C.tMossDark;
-        if (isBottom) return C.tBarkDark;
-        const grain = (lx + ly * 5) % 9;
-        return grain === 0 ? C.tBarkLight : grain < 4 ? C.tBarkMid : C.tBarkDark;
+        const mossDrape = (lx * 3) % 4 === 0 ? 1 : 0;
+        if (isTop) {
+          if ((lx * 11) % 17 === 0) return C.tSpore;
+          return lx % 3 === 0 ? C.tMossBright : C.tMossDark;
+        }
+        if (isSecondRow && mossDrape === 1 && !isEdge) {
+          return lx % 2 === 0 ? C.tMossBright : C.tMossDark;
+        }
+        if (isBottom || isEdge) return C.tBarkDark;
+        const grain = (lx + ly * 4) % 9;
+        return grain === 0 || grain === 1 ? C.tBarkLight : grain < 5 ? C.tBarkMid : C.tBarkDark;
       }
       if (envId === 'ENV-05') {
         if (isTop) {
-          if ((lx * 13) % 19 === 0) return C.pFlower;
+          if ((lx * 13) % 17 === 0) return C.pFlowerGold;
+          if ((lx * 11) % 23 === 0) return C.pFlowerWhite;
           return lx % 2 === 0 ? C.pGrassBright : C.pGrassMid;
         }
+        if (isSecondRow && !isEdge) {
+          return lx % 3 === 0 ? C.pGrassMid : C.pStoneLight;
+        }
         if (isBottom || isEdge) return C.pStoneDark;
+        if (isPilaster) return C.pStoneLight;
         return isMortar ? C.pStoneDark : (lx + ly) % 4 === 0 ? C.pStoneLight : C.pStoneMid;
       }
       if (envId === 'ENV-03') {
-        if (isTop) return lx % 6 === 2 ? C.sRivet : C.sRim;
+        if (isTop) {
+          if (lx % 6 === 2) return C.sRivetHi;
+          if (lx % 6 === 3) return C.sRivet;
+          return lx % 2 === 0 ? C.sSpec : C.sRim;
+        }
+        if (isSecondRow && !isEdge) {
+          return lx % 6 === 2 || lx % 6 === 3 ? C.sRivet : C.sLight;
+        }
         if (isBottom || isEdge) return C.sDark;
+        if (isPilaster) return C.sLight;
         return isMortar ? C.sDark : (lx + ly) % 5 === 0 ? C.sLight : C.sMid;
       }
       if (envId === 'ENV-06') {
-        if (isTop) return lx % 9 === 4 ? C.gTeal : C.gRim;
+        if (isTop) {
+          if (lx % 8 === 4) return C.gTealHi;
+          return lx % 3 === 0 ? C.gBoneHi : C.gRim;
+        }
+        if (isSecondRow && !isEdge) {
+          return lx % 8 === 4 ? C.gTeal : C.gLight;
+        }
         if (isBottom || isEdge) return C.gDark;
+        if (isPilaster) return C.gBoneHi;
         return isMortar ? C.gDark : (lx + ly) % 4 === 0 ? C.gLight : C.gMid;
       }
       if (envId === 'ENV-P01') {
-        if (isTop) return lx % 4 === 0 ? C.hGold : C.hWhite;
+        if (isTop) return lx % 4 === 0 ? C.hGoldHi : lx % 4 === 1 ? C.hGold : C.hWhite;
+        if (isSecondRow && !isEdge) return lx % 4 === 0 ? C.hGold : C.hWhite;
         if (isBottom) return C.hShade;
+        if (isPilaster) return C.hGold;
         return isMortar ? C.hShade : C.hCloud;
       }
       if (envId === 'ENV-P02') {
-        if (isTop) return (lx + 2) % 7 === 0 ? C.dHot : C.dRim;
+        if (cracked && (lx + ly * 3) % 8 === 0) {
+          return ly <= 1 ? C.vCrackCore : C.dVein;
+        }
+        if (isTop) return (lx + 2) % 6 === 0 ? C.dHot : lx % 2 === 0 ? C.dSpec : C.dRim;
+        if (isSecondRow && !isEdge) return (lx + 2) % 6 === 0 ? C.dVein : C.dRim;
         if (isBottom || isEdge) return C.dDark;
-        if ((lx * 5 + ly * 7) % 13 === 0) return C.dVein;
+        if ((lx * 5 + ly * 7) % 11 === 0) return C.dVein;
         return isMortar ? C.dDark : C.dMid;
       }
       // ENV-01 Volcanic Basalt (with glowing lava cracks on cracked central bridge!)
-      if (cracked && (lx + ly * 3) % 9 === 0) {
-        return ly === 1 ? C.vCrackCore : C.vCrackHot;
+      if (cracked && (lx + ly * 3) % 8 === 0) {
+        return ly <= 1 ? C.vCrackCore : C.vCrackHot;
       }
-      if (isTop) return isEdge ? C.vDark : lx % 3 === 0 ? C.vRim : C.vLight;
+      if (isTop) return isEdge ? C.vDark : lx % 4 === 0 ? C.vSpec : lx % 2 === 0 ? C.vRim : C.vLight;
+      if (isSecondRow && !isEdge) return lx % 5 === 0 ? C.vRim : C.vLight;
       if (isBottom || isEdge) return C.vShadow;
+      if (isPilaster) return C.vLight;
       return isMortar ? C.vDark : (lx + ly) % 5 === 0 ? C.vLight : C.vMid;
     };
 
-    for (const l of ledges) {
+    for (const l of activeLedges) {
       const x0 = Math.floor(l.x / 4);
       const y0 = Math.floor(l.y / 4);
       const gw = Math.floor(l.w / 4);
       const gh = Math.max(4, Math.floor(l.h / 4));
       const mat = l.cracked && envId === 'ENV-01' ? CellMat.CrackedBasalt : ledgeMat;
 
+      // Tier 1 & 2: Main Sculpted Ashlar / Timber / Glacier Core (x0..x0+gw-1, y0..y0+gh-1)
       for (let py = y0; py < y0 + gh; py++) {
         for (let px = x0; px < x0 + gw; px++) {
           const col = pickLedgeColor(px - x0, py - y0, gw, gh, l.cracked);
@@ -3152,58 +3352,112 @@ export class WorkbookSandMatrix {
         }
       }
 
-      // Water Hub Micro-Source: ENV-03 Storm Peaks shallow rainwater puddles pooled on ledge basins
-      if (envId === 'ENV-03' && gw >= 14 && y0 >= 3) {
-        const puddleLeft = x0 + Math.floor(gw * 0.28);
-        const puddleRight = x0 + Math.floor(gw * 0.72);
-        for (let px = puddleLeft; px < puddleRight; px++) {
-          this.setCell(px, y0 - 1, CellMat.SeaWater, CELL_OWNER_NEUTRAL, 240, 0);
+      // Raised Corner Battlement Plinths / End-Caps on y0 - 1 so ledges have a true architectural silhouette
+      if (gw >= 16 && y0 >= 3) {
+        const capCol = pickLedgeColor(1, 0, gw, gh, false);
+        const capTrim = pickLedgeColor(2, 1, gw, gh, false);
+        for (let cx = 0; cx < 3; cx++) {
+          this.setCell(x0 + cx, y0 - 1, mat, CELL_OWNER_NEUTRAL, 255, cx === 1 ? capCol : capTrim);
+          this.setCell(
+            x0 + gw - 1 - cx,
+            y0 - 1,
+            mat,
+            CELL_OWNER_NEUTRAL,
+            255,
+            cx === 1 ? capCol : capTrim
+          );
         }
       }
 
-      // Sculpted rocky underside keel / biome stalactites so platforms look like real floating islands!
+      // Contained Ledge Liquid Basins (framed by 2px stone retaining curbs & anchored at life = 255 so they never spill or evaporate!)
+      const wantsWaterBasin =
+        (envId === 'ENV-03' && gw >= 14 && y0 >= 3) ||
+        (envId === 'ENV-05' && Boolean(l.hasBasin) && gw >= 18 && y0 >= 3);
+      const wantsLavaBasin =
+        (envId === 'ENV-P02' || envId === 'ENV-01') &&
+        Boolean(l.hasBasin) &&
+        gw >= 18 &&
+        y0 >= 3;
+
+      if (wantsWaterBasin || wantsLavaBasin) {
+        const puddleLeft = x0 + Math.floor(gw * 0.28);
+        const puddleRight = x0 + Math.floor(gw * 0.72);
+        const curbCol = pickLedgeColor(2, 0, gw, gh, false);
+        // Left & right retaining stone curbs at y0 - 1 keep the basin visually and physically enclosed
+        this.setCell(puddleLeft - 2, y0 - 1, mat, CELL_OWNER_NEUTRAL, 255, curbCol);
+        this.setCell(puddleLeft - 1, y0 - 1, mat, CELL_OWNER_NEUTRAL, 255, curbCol);
+        this.setCell(puddleRight, y0 - 1, mat, CELL_OWNER_NEUTRAL, 255, curbCol);
+        this.setCell(puddleRight + 1, y0 - 1, mat, CELL_OWNER_NEUTRAL, 255, curbCol);
+        const basinMat = wantsLavaBasin ? CellMat.Lava : CellMat.SeaWater;
+        for (let px = puddleLeft; px < puddleRight; px++) {
+          this.setCell(px, y0 - 1, basinMat, CELL_OWNER_NEUTRAL, 255, 0);
+        }
+      }
+
+      // Tier 3: Contiguous Stepped Corbel Arch & Tapered Floating-Island Under-Keel
       for (let px = x0 + 2; px < x0 + gw - 2; px++) {
         const lx = px - x0;
         const edgeDist = Math.min(lx, gw - 1 - lx);
-        const taper = Math.min(2, Math.floor(edgeDist / 4));
-        const cragDepth =
-          envId === 'ENV-02' && lx % 7 === 4
-            ? 3 + (px % 4)
-            : envId === 'ENV-04' && lx % 9 === 3
-            ? 3 + (px % 3)
-            : taper > 0
-            ? ((lx * 7 + y0) % 3 === 0 ? 2 : (lx * 3) % 2 === 0 ? 1 : 0)
-            : 0;
+        const normX = (lx - gw * 0.5) / Math.max(1, gw * 0.5);
+        // Smooth stepped corbel base (1-2 rows deep across the span) plus central/pillar stalactites
+        let keelDepth = edgeDist >= 5 ? 2 : edgeDist >= 2 ? 1 : 0;
+        if (edgeDist >= 8 && Math.abs(normX) < 0.55) {
+          keelDepth = 3;
+        }
+        if (envId === 'ENV-02' && lx % 6 === 3 && edgeDist >= 4) {
+          keelDepth = 4 + (px % 2);
+        } else if (envId === 'ENV-04' && lx % 7 === 3 && edgeDist >= 4) {
+          keelDepth = 4 + (px % 2);
+        } else if ((envId === 'ENV-01' || envId === 'ENV-P02' || envId === 'ENV-06') && lx % 8 === 4 && edgeDist >= 5) {
+          keelDepth = 4;
+        }
 
-        for (let iy = 0; iy < cragDepth; iy++) {
+        for (let iy = 0; iy < keelDepth; iy++) {
           const underCol =
             envId === 'ENV-02'
-              ? iy === cragDepth - 1
+              ? iy === keelDepth - 1 && keelDepth >= 4
                 ? C.iSnow
+                : iy === 0
+                ? C.iDeep
                 : C.iMid
               : envId === 'ENV-04'
-              ? iy === cragDepth - 1
-                ? C.tMossBright
-                : C.tMossDark
+              ? iy >= 2
+                ? iy === keelDepth - 1
+                  ? C.tMossBright
+                  : C.tMossDark
+                : C.tBarkDark
               : envId === 'ENV-P01'
-              ? C.hShade
+              ? iy === 0
+                ? C.hGold
+                : C.hShade
               : envId === 'ENV-P02'
               ? iy === 0 && lx % 5 === 0
                 ? C.dVein
                 : C.dDark
               : envId === 'ENV-05'
-              ? C.pStoneDark
+              ? iy === 0
+                ? C.pStoneMid
+                : C.pStoneDark
               : envId === 'ENV-03'
-              ? C.sDark
+              ? iy === 0 && lx % 6 === 2
+                ? C.sRivet
+                : C.sDark
               : envId === 'ENV-06'
-              ? C.gDark
+              ? iy === keelDepth - 1 && keelDepth >= 3
+                ? C.gRim
+                : C.gDark
+              : iy === 0
+              ? C.vDark
               : C.vShadow;
-          this.setCell(px, y0 + gh + iy, mat, CELL_OWNER_NEUTRAL, 220, underCol);
+          // Structural corbel rows (iy <= 1) are permanent (life = 255); hanging icicle tips in ENV-02 (iy >= 2) use life = 220 so heavy impacts can dislodge them
+          const underLife = envId === 'ENV-02' && iy >= 2 ? 220 : 255;
+          this.setCell(px, y0 + gh + iy, mat, CELL_OWNER_NEUTRAL, underLife, underCol);
         }
       }
     }
 
-    // 2. Seed Bottom 12-Cell Floor / Lava Hazard Sea (y = H - 12 .. H - 1)
+    // 2. Seed Bottom 12-Cell Floor / Hazard Sea / Anchored Mist Bed (y = H - 12 .. H - 1)
+    // All 8 biomes use life = 255 and owner = CELL_OWNER_NEUTRAL so the floor level never floats away or turns to vapor at match start!
     const floorTop = this.height - 12;
     for (let py = floorTop; py < this.height; py++) {
       const depth = py - floorTop; // 0 (surface) .. 11 (deep floor)
@@ -3215,7 +3469,11 @@ export class WorkbookSandMatrix {
           const iceCol =
             depth === 0
               ? C.iSnow
-              : depth <= 2
+              : depth === 1
+              ? (px + depth) % 3 === 0
+                ? C.iFrost
+                : C.iRim
+              : depth <= 3
               ? (px + depth) % 3 === 0
                 ? C.iRim
                 : C.iMid
@@ -3231,7 +3489,7 @@ export class WorkbookSandMatrix {
             py,
             px % 4 === 0 && depth < 3 ? CellMat.ThermalUpdraft : CellMat.CloudMist,
             CELL_OWNER_NEUTRAL,
-            240,
+            255,
             0
           );
         } else if (envId === 'ENV-04') {
@@ -3242,7 +3500,9 @@ export class WorkbookSandMatrix {
           const pastoralCol =
             depth === 0
               ? (px * 17) % 23 === 0
-                ? C.pFlower
+                ? C.pFlowerGold
+                : (px * 13) % 29 === 0
+                ? C.pFlowerWhite
                 : px % 2 === 0
                 ? C.pGrassBright
                 : C.pGrassMid
@@ -3264,13 +3524,13 @@ export class WorkbookSandMatrix {
               (px + depth * 4) % 10 === 0 || depth === 6 ? C.gDark : C.gMid;
             this.setCell(px, py, CellMat.Basalt, CELL_OWNER_NEUTRAL, 255, flagCol);
           } else {
-            this.setCell(px, py, CellMat.GhostMist, CELL_OWNER_NEUTRAL, 240, 0);
+            this.setCell(px, py, CellMat.GhostMist, CELL_OWNER_NEUTRAL, 255, 0);
           }
         } else if (envId === 'ENV-P01') {
           const heavenCol =
             depth === 0
               ? px % 5 === 0
-                ? C.hGold
+                ? C.hGoldHi
                 : C.hWhite
               : depth < 5
               ? C.hCloud
@@ -3290,11 +3550,27 @@ export class WorkbookSandMatrix {
     // Water Hub Micro-Source: ENV-05 Pastoral Heartland central stone water trough / fountain basin
     if (envId === 'ENV-05') {
       const cx = Math.floor(this.width / 2);
-      const troughHalfW = 14;
-      for (let py = floorTop; py < floorTop + 4; py++) {
+      const troughHalfW = 16;
+      for (let py = floorTop - 1; py < floorTop + 4; py++) {
         for (let px = cx - troughHalfW; px <= cx + troughHalfW; px++) {
-          if (px === cx - troughHalfW || px === cx + troughHalfW || py === floorTop + 3) {
-            this.setCell(px, py, CellMat.Basalt, CELL_OWNER_NEUTRAL, 255, C.pStoneLight);
+          const isCurbWall =
+            px === cx - troughHalfW ||
+            px === cx - troughHalfW + 1 ||
+            px === cx + troughHalfW - 1 ||
+            px === cx + troughHalfW;
+          if (py === floorTop - 1) {
+            if (isCurbWall) {
+              this.setCell(px, py, CellMat.Basalt, CELL_OWNER_NEUTRAL, 255, C.pStoneLight);
+            }
+          } else if (isCurbWall || py === floorTop + 3) {
+            this.setCell(
+              px,
+              py,
+              CellMat.Basalt,
+              CELL_OWNER_NEUTRAL,
+              255,
+              py === floorTop ? C.pStoneLight : C.pStoneMid
+            );
           } else {
             this.setCell(px, py, CellMat.SeaWater, CELL_OWNER_NEUTRAL, 255, 0);
           }
@@ -3402,10 +3678,15 @@ export class WorkbookSandMatrix {
               45
             );
           }
-        } else if (mat === CellMat.Obsidian) {
+        } else if (mat === CellMat.Obsidian && unpackLife(this.getRaw(gx, gy)) < 255) {
           this.setCell(gx, gy, CellMat.CinderAsh, CELL_OWNER_NEUTRAL, 140);
-        } else if (mat === CellMat.RimeIce && this.environmentId === 'ENV-02' && dy > 0) {
-          // Dislodge hanging icicle into falling IcicleShard
+        } else if (
+          mat === CellMat.RimeIce &&
+          this.environmentId === 'ENV-02' &&
+          dy > 0 &&
+          unpackLife(this.getRaw(gx, gy)) < 255
+        ) {
+          // Dislodge hanging icicle tip into falling IcicleShard while keeping structural glacier core intact
           if (this.getMat(gx, gy + 1) === CellMat.Empty) {
             this.setCell(gx, gy, CellMat.IcicleShard, CELL_OWNER_NEUTRAL, 180);
           }
@@ -3453,12 +3734,12 @@ export class WorkbookSandMatrix {
       matA === CellMat.GhostMist || matA === CellMat.ArcaneAether;
 
     if (headSlot === 'Z-01') {
-      // Z-01 Horned Head: Wide-angle CONE (25°-40° spread) that settles onto ledges
-      const count = 28;
+      // Z-01 Horned Head: Tapered wide-angle CONE that settles cleanly onto ledges
+      const count = 16;
       for (let k = 0; k < count; k++) {
         const chosenMat = k % 2 === 0 ? matA : matB;
-        const spread = this.prng.range(-0.34, 0.34);
-        const speed = this.prng.range(38, 86);
+        const spread = this.prng.range(-0.3, 0.3);
+        const speed = this.prng.range(36, 78);
         this.spawnBallisticParticle({
           x: gx,
           y: gy,
@@ -3466,7 +3747,7 @@ export class WorkbookSandMatrix {
           vy: Math.sin(aimAngle + spread) * speed,
           mat: chosenMat,
           owner,
-          maxLife: this.prng.range(0.35, 0.72),
+          maxLife: this.prng.range(0.32, 0.64),
           isMortarCluster: false,
           mortarRadius: 0,
           ignoreTerrain: isGhostOrArcane,
@@ -3478,15 +3759,14 @@ export class WorkbookSandMatrix {
         startX: gx,
         startY: gy,
         angle: aimAngle,
-        lengthPx: 145,
+        lengthPx: 135,
         matA,
         matB,
         owner,
         pierceSolidTerrain: isGhostOrArcane,
       });
     } else if (headSlot === 'Z-03') {
-      // Z-03 Heavy Maw Head: Gravity-affected MORTAR ORB that detonates radially into a 6-10px stamp
-      // Horizontal shots get a slight upward lob; vertical/angled Noble shots fire cleanly along aimAngle
+      // Z-03 Heavy Maw Head: Gravity-affected MORTAR ORB that detonates radially into a 6px stamp
       const horizontalBias = Math.abs(Math.cos(aimAngle));
       this.spawnBallisticParticle({
         x: gx,
@@ -3495,20 +3775,24 @@ export class WorkbookSandMatrix {
         vy: Math.sin(aimAngle) * 85 - 24 * horizontalBias,
         mat: matA,
         owner,
-        maxLife: 1.45,
+        maxLife: 1.35,
         isMortarCluster: true,
-        mortarRadius: 8,
+        mortarRadius: 6,
         ignoreTerrain: false,
       });
     } else {
       // Z-04 Armored Crest Head: Lingering low-gravity cellular gas CLOUD along full 360° aimAngle
-      const cloudCenterX = gx + Math.cos(aimAngle) * 22;
-      const cloudCenterY = gy + Math.sin(aimAngle) * 22;
-      for (let dy = -7; dy <= 7; dy++) {
-        for (let dx = -11; dx <= 11; dx++) {
-          if ((dx * dx) / 121 + (dy * dy) / 49 <= 1 && this.prng.nextFloat() < 0.68) {
-            const chosenMat = (dx + dy) % 2 === 0 ? matA : matB;
-            this.setCell(cloudCenterX + dx, cloudCenterY + dy, chosenMat, owner, 210);
+      const cloudCenterX = gx + Math.cos(aimAngle) * 20;
+      const cloudCenterY = gy + Math.sin(aimAngle) * 20;
+      for (let dy = -6; dy <= 6; dy++) {
+        for (let dx = -10; dx <= 10; dx++) {
+          if ((dx * dx) / 100 + (dy * dy) / 36 <= 1 && this.prng.nextFloat() < 0.32) {
+            const tx = cloudCenterX + dx;
+            const ty = cloudCenterY + dy;
+            if (this.getMat(tx, ty) === CellMat.Empty) {
+              const chosenMat = (dx + dy) % 2 === 0 ? matA : matB;
+              this.setCell(tx, ty, chosenMat, owner, 135);
+            }
           }
         }
       }
@@ -3572,7 +3856,15 @@ export class WorkbookSandMatrix {
           const rule = WORKBOOK_REACTIONS.get(reactionKey(matA, existing));
           if (rule) {
             if (!isTransientSpriteMat(existing)) {
-              this.setCell(gx, gy, rule.nextTarget, owner, 140);
+              if (!this.isPermanentBiomeTerrainOrPoolCell(gx, gy)) {
+                this.setCell(gx, gy, rule.nextTarget, owner, 140);
+              } else if (
+                rule.nextTarget !== CellMat.Empty &&
+                gy > 2 &&
+                this.getMat(gx, gy - 1) === CellMat.Empty
+              ) {
+                this.setCell(gx, gy - 1, rule.nextTarget, owner, 85);
+              }
             }
             if (rule.explosionRadius && rule.explosionRadius > 0) {
               this.executeAlchemicalDetonation({
@@ -3668,7 +3960,9 @@ export class WorkbookSandMatrix {
         const sy = gy + Math.round(Math.sin(ang) * orbitR * 0.78);
         for (let dy = -1; dy <= 1; dy++) {
           for (let dx = -1; dx <= 1; dx++) {
-            this.setCell(sx + dx, sy + dy, elemMat, owner, 50);
+            if (this.getMat(sx + dx, sy + dy) === CellMat.Empty) {
+              this.setCell(sx + dx, sy + dy, elemMat, owner, 50);
+            }
           }
         }
       }
@@ -3691,7 +3985,9 @@ export class WorkbookSandMatrix {
           } else if (!isTransientSpriteMat(existing)) {
             const rule = WORKBOOK_REACTIONS.get(reactionKey(elemMat, existing));
             if (rule) {
-              this.setCell(colX, y, rule.nextTarget, owner, 140);
+              if (!this.isPermanentBiomeTerrainOrPoolCell(colX, y)) {
+                this.setCell(colX, y, rule.nextTarget, owner, 140);
+              }
               if (rule.explosionRadius && rule.explosionRadius > 0) {
                 this.executeAlchemicalDetonation({
                   gx: colX,
@@ -3813,14 +4109,17 @@ export class WorkbookSandMatrix {
           if (!isTransientSpriteMat(existing)) {
             const rule = WORKBOOK_REACTIONS.get(reactionKey(mat, existing));
             if (rule) {
-              this.setCell(tx, ty, rule.nextTarget, owner, 160);
+              if (!this.isPermanentBiomeTerrainOrPoolCell(tx, ty)) {
+                this.setCell(tx, ty, rule.nextTarget, owner, 160);
+              }
               continue;
             }
           }
         }
         if (
           !isSolidTerrainMat(existing, this.cloudPhaseSolid) &&
-          !isTransientSpriteMat(existing)
+          !isTransientSpriteMat(existing) &&
+          !this.isPermanentBiomePoolCell(tx, ty)
         ) {
           this.setCell(tx, ty, mat, owner, 150);
         }
@@ -3987,15 +4286,17 @@ export class WorkbookSandMatrix {
       this.tickCount % 8 === 0
     ) {
       const ventX = Math.floor(this.prng.range(10, this.width - 10));
-      this.setCell(
-        ventX,
-        this.height - 13,
-        this.environmentId === 'ENV-P02' && this.prng.nextBool()
-          ? CellMat.Hellfire
-          : CellMat.ThermalUpdraft,
-        CELL_OWNER_NEUTRAL,
-        58
-      );
+      if (this.getMat(ventX, this.height - 13) === CellMat.Empty) {
+        this.setCell(
+          ventX,
+          this.height - 13,
+          this.environmentId === 'ENV-P02' && this.prng.nextBool()
+            ? CellMat.Hellfire
+            : CellMat.ThermalUpdraft,
+          CELL_OWNER_NEUTRAL,
+          58
+        );
+      }
       if (this.tickCount % 24 === 0) {
         // Periodic bubbling molten lava pop jumping 2-3 cells above the surface
         this.spawnBallisticParticle({
@@ -4015,15 +4316,21 @@ export class WorkbookSandMatrix {
     } else if (this.environmentId === 'ENV-04' && this.tickCount % 18 === 0) {
       // ENV-04 Acid Marsh: Subtle fizzing venomous mist pops from floor
       const bubbleX = Math.floor(this.prng.range(12, this.width - 12));
-      this.setCell(bubbleX, this.height - 13, CellMat.Steam, CELL_OWNER_NEUTRAL, 42, hex('#86efac') >>> 0);
+      if (this.getMat(bubbleX, this.height - 13) === CellMat.Empty) {
+        this.setCell(bubbleX, this.height - 13, CellMat.Steam, CELL_OWNER_NEUTRAL, 42, hex('#86efac') >>> 0);
+      }
     } else if (this.environmentId === 'ENV-06' && this.tickCount % 16 === 0) {
       // ENV-06 Dragon Graveyard: Low creeping spectral wisp
       const wispX = Math.floor(this.prng.range(12, this.width - 12));
-      this.setCell(wispX, this.height - 13, CellMat.GhostMist, CELL_OWNER_NEUTRAL, 54);
+      if (this.getMat(wispX, this.height - 13) === CellMat.Empty) {
+        this.setCell(wispX, this.height - 13, CellMat.GhostMist, CELL_OWNER_NEUTRAL, 54);
+      }
     } else if (this.environmentId === 'ENV-P01' && this.tickCount % 16 === 0) {
       // ENV-P01 Heaven: Drifting luminous cloud mote
       const rayX = Math.floor(this.prng.range(12, this.width - 12));
-      this.setCell(rayX, this.height - 13, CellMat.HolyLight, CELL_OWNER_NEUTRAL, 48);
+      if (this.getMat(rayX, this.height - 13) === CellMat.Empty) {
+        this.setCell(rayX, this.height - 13, CellMat.HolyLight, CELL_OWNER_NEUTRAL, 48);
+      }
     }
 
     // 1. Update Ballistic Particles & Settle into Cellular Grid
@@ -4042,7 +4349,7 @@ export class WorkbookSandMatrix {
             p.mat,
             p.owner
           );
-        } else {
+        } else if (this.getMat(p.x, p.y) === CellMat.Empty) {
           this.setCell(p.x, p.y, p.mat, p.owner, 120, p.customColor);
         }
         continue;
@@ -4097,7 +4404,7 @@ export class WorkbookSandMatrix {
           p.active = false;
           if (p.isMortarCluster) {
             this.stampRadialExplosion(gx, gy, p.mortarRadius, p.mat, p.owner);
-          } else {
+          } else if (this.getMat(gx, gy - 1) === CellMat.Empty) {
             this.setCell(gx, gy - 1, p.mat, p.owner, 130, p.customColor);
           }
         }
@@ -4120,20 +4427,38 @@ export class WorkbookSandMatrix {
           if (cell === 0) continue;
 
           const mat = unpackMat(cell);
-          if (
-            isTransientSpriteMat(mat) ||
-            isSolidTerrainMat(mat, true) ||
-            unpackClock(cell) === clock
-          ) {
+          if (unpackClock(cell) === clock || isTransientSpriteMat(mat)) {
             continue;
           }
 
-          // Permanent floor sea cells (Lava or VenomAcid at y >= H - 12 with life === 255) stay anchored unless chemically reacted
-          const isPermanentFloorPool =
-            y >= H - 12 &&
-            unpackLife(cell) === 255 &&
-            (mat === CellMat.Lava || mat === CellMat.VenomAcid);
-          if (isPermanentFloorPool) {
+          // Transient reaction-spawned RimeIce (life < 240, unlike permanent ENV-02 biome RimeIce with life === 255)
+          // gradually sublimates so temporary flash-frozen cells never hang permanently in mid-air
+          if (mat === CellMat.RimeIce) {
+            const rimeLife = unpackLife(cell);
+            if (rimeLife < 240) {
+              const nextRimeLife = rimeLife - 2;
+              if (nextRimeLife <= 0) {
+                this.cells[idx] = 0;
+                this.spriteColors[idx] = 0;
+              } else {
+                this.cells[idx] = packCell(
+                  CellMat.RimeIce,
+                  unpackOwner(cell),
+                  nextRimeLife,
+                  clock,
+                  unpackFlags(cell)
+                );
+              }
+            }
+            continue;
+          }
+
+          if (isSolidTerrainMat(mat, true)) {
+            continue;
+          }
+
+          // Anchored permanent biome floor sea / mist bed / ledge basin cells (life === 255) never float away or decay
+          if (this.isPermanentBiomePoolCell(x, y, cell)) {
             continue;
           }
 
@@ -4152,23 +4477,28 @@ export class WorkbookSandMatrix {
             continue;
           }
 
-          // Water Hub Micro-Source: Frost & PackedSnow slowly thaw into SeaWater droplets as life decays
+          // Water Hub Micro-Source: Frost & PackedSnow slowly decay; in hot biomes (ENV-01/ENV-P02) or when grounded they thaw into SeaWater,
+          // whereas mid-air Frost in normal/cold biomes sublimates cleanly without self-freezing into floating RimeIce blocks
           if (mat === CellMat.Frost || mat === CellMat.PackedSnow) {
-            const thawRate =
-              this.environmentId === 'ENV-01' || this.environmentId === 'ENV-P02'
-                ? 2
-                : this.environmentId === 'ENV-02'
-                ? 0
-                : 1;
+            const isHotBiome =
+              this.environmentId === 'ENV-01' || this.environmentId === 'ENV-P02';
+            const thawRate = isHotBiome
+              ? 2
+              : this.environmentId === 'ENV-02' && mat === CellMat.PackedSnow
+              ? 0
+              : 1;
             if (thawRate > 0) {
               life -= thawRate;
               if (life <= 0) {
-                const meltProb =
-                  this.environmentId === 'ENV-01' || this.environmentId === 'ENV-P02'
-                    ? 0.65
-                    : 0.35;
-                if (this.prng.nextFloat() < meltProb) {
-                  this.cells[idx] = packCell(CellMat.SeaWater, owner, 140, clock);
+                const belowMat = y + 1 < H ? unpackMat(this.cells[(y + 1) * W + x]) : CellMat.Empty;
+                const isGrounded = isSolidTerrainMat(belowMat, true);
+                const meltProb = isHotBiome
+                  ? 0.55
+                  : isGrounded && this.environmentId !== 'ENV-02'
+                  ? 0.15
+                  : 0;
+                if (meltProb > 0 && this.prng.nextFloat() < meltProb) {
+                  this.cells[idx] = packCell(CellMat.SeaWater, owner, 120, clock);
                 } else {
                   this.cells[idx] = 0;
                   this.spriteColors[idx] = 0;
@@ -4647,7 +4977,10 @@ export class WorkbookSandMatrix {
         this.spriteColors[srcIdx] = 0;
       }
 
-      if (!isTransientSpriteMat(dstMat)) {
+      if (
+        !isTransientSpriteMat(dstMat) &&
+        !this.isPermanentBiomeTerrainOrPoolCell(gx, gy, this.cells[dstIdx])
+      ) {
         this.cells[dstIdx] =
           rule.nextTarget === CellMat.Empty
             ? 0
@@ -4710,10 +5043,11 @@ export class WorkbookSandMatrix {
         label,
       } = params;
 
-      // Deduplicate nearby explosion triggers in the same frame so a big pool ignites smoothly
+      // Deduplicate nearby explosion triggers in the same frame so a big pool ignites smoothly without runaway vapor fill
       const alreadyQueuedNearby = this.explosionTriggers.some(
         (e) => Math.hypot(e.x - gx, e.y - gy) < radius * 1.4
       );
+      if (alreadyQueuedNearby) return;
 
       const r2 = radius * radius;
       for (let dy = -radius; dy <= radius; dy++) {
@@ -4724,7 +5058,8 @@ export class WorkbookSandMatrix {
           const ty = gy + dy;
           if (ty < 2 || ty >= this.height - 2) continue;
 
-          const existing = this.getMat(tx, ty);
+          const existingCell = this.cells[this.index(tx, ty)];
+          const existing = unpackMat(existingCell);
           if (
             existing === CellMat.CrownToken ||
             existing === CellMat.BoneToken ||
@@ -4740,26 +5075,32 @@ export class WorkbookSandMatrix {
             continue;
           }
           if (isDragonSandMat(existing)) {
-            const exOwner = unpackOwner(this.cells[this.index(tx, ty)]);
+            const exOwner = unpackOwner(existingCell);
             this.handleDragonSandContact(primaryMat, owner, existing, exOwner, tx, ty);
             continue;
           }
           if (isTransientSpriteMat(existing)) {
             continue;
           }
-          // Crumble CrackedBasalt or Obsidian caught inside an alchemical blast
-          if (existing === CellMat.CrackedBasalt || existing === CellMat.Obsidian) {
+          // Crumble CrackedBasalt or transient reaction-formed Obsidian crust (< 255 life) caught inside an alchemical blast
+          if (
+            existing === CellMat.CrackedBasalt ||
+            (existing === CellMat.Obsidian && unpackLife(existingCell) < 255)
+          ) {
             if (d2 <= r2 * 0.65) {
               this.setCell(tx, ty, CellMat.CinderAsh, owner, 140);
             }
             continue;
           }
-          if (isSolidTerrainMat(existing, this.cloudPhaseSolid)) {
+          if (
+            isSolidTerrainMat(existing, this.cloudPhaseSolid) ||
+            this.isPermanentBiomePoolCell(tx, ty, existingCell)
+          ) {
             continue;
           }
 
-          // Fill blast cavity with reacting primary & secondary alchemy products
-          if (d2 <= r2 * 0.55 || this.prng.nextFloat() < 0.65) {
+          // Fill open-air blast cavity with reacting primary & secondary alchemy products
+          if (d2 <= r2 * 0.45 && this.prng.nextFloat() < 0.55) {
             const chosenMat =
               secondaryMat !== undefined &&
               secondaryMat !== CellMat.Empty &&
@@ -4767,13 +5108,13 @@ export class WorkbookSandMatrix {
                 ? secondaryMat
                 : primaryMat;
             if (chosenMat !== CellMat.Empty) {
-              this.setCell(tx, ty, chosenMat, owner, 135);
+              this.setCell(tx, ty, chosenMat, owner, 78);
             }
           }
         }
       }
 
-      if (!alreadyQueuedNearby && this.explosionTriggers.length < 8) {
+      if (this.explosionTriggers.length < 8) {
         this.explosionTriggers.push({
           x: gx,
           y: gy,
@@ -4851,6 +5192,8 @@ export class WorkbookSandMatrix {
         let col = customCol;
         let emitLight = false;
 
+        let isVisualSurfaceRow = false;
+
         if (mat === CellMat.Lava && !col) {
           // Presentable animated molten lava sea with undulating wave crest, drifting basalt crust & glowing convection currents!
           const depth = Math.max(0, y - floorTop);
@@ -4862,6 +5205,7 @@ export class WorkbookSandMatrix {
             // Undulating wave trough carves an organic rippling lava silhouette!
             continue;
           }
+          isVisualSurfaceRow = depth === 0 || (depth === 1 && surfRow > 0);
           const relD = depth - Math.min(0, surfRow);
           const conv =
             Math.sin(x * 0.11 + t * 0.035 + depth * 0.55) +
@@ -4899,6 +5243,7 @@ export class WorkbookSandMatrix {
           const depth = y - floorTop;
           const wave = Math.sin(x * 0.09 + t * 0.05) + Math.cos(x * 0.21 - t * 0.06) * 0.5;
           if (depth === 0 && wave > 0.55) continue;
+          isVisualSurfaceRow = depth === 0 || (depth === 1 && wave > 0.55);
           const swirl = Math.sin(x * 0.13 + t * 0.04 + depth * 0.5);
           if (depth <= 1) {
             col = swirl > 0.35 ? acidFoam : acidBright;
@@ -4914,6 +5259,17 @@ export class WorkbookSandMatrix {
           if (depth === 0 && billow > 0.4) continue;
           col = depth <= 2 && billow > 0.5 ? stormCrest : depth < 6 ? stormMid : stormDeep;
           emitLight = depth <= 1 && billow > 0.85;
+        } else if (this.environmentId === 'ENV-06' && mat === CellMat.GhostMist && y >= floorTop && !col) {
+          const depth = y - floorTop;
+          const wisp = Math.sin(x * 0.08 + t * 0.038) + Math.cos(x * 0.17 - t * 0.028);
+          if (depth === 0 && wisp > 0.45) continue;
+          col =
+            depth <= 1 && wisp > 0.4
+              ? (hex('#99f6e4') >>> 0)
+              : depth <= 3
+              ? (hex('#2dd4bf') >>> 0)
+              : (hex('#115e59') >>> 0);
+          emitLight = depth <= 1 && wisp > 0.55;
         } else if (!col) {
           const pal = MAT_PALETTES[mat];
           const hash = ((x * 37 + y * 17 + (t >> 1)) & 3) % 3;
@@ -4925,7 +5281,8 @@ export class WorkbookSandMatrix {
         if (
           props?.surfaceGlint &&
           y > 0 &&
-          unpackMat(this.cells[(y - 1) * this.width + x]) === CellMat.Empty
+          (isVisualSurfaceRow ||
+            unpackMat(this.cells[(y - 1) * this.width + x]) === CellMat.Empty)
         ) {
           col = props.surfaceGlint;
         }

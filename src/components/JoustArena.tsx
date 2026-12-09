@@ -118,6 +118,7 @@ import {
   CellMat,
   dragonColorToCellMat,
   elementToCellMat,
+  getBiomeArenaLedges,
   materialSlotToGearCellMat,
   WorkbookSandMatrix,
 } from '../simulation/WorkbookSandMatrix';
@@ -688,19 +689,12 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
     const sim = simRef.current;
     activePixelFxRef.current = [];
 
-    const defaultLedges = [
-      { x: 140, y: 450, w: 240, h: 18, cracked: false },
-      { x: 480, y: 340, w: 240, h: 18, cracked: true },
-      { x: 820, y: 450, w: 240, h: 18, cracked: false },
-      { x: 260, y: 210, w: 200, h: 16, cracked: false },
-      { x: 740, y: 210, w: 200, h: 16, cracked: false },
-    ];
     const activeMountLedges = sim.eggStealConfig
       ? sim.eggStealConfig.biomeSetup.protectorLedges.map((l) => ({
           ...l,
           cracked: false,
         }))
-      : defaultLedges;
+      : getBiomeArenaLedges(sim.environmentId);
 
     sandMatrixRef.current.initBiomeArena(sim.environmentId, activeMountLedges);
 
@@ -730,17 +724,10 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
     const envFx = ENVIRONMENT_PIXELFX[sim.environmentId];
     spawnArenaPixelFx(envFx.weatherFxId, 600, 340, { isWeatherFx: true });
 
-    const pickupPositions = sim.eggStealConfig
-      ? sim.eggStealConfig.biomeSetup.protectorLedges.map((l) => ({
-          x: l.x + Math.round(l.w * 0.35),
-          y: l.y - 18,
-        }))
-      : [
-          { x: 220, y: 432 }, // Left ledge
-          { x: 580, y: 322 }, // Center cracked ledge
-          { x: 920, y: 432 }, // Right ledge
-          { x: 350, y: 192 }, // Upper left ledge
-        ];
+    const pickupPositions = activeMountLedges.slice(0, 4).map((l) => ({
+      x: l.x + Math.round(l.w * 0.36),
+      y: l.y - 18,
+    }));
 
     sim.pickups = session.initialPickups
       .filter((item) => item.kind !== 'DRAGON_EGG')
@@ -853,14 +840,6 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
     let lastTime = performance.now();
     let hudTick = 0;
 
-    const defaultArenaLedges = [
-      { x: 140, y: 450, w: 240, h: 18, cracked: false },
-      { x: 480, y: 340, w: 240, h: 18, cracked: true },
-      { x: 820, y: 450, w: 240, h: 18, cracked: false },
-      { x: 260, y: 210, w: 200, h: 16, cracked: false },
-      { x: 740, y: 210, w: 200, h: 16, cracked: false },
-    ];
-
     const finishSession = (status: 'VICTORY' | 'RETREATED' | 'DEFEATED') => {
       const sim = simRef.current;
       if (sim.finished) return;
@@ -915,7 +894,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               ...l,
               cracked: false,
             }))
-          : defaultArenaLedges;
+          : getBiomeArenaLedges(sim.environmentId);
 
       const W = 1200;
       const H = 680;
@@ -1226,7 +1205,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                 150,
                 CELL_OWNER_ENEMY
               );
-              spawnArenaPixelFx('spawn/shatter-death', mon.x, mon.y);
+              spawnArenaPixelFx('joust-impact/bone-burst', mon.x, mon.y);
             }
           };
 
@@ -1333,7 +1312,6 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
               pk.x,
               pk.y
             );
-            spawnArenaPixelFx('spawn/shatter-death', pk.x, pk.y);
             spawnDamagePopup(
               pk.x,
               pk.y - 26,
@@ -4225,7 +4203,8 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                     sim.waves = nextStage.waves;
                     sim.startCountdownTimer = 3.0;
 
-                    sandMatrix.initBiomeArena(nextStage.environmentId, ledges);
+                    const nextLedges = getBiomeArenaLedges(nextStage.environmentId);
+                    sandMatrix.initBiomeArena(nextStage.environmentId, nextLedges);
                     activePixelFxRef.current = activePixelFxRef.current.filter(
                       (e) => !e.isWeatherFx
                     );
@@ -4234,12 +4213,10 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                       isWeatherFx: true,
                     });
 
-                    const pickupPositions = [
-                      { x: 220, y: 432 },
-                      { x: 580, y: 322 },
-                      { x: 920, y: 432 },
-                      { x: 350, y: 192 },
-                    ];
+                    const pickupPositions = nextLedges.slice(0, 4).map((l) => ({
+                      x: l.x + Math.round(l.w * 0.36),
+                      y: l.y - 18,
+                    }));
                     sim.pickups = nextStage.pickups.map((item, i) => {
                       const pos = pickupPositions[i % pickupPositions.length];
                       return createArenaPickupActor({
@@ -4490,6 +4467,23 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
       ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, W, H);
 
+      // Ambient floor horizon radiance & architectural ledge under-shadow relief behind the 4x cellular canvas
+      ctx.save();
+      const horizonGlow = ctx.createLinearGradient(0, H - 140, 0, H - 44);
+      horizonGlow.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      horizonGlow.addColorStop(1, envSpec.hazardHex + '28');
+      ctx.fillStyle = horizonGlow;
+      ctx.fillRect(0, H - 140, W, 96);
+
+      for (const l of ledges) {
+        // Soft architectural drop shadow beneath the sculpted floating island / viaduct corbel
+        ctx.fillStyle = 'rgba(7, 6, 5, 0.42)';
+        ctx.fillRect(l.x + 8, l.y + l.h, l.w - 16, 8);
+        ctx.fillStyle = 'rgba(7, 6, 5, 0.22)';
+        ctx.fillRect(l.x + 20, l.y + l.h + 8, Math.max(0, l.w - 40), 6);
+      }
+      ctx.restore();
+
       // Side-Scrolling Parallax Cavern/Sky Silhouette Layers & Wind Speed-Lines during Egg Escape!
       if (
         sim.eggEscape &&
@@ -4713,7 +4707,7 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
                 sim.xpEarned += struckMonster.entity.isBoss ? 120 : 35;
                 soundEngine.playClash(true);
                 spawnDamagePopup(struckMonster.x, struckMonster.y - 26, 'EGG STUNNED!', '#a855f7');
-                spawnArenaPixelFx('spawn/shatter-death', struckMonster.x, struckMonster.y);
+                spawnArenaPixelFx('joust-impact/bone-burst', struckMonster.x, struckMonster.y);
               }
             } else if (ed && ed.hp > 0 && ed.sandDmgCooldown <= 0) {
               ed.sandDmgCooldown = 0.18;
@@ -4793,13 +4787,21 @@ export const JoustArena: React.FC<JoustArenaProps> = ({
         const fxMap: Record<string, string> = {
           SPARK_BURST: 'impacts/hit-spark',
           STEAM_CLOUD: 'spawn/poof',
-          SHATTER_SHARDS: 'spawn/shatter-death',
+          SHATTER_SHARDS: 'joust-impact/cryo-glint',
           HOLY_PURGE: 'holy/feather-burst',
-          ALCHEMICAL_DETONATION: 'spawn/shatter-death',
+          ALCHEMICAL_DETONATION: 'joust-impact/alchemical-pop',
         };
+        const spawnedTrigPts: { x: number; y: number }[] = [];
         for (const fxTrig of sandMatrix.fxTriggers) {
+          if (spawnedTrigPts.length >= 2) break;
+          const ax = fxTrig.x * 4;
+          const ay = fxTrig.y * 4;
+          if (spawnedTrigPts.some((pt) => Math.hypot(pt.x - ax, pt.y - ay) < 48)) {
+            continue;
+          }
+          spawnedTrigPts.push({ x: ax, y: ay });
           const fxId = fxMap[fxTrig.fx] ?? 'impacts/hit-spark';
-          spawnArenaPixelFx(fxId, fxTrig.x * 4, fxTrig.y * 4);
+          spawnArenaPixelFx(fxId, ax, ay);
         }
 
         // Physical Alchemical Sand Detonations: shockwave blast pickups/metals, shake camera & damage nearby flyers

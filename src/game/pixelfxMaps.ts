@@ -18,6 +18,7 @@ import { PixelFxModule } from 'pixelfx';
 import {
   createCustomBiomeWeatherPixelFxModule,
   createCustomBreathPixelFxModule,
+  createCustomCompactShatterPixelFxModule,
   createCustomNobleAuraPixelFxModule,
   createCustomRelicPixelFxModule,
   createCustomWeaponClashPixelFxModule,
@@ -87,7 +88,7 @@ export const DRAGON_COLOR_PIXELFX: Record<ColorSlotId, DragonColorPixelFxProfile
   'Y-C02': {
     // Ice (Glacier Cyan)
     breathFxId: 'joust-breath/Y-C02',
-    impactFxId: 'ice/ice-shatter',
+    impactFxId: 'joust-impact/cryo-glint',
     auraFxId: 'status/frozen',
     palette: [
       '#1E4E6E',
@@ -206,7 +207,7 @@ export const DRAGON_COLOR_PIXELFX: Record<ColorSlotId, DragonColorPixelFxProfile
   'Y-M01': {
     // Skeleton (Ash-Ivory)
     breathFxId: 'joust-breath/Y-M01',
-    impactFxId: 'spawn/shatter-death',
+    impactFxId: 'joust-impact/bone-burst',
     auraFxId: 'shadow/necro-skulls',
     palette: [
       '#1C1917',
@@ -414,6 +415,13 @@ stockEffects['joust-ability/wp02-bow'] = createCustomWeaponClashPixelFxModule('W
 stockEffects['joust-ability/wp03-flail'] = createCustomWeaponClashPixelFxModule('WP-03');
 stockEffects['joust-ability/wp04-sword'] = createCustomWeaponClashPixelFxModule('WP-04');
 
+stockEffects['joust-impact/cryo-glint'] =
+  createCustomCompactShatterPixelFxModule('CRYO_GLINT');
+stockEffects['joust-impact/bone-burst'] =
+  createCustomCompactShatterPixelFxModule('BONE_BURST');
+stockEffects['joust-impact/alchemical-pop'] =
+  createCustomCompactShatterPixelFxModule('ALCHEMICAL_POP');
+
 const ALL_ENVIRONMENTS: EnvironmentId[] = [
   'ENV-01',
   'ENV-02',
@@ -493,7 +501,7 @@ export const ENVIRONMENT_PIXELFX: Record<
   'ENV-02': {
     // Alpine Glacier
     weatherFxId: 'joust-weather/ENV-02',
-    hazardFxId: 'ice/icicle-fall',
+    hazardFxId: 'joust-impact/cryo-glint',
   },
   'ENV-03': {
     // Storm Peaks

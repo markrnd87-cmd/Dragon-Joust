@@ -4342,3 +4342,572 @@ test('VS Campaign World Map: Stationed First-Slot Dragons Over All Occupied Lair
     );
   }
 });
+
+test('Suite 35: Dragon-Joust V2 Falling-Sand Engine (SoA SandWorld, 64K ReactionLUT, Two-Layer EntityMask, Ballistic Projectiles, Multi-Genre Kinematics & Zero-Copy LevelStreamer)', async () => {
+  const { CellMat } = await import('../simulation/WorkbookSandMatrix');
+  const {
+    EntityManager,
+    KinematicsController,
+    LevelStreamer,
+    MATERIAL_REGISTRY,
+    MoveArchetype,
+    OffscreenRenderer,
+    ProjectileSystem,
+    SandWorld,
+    bisectSerpentineTail,
+    createKinematicActor,
+    lookupV2Reaction,
+    resolveJoustLanceCollision,
+  } = await import('../engine');
+
+  // =========================================================================
+  // MILESTONE 1: SoA SandWorld (336x170), Ring-Buffer Indexing, 16x16 Chunks & OffscreenRenderer
+  // =========================================================================
+  const world = new SandWorld(2026, 'WRAP_ARENA');
+  assert.equal(world.viewWidth, 300);
+  assert.equal(world.viewHeight, 170);
+  assert.equal(world.memWidth, 336);
+  assert.equal(world.memHeight, 170);
+  assert.equal(world.totalCells, 57120);
+  assert.equal(world.chunksX, 21);
+  assert.equal(world.chunksY, 11);
+
+  // Verify toroidal wrap in WRAP_ARENA (0..299) vs SIDE_SCROLL (0..335)
+  assert.equal(
+    world.getIndex(300, 10),
+    world.getIndex(0, 10),
+    'In WRAP_ARENA mode, logicalX=300 wraps toroidally to logicalX=0'
+  );
+  assert.equal(
+    world.getIndex(-1, 10),
+    world.getIndex(299, 10),
+    'In WRAP_ARENA mode, logicalX=-1 wraps toroidally to logicalX=299'
+  );
+
+  // Verify 16x16 chunk sleep and boundary wake propagation
+  world.chunkActive.fill(0);
+  world.chunkActiveNextTick.fill(0);
+  world.wakeCell(16, 32); // Boundary of chunk (1, 2) -> also wakes (0, 2) and (1, 1)
+  assert.equal(world.chunkActiveNextTick[2 * world.chunksX + 1], 1, 'Wakes primary chunk (1,2)');
+  assert.equal(world.chunkActiveNextTick[2 * world.chunksX + 0], 1, 'Wakes left neighbor chunk on x=16 boundary');
+  assert.equal(world.chunkActiveNextTick[1 * world.chunksX + 1], 1, 'Wakes top neighbor chunk on y=32 boundary');
+
+  // Verify Powder pyramid settling and OffscreenRenderer 300x170 compositing
+  for (let x = 140; x <= 160; x++) {
+    world.setCell(x, 150, CellMat.Basalt);
+  }
+  world.setCell(150, 145, CellMat.CinderAsh);
+  for (let t = 0; t < 10; t++) {
+    world.step();
+  }
+  assert.equal(
+    world.getCell(150, 149),
+    CellMat.CinderAsh,
+    'POWDER CinderAsh falls onto the Basalt ledge at y=149'
+  );
+
+  const renderer = new OffscreenRenderer(300, 170);
+  const compPixels = renderer.composeWorldBuffer(world);
+  assert.notEqual(
+    compPixels[149 * 300 + 150],
+    0,
+    'OffscreenRenderer composites Layer 1 cell color into 300x170 uint32 buffer'
+  );
+
+  // =========================================================================
+  // MILESTONE 2: 64K REACTION_LUT, Density Stratification & Alchemical Detonations
+  // =========================================================================
+  assert.equal(MATERIAL_REGISTRY[CellMat.Basalt].archetype, MoveArchetype.STATIC);
+  assert.equal(MATERIAL_REGISTRY[CellMat.CinderAsh].archetype, MoveArchetype.POWDER);
+  assert.equal(MATERIAL_REGISTRY[CellMat.SeaWater].archetype, MoveArchetype.LIQUID);
+  assert.equal(MATERIAL_REGISTRY[CellMat.Fire].archetype, MoveArchetype.GAS_ENERGY);
+
+  const waterLavaRule = lookupV2Reaction(CellMat.SeaWater, CellMat.Lava);
+  assert.ok(waterLavaRule, '64K REACTION_LUT resolves SeaWater + Lava in O(1)');
+  assert.equal(waterLavaRule.selfBecomes, CellMat.Steam);
+  assert.equal(waterLavaRule.neighborBecomes, CellMat.Obsidian);
+
+  // Test live reaction in SandWorld: SeaWater + Lava -> Steam + Obsidian
+  world.setCell(80, 100, CellMat.Obsidian);
+  world.setCell(80, 99, CellMat.Lava);
+  world.setCell(80, 98, CellMat.SeaWater);
+  world.step();
+  assert.equal(
+    world.getCell(80, 99),
+    CellMat.Obsidian,
+    'Lava quenched by SeaWater solidifies into Obsidian via 64K REACTION_LUT'
+  );
+
+  // =========================================================================
+  // MILESTONE 3: Layer-2 EntityMask, Fluid Splashing, Corpse Baking & Ballistic Arrows
+  // =========================================================================
+  const entityMgr = new EntityManager(world);
+  // Create a pool of SeaWater on the Basalt ledge and stamp a fast-moving entity into it
+  world.setCell(148, 149, CellMat.SeaWater);
+  world.setCell(149, 149, CellMat.SeaWater);
+  const dragonEnt = entityMgr.registerEntity({
+    id: 7,
+    name: 'Test-Drake',
+    x: 148,
+    y: 149,
+    vx: 2.5,
+    vy: -1.5,
+    width: 4,
+    height: 4,
+    bodyMaterial: CellMat.DragonSandCobalt,
+    corpseMaterial: CellMat.BoneShrapnel,
+    hp: 25,
+    maxHp: 25,
+  });
+
+  const splashCount = entityMgr.stampAllEntities(world);
+  assert.ok(
+    splashCount >= 1,
+    `Stamping living entity into SeaWater displaces & splashes fluid particles (${splashCount} splashed)`
+  );
+  const maskAtEnt = world.entityMask[world.getIndex(148, 149)];
+  assert.equal(maskAtEnt >>> 8, 7, 'Upper byte of entityMask stores entity.id (7)');
+  assert.equal(maskAtEnt & 0xff, CellMat.DragonSandCobalt, 'Lower byte of entityMask stores bodyMaterial');
+
+  // Verify Layer-1 hazard (Lava) adjacent to Layer-2 entityMask triggers onEntityPixelHit
+  world.setCell(148, 146, CellMat.Lava);
+  world.step();
+  assert.ok(
+    dragonEnt.hp < 25,
+    `Layer-1 Lava reacting with Layer-2 entityMask deals alchemical damage (HP now ${dragonEnt.hp})`
+  );
+
+  // Deal lethal hit and verify automatic bakeEntityToWorldSand corpse dissolution into Layer 1 BoneShrapnel
+  entityMgr.applyPixelHit(dragonEnt.id, 100, 'BURN', 148, 149, CellMat.Lava);
+  assert.equal(dragonEnt.alive, false, 'Entity dies when HP reaches 0');
+  assert.equal(dragonEnt.bakedToSand, true, 'Dead entity silhouette is baked into Layer 1 sand');
+  assert.equal(
+    world.getCell(148, 149),
+    CellMat.BoneShrapnel,
+    'Dead entity pixels transform into physical Layer-1 corpseMaterial (BoneShrapnel)'
+  );
+
+  // Verify ProjectileSystem sub-pixel Bresenham raycasting: embeds physical wooden arrow into Basalt wall
+  const projSys = new ProjectileSystem();
+  // Build a vertical Basalt wall at x = 210, y = 50..70
+  for (let y = 50; y <= 70; y++) {
+    world.setCell(210, y, CellMat.Basalt);
+  }
+  const arrow = projSys.spawnProjectile({
+    ownerEntityId: 1,
+    x: 195,
+    y: 60,
+    vx: 18, // Fast projectile that would tunnel without Bresenham raycasting
+    vy: 0,
+    gravity: 0,
+    tipMaterial: CellMat.GearSilver,
+    shaftMaterial: CellMat.TimberBough,
+    lengthPx: 5,
+  });
+  projSys.stepProjectiles(world, entityMgr);
+  assert.equal(arrow.active, false, 'Bresenham raycast stops fast arrow at 1px Basalt wall without tunneling');
+  assert.equal(arrow.embeddedInWall, true, 'Arrow embeds into the Basalt wall');
+  assert.equal(
+    world.getCell(209, 60),
+    CellMat.TimberBough,
+    'Arrow shaft bakes physical CellMat.TimberBough pixels sticking out of the wall into Layer 1'
+  );
+
+  // =========================================================================
+  // MILESTONE 4: Hot-Swappable Kinematics (FlapGlide, Serpentine & Grounded)
+  // =========================================================================
+  const kinCtrl = new KinematicsController();
+
+  // 4A. FlapGlide Height-Superiority Joust Lancing: Equal-height clang vs Higher-lance victory
+  const joustA = kinCtrl.registerActor(
+    createKinematicActor({ id: 10, x: 100, y: 80, vx: 2.0, vy: 0, mode: 'FLAP_GLIDE' })
+  );
+  const joustB = kinCtrl.registerActor(
+    createKinematicActor({ id: 11, x: 104, y: 81, vx: -2.0, vy: 0, mode: 'FLAP_GLIDE' })
+  );
+  const clangRes = resolveJoustLanceCollision(world, joustA, joustB);
+  assert.equal(clangRes.outcome, 'CLANG_REBOUND', '|yA - yB| <= 2 triggers equal-height CLANG_REBOUND');
+  assert.equal(clangRes.sparksSpawned, 6, 'Clang spawns 6 Layer-1 spark particles');
+  assert.ok(joustA.vx < 0 && joustB.vx > 0, 'Both jousters rebound elastically in opposite directions');
+
+  // Position joustA higher (smaller Y = higher altitude)
+  joustA.y = 74;
+  joustB.y = 81;
+  const winRes = resolveJoustLanceCollision(world, joustA, joustB);
+  assert.equal(winRes.outcome, 'HIGHER_LANCE_WIN');
+  assert.equal(winRes.winnerId, joustA.id, 'Higher jouster (smaller Y) wins the lance clash');
+  assert.equal(winRes.loserId, joustB.id);
+
+  // Verify automatic ledge landing hot-swap from FLAP_GLIDE to GROUNDED
+  const lander = kinCtrl.registerActor(
+    createKinematicActor({
+      id: 12,
+      x: 150,
+      y: 145,
+      vx: 0.5,
+      vy: 0.4,
+      width: 8,
+      height: 8,
+      mode: 'FLAP_GLIDE',
+    })
+  );
+  // Build clean Basalt floor at y = 150 under x = 144..158
+  for (let x = 144; x <= 158; x++) {
+    world.setCell(x, 149, CellMat.Empty);
+    world.setCell(x, 150, CellMat.Basalt);
+  }
+  kinCtrl.stepActor(world, lander, {
+    moveX: 1,
+    moveY: 0,
+    flapPressed: false,
+    glideHeld: false,
+  });
+  assert.equal(
+    lander.mode,
+    'GROUNDED',
+    'Descending gently onto a solid Basalt ledge automatically hot-swaps FLAP_GLIDE -> GROUNDED'
+  );
+
+  // 4B. Grounded 3-Pixel Auto-Step-Up & Flap Takeoff Hot-Swap back to FLAP_GLIDE
+  // Place a 2-pixel high Basalt step right in front of `lander`
+  const stepX = Math.floor(lander.x) + 5;
+  world.setCell(stepX, 149, CellMat.Basalt);
+  world.setCell(stepX, 148, CellMat.Basalt);
+  const startGroundX = lander.x;
+  const startGroundY = lander.y;
+  for (let i = 0; i < 6; i++) {
+    kinCtrl.stepActor(world, lander, {
+      moveX: 1,
+      moveY: 0,
+      flapPressed: false,
+      glideHeld: false,
+    });
+  }
+  assert.ok(lander.x > startGroundX + 2, 'Grounded actor walks forward over jagged 2px sand step without halting');
+  assert.ok(lander.y <= startGroundY, 'Grounded 3px auto-step-up elevates actor smoothly onto the step');
+
+  // Press flap while GROUNDED -> hot-swaps back to FLAP_GLIDE
+  kinCtrl.stepActor(world, lander, {
+    moveX: 1,
+    moveY: 0,
+    flapPressed: true,
+    glideHeld: false,
+  });
+  assert.equal(lander.mode, 'FLAP_GLIDE', 'Pressing flap while GROUNDED immediately hot-swaps back to FLAP_GLIDE');
+
+  // 4C. Serpentine Fixed-Arc-Length Spine, Snake.io Sand Eating & Tail Bisection into Layer-1 Sand
+  const serpent = kinCtrl.registerActor(
+    createKinematicActor({
+      id: 20,
+      x: 60,
+      y: 60,
+      mode: 'SERPENTINE',
+      bodyMaterial: CellMat.DragonSandMetal,
+      corpseMaterial: CellMat.CinderAsh,
+    })
+  );
+  // Place collectible RoastLamb in front of serpent head
+  world.setCell(62, 60, CellMat.RoastLamb);
+  world.setCell(63, 60, CellMat.RoastLamb);
+  kinCtrl.stepActor(world, serpent, {
+    moveX: 1,
+    moveY: 0,
+    flapPressed: false,
+    glideHeld: false,
+    targetAngleRad: 0,
+  });
+  assert.ok(
+    serpent.growthPoints >= 2,
+    `Serpentine Noble Dragon eats collectible RoastLamb pixels in Layer 1 (growthPoints=${serpent.growthPoints})`
+  );
+  assert.equal(world.getCell(62, 60), CellMat.Empty, 'Eaten pixel is cleared from Layer 1');
+
+  // Verify fixed-arc-length spacing between adjacent spine segments
+  const poses = serpent.serpentine!.segmentPositions;
+  assert.equal(poses.length, 10, 'Serpent initializes 10 articulated spine segments');
+  const dist01 = Math.hypot(poses[1].x - poses[0].x, poses[1].y - poses[0].y);
+  assert.ok(
+    Math.abs(dist01 - serpent.serpentine!.segmentSpacing) < 0.25,
+    `Adjacent spine segments maintain fixed Euclidean arc-length (${dist01.toFixed(2)}px ≈ 5.00px)`
+  );
+
+  // Bisect serpent tail at segment 5 and verify severed segments 5..9 bake into Layer-1 CinderAsh sand
+  const bakedTailCells = bisectSerpentineTail(world, serpent, 5, entityMgr);
+  assert.ok(bakedTailCells > 20, `Tail bisection bakes severed segments into Layer 1 sand (${bakedTailCells} cells)`);
+  assert.equal(
+    serpent.serpentine!.segmentCount,
+    5,
+    'Living serpent spine truncates cleanly to 5 segments after bisection'
+  );
+
+  // =========================================================================
+  // MILESTONE 5: Zero-Copy Ring-Buffer LevelStreamer (36px Off-Screen Staging Zone 300..335)
+  // =========================================================================
+  const streamer = new LevelStreamer();
+  const prefilled = streamer.prefillStagingBuffer(world);
+  assert.equal(world.scrollMode, 'SIDE_SCROLL');
+  assert.equal(prefilled.length, 36, 'Prefills all 36 columns (logicalX = 300..335) of the off-screen staging buffer');
+
+  const prevCameraX = world.cameraX;
+  const streamedCols = streamer.advanceCameraAndStream(world, 8);
+  assert.equal(streamedCols.length, 8);
+  assert.equal(
+    world.cameraX,
+    (prevCameraX + 8) % world.memWidth,
+    'LevelStreamer advances ring-buffer cameraX in O(1) with zero array copies'
+  );
+  assert.ok(
+    streamedCols.every((c) => c.logicalX === 335 && c.cellsWritten > 10),
+    'Newly recycled staging column at logicalX=335 is populated with procedural cavern/pipe terrain'
+  );
+});
+
+// ============================================================================
+// 36. BREATH WEAPON SHAPE TUNING & COMPACT SHATTER / RIME-ICE DECAY INVARIANTS
+// ============================================================================
+test('Breath Weapon Shape Tuning & Toned-Down Compact Shatter / Rime-Ice Decay Invariants', async () => {
+  const {
+    DRAGON_COLOR_PIXELFX,
+    ENVIRONMENT_PIXELFX,
+    PIXELFX_EFFECTS,
+  } = await import('./pixelfxMaps');
+  const { BREATH_HITBOX_SPEC } = await import('./customJoustPixelFx');
+  const { CELL_OWNER_PLAYER, CellMat, WorkbookSandMatrix } = await import(
+    '../simulation/WorkbookSandMatrix'
+  );
+
+  // 1. No dragon color or environment maps to oversized stock 'spawn/shatter-death', 'ice/ice-shatter', or 'ice/icicle-fall'
+  const bannedGiantIceFx = new Set([
+    'spawn/shatter-death',
+    'ice/ice-shatter',
+    'ice/icicle-fall',
+  ]);
+  for (const [colorId, profile] of Object.entries(DRAGON_COLOR_PIXELFX)) {
+    assert.equal(
+      bannedGiantIceFx.has(profile.impactFxId),
+      false,
+      `${colorId} impactFxId (${profile.impactFxId}) does not use oversized stock ice-block effect`
+    );
+  }
+  for (const [envId, envFx] of Object.entries(ENVIRONMENT_PIXELFX)) {
+    assert.equal(
+      bannedGiantIceFx.has(envFx.hazardFxId),
+      false,
+      `${envId} hazardFxId (${envFx.hazardFxId}) does not use oversized stock icicle effect`
+    );
+  }
+
+  for (const compactId of [
+    'joust-impact/cryo-glint',
+    'joust-impact/bone-burst',
+    'joust-impact/alchemical-pop',
+  ]) {
+    const mod = PIXELFX_EFFECTS[compactId];
+    assert.ok(mod && mod.meta, `${compactId} is registered in PIXELFX_EFFECTS`);
+    assert.deepEqual(mod.meta.size, [48, 48], `${compactId} uses compact 48x48 bounds`);
+    assert.ok(
+      (mod.meta.duration ?? 0) <= 0.4,
+      `${compactId} has crisp short duration (${mod.meta.duration}s)`
+    );
+  }
+
+  // 2. Refined BREATH_HITBOX_SPEC values are balanced across all 4 breath weapons
+  assert.equal(BREATH_HITBOX_SPEC['Z-01'].gridRange, 44);
+  assert.equal(BREATH_HITBOX_SPEC['Z-02'].gridRange, 135);
+  assert.equal(BREATH_HITBOX_SPEC['Z-03'].blastRadiusGrid, 14);
+  assert.equal(BREATH_HITBOX_SPEC['Z-04'].rxGrid, 22);
+
+  // 3. Transient reaction-formed RimeIce (life < 240) sublimates cleanly while permanent biome RimeIce (life === 255) stays solid
+  const sand = new WorkbookSandMatrix(300, 170, 9912);
+  sand.setCell(100, 80, CellMat.RimeIce, CELL_OWNER_PLAYER, 10); // transient reaction RimeIce
+  sand.setCell(120, 80, CellMat.RimeIce, CELL_OWNER_PLAYER, 255); // permanent glacier terrain RimeIce
+
+  for (let i = 0; i < 8; i++) {
+    sand.step(0.016);
+  }
+  assert.equal(
+    sand.getMat(100, 80),
+    CellMat.Empty,
+    'Transient reaction-formed RimeIce sublimates away instead of hanging forever in mid-air'
+  );
+  assert.equal(
+    sand.getMat(120, 80),
+    CellMat.RimeIce,
+    'Permanent biome RimeIce (life === 255) remains intact'
+  );
+
+  // 4. Mid-air Frost cloud sublimates without self-freezing into mid-air RimeIce blocks
+  const frostSand = new WorkbookSandMatrix(300, 170, 9913);
+  frostSand.setCell(150, 60, CellMat.Frost, CELL_OWNER_PLAYER, 2);
+  frostSand.setCell(151, 60, CellMat.Frost, CELL_OWNER_PLAYER, 10);
+  for (let i = 0; i < 6; i++) {
+    frostSand.step(0.016);
+  }
+  let rimeCount = 0;
+  for (let y = 50; y <= 75; y++) {
+    for (let x = 140; x <= 160; x++) {
+      if (frostSand.getMat(x, y) === CellMat.RimeIce) rimeCount++;
+    }
+  }
+  assert.equal(rimeCount, 0, 'Mid-air Frost particles sublimate without creating floating RimeIce blocks');
+});
+
+test('Suite 37: Biome Joust Arena Ledge Sculpting, Contained Ledge Basins, Match-Start Liquid Stability & Transient Sprite Ledge Preservation', async () => {
+  const {
+    CELL_OWNER_PLAYER,
+    CellMat,
+    getBiomeArenaLedges,
+    WorkbookSandMatrix,
+  } = await import('../simulation/WorkbookSandMatrix');
+
+  const envIds = [
+    'ENV-01',
+    'ENV-02',
+    'ENV-03',
+    'ENV-04',
+    'ENV-05',
+    'ENV-06',
+    'ENV-P01',
+    'ENV-P02',
+  ] as const;
+
+  for (const envId of envIds) {
+    const ledges = getBiomeArenaLedges(envId);
+    assert.equal(ledges.length, 5, `${envId} defines 5 biome-tailored arena ledges`);
+    for (const l of ledges) {
+      assert.ok(l.h >= 20, `${envId} ledge height (${l.h}px) has rich multi-tier thickness`);
+    }
+
+    const sand = new WorkbookSandMatrix(300, 170, 4242);
+    sand.initBiomeArena(envId, ledges);
+
+    // Count initial bottom 12-row biome floor cells (y = 158..169)
+    const countFloorCells = () => {
+      let c = 0;
+      for (let y = 158; y < 170; y++) {
+        for (let x = 0; x < 300; x++) {
+          if (sand.getMat(x, y) !== CellMat.Empty) c++;
+        }
+      }
+      return c;
+    };
+
+    const initialFloorCells = countFloorCells();
+    assert.ok(
+      initialFloorCells >= 3500,
+      `${envId} seeds full 12-row bottom floor sea/bed (${initialFloorCells} cells)`
+    );
+
+    // Verify 3-tier sculpted ledge structure (raised corner parapets on y0 - 1, solid core y0..y0+gh-1, and stepped corbel under-keel on y0 + gh)
+    const l0 = ledges[0];
+    const x0 = Math.floor(l0.x / 4);
+    const y0 = Math.floor(l0.y / 4);
+    const gw = Math.floor(l0.w / 4);
+    const gh = Math.floor(l0.h / 4);
+    assert.notEqual(
+      sand.getMat(x0, y0 - 1),
+      CellMat.Empty,
+      `${envId} ledge has raised architectural corner parapet at (x0, y0 - 1)`
+    );
+    assert.notEqual(
+      sand.getMat(x0 + Math.floor(gw * 0.5), y0 + gh),
+      CellMat.Empty,
+      `${envId} ledge has contiguous stepped corbel under-keel at (center, y0 + gh)`
+    );
+
+    // Step 120 frames (2 full seconds of match start countdown) and verify floor bed never floats away or turns to vapor
+    for (let tick = 0; tick < 120; tick++) {
+      sand.step(0.016);
+    }
+
+    const postCountdownFloorCells = countFloorCells();
+    assert.equal(
+      postCountdownFloorCells,
+      initialFloorCells,
+      `${envId} preserves 100% of its permanent floor sea/mist bed after 120 match-start ticks (${postCountdownFloorCells}/${initialFloorCells})`
+    );
+  }
+
+  // 2. Verify ENV-04 VenomAcid floor sea does NOT chain-vaporize when struck by Fire, Hellfire, Lava, or ArcaneAether
+  const acidArena = new WorkbookSandMatrix(300, 170, 5151);
+  acidArena.initBiomeArena('ENV-04');
+  // Drop Fire, Hellfire, and ArcaneAether directly onto the ENV-04 VenomAcid floor sea surface (y = 157)
+  for (let x = 40; x <= 240; x += 25) {
+    acidArena.setCell(x, 157, CellMat.Fire, CELL_OWNER_PLAYER, 180);
+    acidArena.setCell(x + 4, 157, CellMat.Hellfire, CELL_OWNER_PLAYER, 180);
+    acidArena.setCell(x + 8, 157, CellMat.ArcaneAether, CELL_OWNER_PLAYER, 180);
+  }
+  for (let tick = 0; tick < 60; tick++) {
+    acidArena.step(0.016);
+  }
+  let remainingAcidFloor = 0;
+  for (let y = 158; y < 170; y++) {
+    for (let x = 0; x < 300; x++) {
+      if (acidArena.getMat(x, y) === CellMat.VenomAcid) remainingAcidFloor++;
+    }
+  }
+  assert.equal(
+    remainingAcidFloor,
+    300 * 12,
+    `ENV-04 VenomAcid floor sea stays 100% intact without chain-vaporizing under Fire/Hellfire/Arcane bombardment (${remainingAcidFloor}/${300 * 12})`
+  );
+
+  // 3. Verify ENV-03 Storm Peaks recessed ledge rainwater basins remain contained inside stone retaining curbs
+  const stormArena = new WorkbookSandMatrix(300, 170, 6161);
+  const stormLedges = getBiomeArenaLedges('ENV-03');
+  stormArena.initBiomeArena('ENV-03', stormLedges);
+  const sl0 = stormLedges[0];
+  const sx0 = Math.floor(sl0.x / 4);
+  const sy0 = Math.floor(sl0.y / 4);
+  const sgw = Math.floor(sl0.w / 4);
+  const puddleMidX = sx0 + Math.floor(sgw * 0.5);
+  assert.equal(
+    stormArena.getMat(puddleMidX, sy0 - 1),
+    CellMat.SeaWater,
+    'ENV-03 ledge basin holds pooled SeaWater at y0 - 1'
+  );
+  for (let tick = 0; tick < 90; tick++) {
+    stormArena.step(0.016);
+  }
+  assert.equal(
+    stormArena.getMat(puddleMidX, sy0 - 1),
+    CellMat.SeaWater,
+    'ENV-03 recessed ledge rainwater basin stays pooled after 90 storm ticks without spilling off or evaporating'
+  );
+
+  // 4. Verify stamping transient sprites (SheepWool, DragonSandCrimson, GemCrystal, RelicWard) overlapping ledges never erases ledge pixels
+  const ledgeArena = new WorkbookSandMatrix(300, 170, 7171);
+  const env01Ledges = getBiomeArenaLedges('ENV-01');
+  ledgeArena.initBiomeArena('ENV-01', env01Ledges);
+  const el0 = env01Ledges[0];
+  const lx0 = Math.floor(el0.x / 4);
+  const ly0 = Math.floor(el0.y / 4);
+
+  // Stamp transient sprites directly over top rows of the Basalt ledge and over the Lava floor sea
+  for (let dx = 0; dx < 12; dx++) {
+    ledgeArena.stampSpritePixel(lx0 + 10 + dx, ly0, CellMat.SheepWool, 0xffffffff, 0);
+    ledgeArena.stampSpritePixel(lx0 + 25 + dx, ly0 + 1, CellMat.DragonSandCrimson, 0xff2222ff, 1);
+    ledgeArena.stampSpritePixel(lx0 + 40 + dx, ly0, CellMat.GemCrystal, 0xff00ffff, 0);
+    ledgeArena.setCell(lx0 + 15 + dx, ly0, CellMat.RelicWard, 1, 120);
+    ledgeArena.stampSpritePixel(100 + dx, 160, CellMat.DragonSandCrimson, 0xff2222ff, 1);
+  }
+  ledgeArena.clearTransientSpriteMasks();
+
+  for (let dx = 0; dx < 12; dx++) {
+    assert.equal(
+      ledgeArena.getMat(lx0 + 10 + dx, ly0),
+      CellMat.Basalt,
+      'SheepWool & RelicWard transient sprite clear preserves 100% of underlying Basalt ledge pixels'
+    );
+    assert.equal(
+      ledgeArena.getMat(lx0 + 25 + dx, ly0 + 1),
+      CellMat.Basalt,
+      'DragonSand transient sprite clear preserves 100% of underlying Basalt ledge pixels'
+    );
+    assert.equal(
+      ledgeArena.getMat(100 + dx, 160),
+      CellMat.Lava,
+      'DragonSand transient sprite clear preserves 100% of underlying permanent Lava floor sea pixels'
+    );
+  }
+});

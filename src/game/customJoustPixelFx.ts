@@ -61,29 +61,29 @@ import {
 
 export const BREATH_HITBOX_SPEC = {
   'Z-01': {
-    // Horned Head: Wide-Angle Cone
-    gridRange: 48, // 192px in 1200x680 arena
-    arenaRange: 192,
-    halfAngleRad: 0.38, // ~22 deg half-angle (44 deg total cone)
-    durationSec: 0.9,
+    // Horned Head: Tapered Wide-Angle Cone
+    gridRange: 44, // 176px in 1200x680 arena
+    arenaRange: 176,
+    halfAngleRad: 0.34, // ~19.5 deg half-angle (39 deg total cone)
+    durationSec: 0.85,
     tickIntervalSec: 0.22,
-    baseDamage: 18,
-    baseDamagePerTick: 18,
-    poiseDamage: 22,
+    baseDamage: 17,
+    baseDamagePerTick: 17,
+    poiseDamage: 20,
   },
   'Z-02': {
-    // Frilled Head: Screen-Wrapping Focused Beam
-    gridRange: 145, // 580px in 1200x680 arena (wraps horizontally across 1200px)
-    arenaRange: 580,
-    maxLengthGrid: 145,
-    maxLengthArena: 580,
-    gridHalfWidth: 4.5, // 18px half-width in arena
-    arenaHalfWidth: 20,
-    durationSec: 0.65,
-    tickIntervalSec: 0.18,
-    baseDamage: 24,
-    baseDamagePerTick: 24,
-    poiseDamage: 26,
+    // Frilled Head: Screen-Wrapping Focused Lance Beam
+    gridRange: 135, // 540px in 1200x680 arena (wraps horizontally across 1200px)
+    arenaRange: 540,
+    maxLengthGrid: 135,
+    maxLengthArena: 540,
+    gridHalfWidth: 3.5, // 14px half-width in arena
+    arenaHalfWidth: 16,
+    durationSec: 0.6,
+    tickIntervalSec: 0.19,
+    baseDamage: 21,
+    baseDamagePerTick: 21,
+    poiseDamage: 24,
   },
   'Z-03': {
     // Heavy Maw Head: Gravity-Arcing Mortar Orb + Radial Cluster Detonation
@@ -91,29 +91,29 @@ export const BREATH_HITBOX_SPEC = {
     launchSpeedArena: 340,
     launchVyArena: -125,
     gravityArena: 390,
-    orbRadiusGrid: 4.5,
-    orbRadiusArena: 22,
-    blastRadiusGrid: 16, // 64px blast radius in 1200x680 arena
-    blastRadiusArena: 68,
-    durationSec: 1.15,
+    orbRadiusGrid: 3.8,
+    orbRadiusArena: 18,
+    blastRadiusGrid: 14, // 56px blast radius in 1200x680 arena
+    blastRadiusArena: 56,
+    durationSec: 1.05,
     tickIntervalSec: 0.24,
-    baseDamage: 36,
-    baseDamagePerTick: 36,
-    poiseDamage: 45,
+    baseDamage: 32,
+    baseDamagePerTick: 32,
+    poiseDamage: 38,
   },
   'Z-04': {
     // Armored Crest Head: Lingering Elemental Gas Cloud
-    forwardOffsetGrid: 22, // 88px ahead of mouth in arena
-    forwardOffsetArena: 88,
-    rxGrid: 25, // 100px horizontal radius in arena
-    ryGrid: 15, // 60px vertical radius in arena
-    rxArena: 102,
-    ryArena: 64,
-    durationSec: 2.2,
-    tickIntervalSec: 0.26,
-    baseDamage: 14,
-    baseDamagePerTick: 14,
-    poiseDamage: 16,
+    forwardOffsetGrid: 20, // 80px ahead of mouth in arena
+    forwardOffsetArena: 80,
+    rxGrid: 22, // 88px horizontal radius in arena
+    ryGrid: 13, // 52px vertical radius in arena
+    rxArena: 88,
+    ryArena: 52,
+    durationSec: 1.9,
+    tickIntervalSec: 0.28,
+    baseDamage: 13,
+    baseDamagePerTick: 13,
+    poiseDamage: 15,
   },
 } as const;
 
@@ -623,75 +623,70 @@ function drawElementalSignatureMotif(
 
   switch (colorSlot) {
     case 'Y-C02': {
-      // Cobalt Frost: Faceted diamond ice crystal + 4-point snowflake glint
-      sparkle(p, x, y, 2.5 * (1 - u * 0.5), hot, mid, 0.75);
+      // Cobalt Frost: Compact rime glint (no oversized crystal stars)
+      p.px(x, y, hot);
+      p.px(x + 1, y, mid);
+      p.px(x, y - 1, mid);
       break;
     }
     case 'Y-C03': {
-      // Gold Lightning: Jagged mini arc fork
-      const bx = x + r.range(-5, 5);
-      const by = y + r.range(-5, 5);
+      // Gold Lightning: Tight 3px mini arc fork
+      const bx = x + r.range(-3, 3);
+      const by = y + r.range(-3, 3);
       p.line(x, y, bx, by, hot);
-      p.light(bx, by, mid, 0.7);
       break;
     }
     case 'Y-C04': {
-      // Emerald Venom: Bubbling toxic glob with bright specular dot
-      p.circle(x, y, 2.2 * (1 - u * 0.4), mid);
-      p.px(x - 0.8, y - 0.8, hot);
+      // Emerald Venom: Compact toxic droplet with specular pixel
+      p.circle(x, y, 1.3 * (1 - u * 0.35), mid);
+      p.px(x - 0.5, y - 0.5, hot);
       break;
     }
     case 'Y-R01':
     case 'Y-P01': {
-      // Holy / Angel: Radiant golden cross-star & celestial feather streak
-      sparkle(p, x, y, 3.2 * (1 - u * 0.4), WHITE, mid, 0.95);
+      // Holy / Angel: Fine golden cross-mote
+      sparkle(p, x, y, 1.6 * (1 - u * 0.35), WHITE, mid, 0.8);
       break;
     }
     case 'Y-R02':
     case 'Y-P02': {
-      // Dark / Demon: Void core with outer crimson/violet rim
-      p.circle(x, y, 2.4 * (1 - u * 0.3), C[1]);
-      p.ring(x, y, 2.6 * (1 - u * 0.3), mid);
-      p.light(x, y, deep, 0.65);
+      // Dark / Demon: Compact void mote with ember rim
+      p.circle(x, y, 1.4 * (1 - u * 0.3), C[1]);
+      p.px(x + 1, y, mid);
       break;
     }
     case 'Y-R03':
     case 'Y-M02': {
-      // Arcane / Star Void: Orbiting geometric rune diamond / cosmic starfield
-      p.ring(x, y, 2.5, mid);
-      sparkle(p, x, y, 2.2, WHITE, mid, 0.85);
+      // Arcane / Star Void: Crisp cosmic star pixel
+      sparkle(p, x, y, 1.4, WHITE, mid, 0.75);
       break;
     }
     case 'Y-R04': {
-      // Ghost: Translucent spectral wisp disc
-      p.disc(x, y, 3.4, mid, 0.45 * (1 - u));
+      // Ghost: Soft spectral wisp mote
+      p.disc(x, y, 2.0, mid, 0.35 * (1 - u));
       p.px(x, y, hot);
       break;
     }
     case 'Y-M01': {
-      // Skeleton: Tumbling calcified bone-shard cross
-      p.line(x - 2, y - 1, x + 2, y + 1, hot);
-      p.line(x - 1, y + 2, x + 1, y - 2, mid);
+      // Skeleton: Small bone-splinter tick
+      p.line(x - 1, y - 1, x + 1, y + 1, hot);
       break;
     }
     case 'Y-M03': {
-      // Metal: High-velocity white-hot molten slag streak
-      p.line(x - 3, y, x + 2, y + 1, WHITE);
-      p.light(x, y, mid, 0.85);
+      // Metal: White-hot forge spark streak
+      p.line(x - 2, y, x + 1, y, WHITE);
       break;
     }
     case 'Y-M04': {
-      // Tiger Stripe: Dual-palette alternating elemental band!
+      // Tiger Stripe: Dual-palette alternating ember mote
       const sHot = S[7] ?? mid;
-      const sMid = S[5] ?? deep;
-      p.circle(x, y, 2.2, u * 10 % 2 > 1 ? sHot : mid);
-      p.light(x, y, sMid, 0.75);
+      p.circle(x, y, 1.3, (u * 10) % 2 > 1 ? sHot : mid);
       break;
     }
     default: {
-      // Y-C01 Crimson Fire: Rising white-hot ember spark
+      // Y-C01 Crimson Fire: Crisp rising ember spark
       p.px(x, y, hot);
-      p.light(x, y, mid, 0.7);
+      p.light(x, y, mid, 0.55);
       break;
     }
   }
@@ -762,6 +757,7 @@ export function createCustomBreathPixelFxModule(
       let mortarBlastX = 0;
       let mortarBlastY = 0;
       let mortarBlastTime: number | null = null;
+      let mortarBlastStamped = false;
       const mortarTrail: { x: number; y: number }[] = [];
 
       const resolveAimAngle = (opts?: Record<string, any>): number => {
@@ -787,35 +783,37 @@ export function createCustomBreathPixelFxModule(
       };
 
       // Pre-generate deterministic cone / cloud / mortar sub-particles so rendering is 60fps rock-solid
-      const conePuffs = Array.from({ length: 34 }, (_, idx) => ({
-        angleOffset: r.range(-specZ01.halfAngleRad, specZ01.halfAngleRad),
-        speedFrac: r.range(0.55, 1.05),
-        birthDelay: (idx / 34) * 0.42,
-        life: r.range(0.38, 0.58),
-        radius: r.range(2.2, 4.4),
+      const conePuffs = Array.from({ length: 28 }, (_, idx) => ({
+        angleOffset: r.range(-specZ01.halfAngleRad * 0.92, specZ01.halfAngleRad * 0.92),
+        speedFrac: r.range(0.62, 1.02),
+        birthDelay: (idx / 28) * 0.38,
+        life: r.range(0.36, 0.54),
+        radius: r.range(1.8, 3.4),
         isSecondary: idx % 2 === 1 && colorSlot === 'Y-M04',
+        drawMotif: idx % 3 === 0,
         phase: r.range(0, Math.PI * 2),
       }));
 
-      const cloudBillows = Array.from({ length: 22 }, (_, idx) => {
-        const ang = (idx / 22) * Math.PI * 2 + r.range(-0.2, 0.2);
+      const cloudBillows = Array.from({ length: 18 }, (_, idx) => {
+        const ang = (idx / 18) * Math.PI * 2 + r.range(-0.18, 0.18);
         const radFrac = Math.sqrt(r.next());
         return {
-          ox: Math.cos(ang) * specZ04.rxGrid * 0.78 * radFrac,
-          oy: Math.sin(ang) * specZ04.ryGrid * 0.78 * radFrac,
-          r: r.range(4.2, 7.5),
-          freq: r.range(3.5, 6.5),
+          ox: Math.cos(ang) * specZ04.rxGrid * 0.74 * radFrac,
+          oy: Math.sin(ang) * specZ04.ryGrid * 0.74 * radFrac,
+          r: r.range(3.6, 6.2),
+          freq: r.range(3.2, 5.8),
           phase: r.range(0, Math.PI * 2),
           isSecondary: idx % 2 === 1 && colorSlot === 'Y-M04',
+          drawMotif: idx % 3 === 0,
         };
       });
 
-      const mortarShards = Array.from({ length: 14 }, (_, idx) => {
-        const ang = (idx / 14) * Math.PI * 2 + r.range(-0.15, 0.15);
+      const mortarShards = Array.from({ length: 10 }, (_, idx) => {
+        const ang = (idx / 10) * Math.PI * 2 + r.range(-0.12, 0.12);
         return {
           cos: Math.cos(ang),
           sin: Math.sin(ang),
-          speed: r.range(16, 32),
+          speed: r.range(14, 26),
           isSecondary: idx % 2 === 1 && colorSlot === 'Y-M04',
         };
       });
@@ -849,7 +847,7 @@ export function createCustomBreathPixelFxModule(
                 ) >= 2.2
               ) {
                 mortarTrail.push({ x: rel.rx, y: rel.ry });
-                if (mortarTrail.length > 10) mortarTrail.shift();
+                if (mortarTrail.length > 8) mortarTrail.shift();
               }
             } else if (mortarBlastTime === null) {
               mortarBlastTime = t;
@@ -861,21 +859,21 @@ export function createCustomBreathPixelFxModule(
           // Live Falling-Sand Cellular Coupling when `opts.sandMatrix` is bound!
           const sandMatrix: WorkbookSandMatrix | undefined =
             opts?.sandMatrix ?? o.sandMatrix;
-          if (!sandMatrix || sandAccumulator < 0.032) return;
+          if (!sandMatrix || sandAccumulator < 0.036) return;
           sandAccumulator = 0;
 
           const owner: number = opts?.owner ?? o.owner ?? CELL_OWNER_NEUTRAL;
           const isGhostOrArcane =
             matA === CellMat.GhostMist || matA === CellMat.ArcaneAether;
 
-          if (headSlot === 'Z-01' && t <= 0.75) {
-            // Deposit falling-sand particles directly inside the Z-01 Cone Hitbox
-            const reach = Math.min(1, t / 0.35) * specZ01.gridRange;
-            for (let k = 0; k < 5; k++) {
+          if (headSlot === 'Z-01' && t <= 0.72) {
+            // Deposit falling-sand particles smoothly inside the Z-01 Cone Hitbox
+            const reach = Math.min(1, t / 0.34) * specZ01.gridRange;
+            for (let k = 0; k < 3; k++) {
               const dist = sandMatrix.prng.range(4, Math.max(8, reach));
               const spread = sandMatrix.prng.range(
-                -specZ01.halfAngleRad,
-                specZ01.halfAngleRad
+                -specZ01.halfAngleRad * 0.85,
+                specZ01.halfAngleRad * 0.85
               );
               const ang = aimAngle + spread;
               const sx = gx0 + Math.cos(ang) * dist;
@@ -885,9 +883,9 @@ export function createCustomBreathPixelFxModule(
               if (!isGhostOrArcane && sandMatrix.isSolidTerrain(sx, sy)) {
                 continue;
               }
-              sandMatrix.setCell(sx, sy, chosenMat, owner, 95, chosenCol);
+              sandMatrix.setCell(sx, sy, chosenMat, owner, 85, chosenCol);
             }
-          } else if (headSlot === 'Z-02' && t <= 0.55) {
+          } else if (headSlot === 'Z-02' && t <= 0.5) {
             // Cast Screen-Wrapping DDA Falling-Sand Beam along exact Z-02 ray
             const ddaRes = sandMatrix.castScreenWrappingDdaBeam({
               startX: gx0,
@@ -901,31 +899,32 @@ export function createCustomBreathPixelFxModule(
             });
             lastBeamLenGrid = Math.max(12, ddaRes.stepsTaken);
           } else if (headSlot === 'Z-03') {
-            // Deposit falling-sand trail along exact Z-03 Mortar trajectory & radial explosion
+            // Deposit falling-sand trail along Z-03 Mortar trajectory & single radial explosion on detonation
             const mx = gx0 + mortarBlastX;
             const my = gy0 + mortarBlastY;
             if (mortarBlastTime === null) {
-              sandMatrix.setCell(mx, my, matA, owner, 110, C[7]);
-            } else if (t - mortarBlastTime < 0.35) {
+              sandMatrix.setCell(mx, my, matA, owner, 95, C[7]);
+            } else if (!mortarBlastStamped) {
+              mortarBlastStamped = true;
               sandMatrix.stampRadialExplosion(
                 Math.round(mx),
                 Math.round(my),
-                8,
+                6,
                 matA,
                 owner
               );
             }
-          } else if (headSlot === 'Z-04' && t <= 1.1) {
+          } else if (headSlot === 'Z-04' && t <= 0.95) {
             // Seed cellular gas/mist inside the Z-04 elliptical cloud hitbox along aimAngle
             const cx = gx0 + Math.cos(aimAngle) * specZ04.forwardOffsetGrid;
             const cy = gy0 + Math.sin(aimAngle) * specZ04.forwardOffsetGrid;
-            for (let k = 0; k < 6; k++) {
+            for (let k = 0; k < 3; k++) {
               const ang = sandMatrix.prng.range(0, Math.PI * 2);
               const rad = Math.sqrt(sandMatrix.prng.nextFloat());
-              const sx = cx + Math.cos(ang) * specZ04.rxGrid * 0.85 * rad;
-              const sy = cy + Math.sin(ang) * specZ04.ryGrid * 0.85 * rad;
+              const sx = cx + Math.cos(ang) * specZ04.rxGrid * 0.8 * rad;
+              const sy = cy + Math.sin(ang) * specZ04.ryGrid * 0.8 * rad;
               const chosenMat = k % 2 === 1 ? matB : matA;
-              sandMatrix.setCell(sx, sy, chosenMat, owner, 150, C[5]);
+              sandMatrix.setCell(sx, sy, chosenMat, owner, 125, C[5]);
             }
           }
         },
@@ -938,56 +937,54 @@ export function createCustomBreathPixelFxModule(
 
           if (headSlot === 'Z-01') {
             // ================================================================
-            // Z-01 HORNED HEAD: WIDE-ANGLE CONE BREATH (360° ROTATED TO aimAngle)
+            // Z-01 HORNED HEAD: TAPERED CONE BREATH JET (360° ROTATED TO aimAngle)
             // ================================================================
-            const fadeOut = clamp(1 - Math.max(0, t - 0.72) / 0.38);
+            const fadeOut = clamp(1 - Math.max(0, t - 0.68) / 0.34);
             if (fadeOut <= 0) return;
 
-            // Lock painter directly to mouth `(gx, gy)` with full 360° `liveAimAngle` (no double-flip)
+            // Lock painter directly to mouth `(gx, gy)` with full 360° `liveAimAngle`
             p.place(gx, gy, false, liveAimAngle);
 
-            // Muzzle core flare at (0, 0)
-            p.glow(2, 0, 12, C[6], 0.75 * fadeOut);
-            flare(p, 2, 0, 7 * fadeOut, 0.9 * fadeOut, C);
+            // Compact muzzle nozzle flare at jaws (0, 0)
+            p.glow(2, 0, 8, C[6], 0.65 * fadeOut);
+            flare(p, 2, 0, 4.8 * fadeOut, 0.85 * fadeOut, C);
 
-            // Outer cone boundary guide filaments (shows exact combat cone width)
-            const coneReach = Math.min(1, t / 0.25) * specZ01.gridRange;
-            for (const sign of [-1, 1]) {
-              const ang = sign * specZ01.halfAngleRad * 0.92;
-              const ex = Math.cos(ang) * coneReach;
-              const ey = Math.sin(ang) * coneReach;
-              p.line(0, 0, ex, ey, (u: number) => (u < 0.4 ? C[8] : C[5]), 0.65 * fadeOut);
-            }
+            // Tapered central pressure jet expanding from narrow mouth nozzle into the cone core
+            const coneReach = Math.min(1, t / 0.24) * specZ01.gridRange;
+            p.beam(0, 0, coneReach * 0.68, 0, 1.8 * fadeOut, C[6], 0.55 * fadeOut);
+            p.beam(0, 0, coneReach * 0.42, 0, 0.95 * fadeOut, C[8], 0.75 * fadeOut);
 
-            // Billowing cone puffs & elemental motifs filling the exact sector hitbox
+            // Organic billowing cone puffs expanding smoothly from narrow nozzle (0.26x) to wide front (1.05x)
             for (const puff of conePuffs) {
               const age = t - puff.birthDelay;
               if (age < 0 || age > puff.life) continue;
               const u = age / puff.life;
               const pal = puff.isSecondary ? S : C;
               const dist = u * specZ01.gridRange * puff.speedFrac;
-              const wobble = Math.sin(t * 14 + puff.phase) * (1.2 + u * 2.5);
-              const px = Math.cos(puff.angleOffset) * dist;
-              const py = Math.sin(puff.angleOffset) * dist + wobble;
-              const rad = puff.radius * (0.7 + u * 1.15) * fadeOut;
+              const nozzleTaper = 0.22 + 0.78 * Math.pow(u, 0.65);
+              const wobble = Math.sin(t * 13 + puff.phase) * (0.4 + u * 1.8);
+              const px = Math.cos(puff.angleOffset * nozzleTaper) * dist;
+              const py = Math.sin(puff.angleOffset * nozzleTaper) * dist + wobble;
+              const rad = puff.radius * (0.28 + u * 0.88) * fadeOut;
 
               const colIdx = clamp(Math.floor((1 - u * 0.75) * 8), 2, 8);
-              p.disc(px, py, rad, pal[colIdx], (1 - u * 0.65) * 0.85 * fadeOut);
-              if (u < 0.55) {
-                p.circle(px, py, rad * 0.48, pal[8]);
+              p.disc(px, py, rad, pal[colIdx], (1 - u * 0.62) * 0.82 * fadeOut);
+              if (u < 0.48) {
+                p.circle(px, py, Math.max(0.7, rad * 0.45), pal[8]);
               }
-              p.glow(px, py, rad * 2.2, pal[5], 0.42 * (1 - u) * fadeOut);
+              p.glow(px, py, rad * 1.6, pal[5], 0.28 * (1 - u) * fadeOut);
 
-              drawElementalSignatureMotif(p, drawRng, colorSlot, px, py, u, pal, S);
+              if (puff.drawMotif) {
+                drawElementalSignatureMotif(p, drawRng, colorSlot, px, py, u, pal, S);
+              }
             }
           } else if (headSlot === 'Z-02') {
             // ================================================================
             // Z-02 FRILLED HEAD: FOCUSED LANCE BEAM (360° ROTATED TO aimAngle)
             // ================================================================
-            const fadeOut = clamp(1 - Math.max(0, t - 0.52) / 0.35);
+            const fadeOut = clamp(1 - Math.max(0, t - 0.48) / 0.32);
             if (fadeOut <= 0) return;
 
-            // Lock painter directly to mouth `(gx, gy)` with full 360° `liveAimAngle`
             p.place(gx, gy, false, liveAimAngle);
 
             const effectiveGridLen =
@@ -995,26 +992,25 @@ export function createCustomBreathPixelFxModule(
                 ? Math.min(specZ02.gridRange, Math.max(12, opts.beamEffectiveLengthGrid))
                 : lastBeamLenGrid;
             const beamLen = Math.min(1, t / 0.08) * effectiveGridLen;
-            const pulse = 1 + Math.sin(t * 38) * 0.25;
+            const pulse = 1 + Math.sin(t * 34) * 0.16;
 
-            // High-intensity muzzle flash at dragon jaws (0, 0)
-            p.glow(0, 0, 14, C[6], 0.9 * fadeOut);
-            flare(p, 0, 0, 9 * pulse * fadeOut, 0.95 * fadeOut, C);
+            // Focused muzzle flash at dragon jaws (0, 0)
+            p.glow(0, 0, 9, C[6], 0.75 * fadeOut);
+            flare(p, 0, 0, 6 * pulse * fadeOut, 0.85 * fadeOut, C);
 
-            // Outer energy sheath + White-hot inner core matching exact beam half-width
-            p.beam(0, 0, beamLen, 0, 3.8 * pulse * fadeOut, C[4], 0.7 * fadeOut);
-            p.beam(0, 0, beamLen, 0, 2.2 * pulse * fadeOut, C[6], 0.9 * fadeOut);
-            p.beam(0, 0, beamLen, 0, 1.1 * fadeOut, WHITE, fadeOut);
-            p.glowLine(0, 0, beamLen, 0, 7, C[5], 0.65 * fadeOut);
+            // Crisp 3-layer needle lance beam without excessive glow wash
+            p.beam(0, 0, beamLen, 0, 2.6 * pulse * fadeOut, C[4], 0.65 * fadeOut);
+            p.beam(0, 0, beamLen, 0, 1.5 * pulse * fadeOut, C[6], 0.88 * fadeOut);
+            p.beam(0, 0, beamLen, 0, 0.85 * fadeOut, WHITE, fadeOut);
+            p.glowLine(0, 0, beamLen, 0, 4.5, C[5], 0.45 * fadeOut);
 
-            // Helical plasma nodes & jagged lightning/elemental arcs along the beam shaft
-            const path = bolt(drawRng, 0, 0, beamLen, 0, { jag: 0.07, depth: 4 });
-            p.polyline(path, colorSlot === 'Y-M04' ? S[7] : C[8], 0.9 * fadeOut);
+            // Tight helical filament & sparse elemental nodes along the beam shaft
+            const path = bolt(drawRng, 0, 0, beamLen, 0, { jag: 0.045, depth: 4 });
+            p.polyline(path, colorSlot === 'Y-M04' ? S[7] : C[8], 0.8 * fadeOut);
 
-            for (let d = 14; d < beamLen; d += 18) {
-              const pal = colorSlot === 'Y-M04' && (d / 18) % 2 === 1 ? S : C;
-              const wy = Math.sin(t * 25 + d * 0.2) * 2.5;
-              p.ring(d, wy, 3.2 * fadeOut, pal[7]);
+            for (let d = 18; d < beamLen; d += 26) {
+              const pal = colorSlot === 'Y-M04' && Math.floor(d / 26) % 2 === 1 ? S : C;
+              const wy = Math.sin(t * 22 + d * 0.18) * 1.4;
               drawElementalSignatureMotif(
                 p,
                 drawRng,
@@ -1027,17 +1023,17 @@ export function createCustomBreathPixelFxModule(
               );
             }
 
-            // Beam tip impact flare
-            flare(p, beamLen, 0, 8 * fadeOut, 0.9 * fadeOut, C);
+            // Crisp beam tip impact flare
+            flare(p, beamLen, 0, 5.5 * fadeOut, 0.85 * fadeOut, C);
           } else if (headSlot === 'Z-03') {
             // ================================================================
             // Z-03 HEAVY MAW: WORLD-GRAVITY 360° MORTAR ORB & CLUSTER BLAST
             // ================================================================
-            // World-aligned local frame so gravity always pulls straight downward (+Y)
             p.place(gx, gy, false, 0);
 
             const fuseTime = 0.55;
-            const isDetonated = mortarBlastTime !== null || opts?.mortarDetonated === true || t >= fuseTime;
+            const isDetonated =
+              mortarBlastTime !== null || opts?.mortarDetonated === true || t >= fuseTime;
 
             if (!isDetonated) {
               const rel =
@@ -1047,7 +1043,7 @@ export function createCustomBreathPixelFxModule(
               const mx = rel.rx;
               const my = rel.ry;
 
-              // Trailing parabolic slag droplets along the actual angled trajectory
+              // Cohesive tapered comet trail along the parabolic mortar arc
               for (let k = 0; k < mortarTrail.length; k++) {
                 const pt = mortarTrail[k];
                 const ageFrac = 1 - k / Math.max(1, mortarTrail.length);
@@ -1055,39 +1051,40 @@ export function createCustomBreathPixelFxModule(
                 p.circle(
                   pt.x,
                   pt.y,
-                  Math.max(1, 3.1 - ageFrac * 2.1),
+                  Math.max(0.8, 2.4 - ageFrac * 1.6),
                   pal[clamp(6 - Math.floor(ageFrac * 4), 2, 7)]
                 );
-                p.light(pt.x, pt.y, pal[5], 0.45 * (1 - ageFrac * 0.6));
               }
 
-              // Spinning volatile mortar core matching orbRadiusGrid (4.5px)
-              p.glow(mx, my, 13, C[5], 0.85);
-              p.circle(mx, my, 4.4, C[4]);
-              p.circle(mx, my, 3.0, C[6]);
-              p.circle(mx, my, 1.6, WHITE);
-              sparkle(p, mx, my, 5, WHITE, C[7], 0.9);
+              // Dense volatile mortar plasma glob matching orbRadiusGrid (3.8px)
+              p.glow(mx, my, 9, C[5], 0.72);
+              p.circle(mx, my, 3.6, C[4]);
+              p.circle(mx, my, 2.4, C[6]);
+              p.circle(mx, my, 1.3, WHITE);
+              sparkle(p, mx, my, 2.8, WHITE, C[7], 0.8);
             } else {
-              // Radial Cluster Detonation matching blastRadiusGrid (16px = 64px arena)
+              // Clean Radial Cluster Detonation matching blastRadiusGrid (14px = 56px arena)
               const blastStart = mortarBlastTime ?? fuseTime;
-              const bu = clamp((t - blastStart) / Math.max(0.25, 1.15 - blastStart));
+              const bu = clamp((t - blastStart) / Math.max(0.24, 1.05 - blastStart));
               const fade = 1 - bu;
-              const cx = opts?.mortarRelGx !== undefined ? (opts.mortarRelGx as number) : mortarBlastX;
-              const cy = opts?.mortarRelGy !== undefined ? (opts.mortarRelGy as number) : mortarBlastY;
+              const cx =
+                opts?.mortarRelGx !== undefined ? (opts.mortarRelGx as number) : mortarBlastX;
+              const cy =
+                opts?.mortarRelGy !== undefined ? (opts.mortarRelGy as number) : mortarBlastY;
               const blastR = specZ03.blastRadiusGrid * (0.35 + 0.65 * Math.pow(bu, 0.55));
 
-              p.glow(cx, cy, blastR * 1.6, C[5], 0.9 * fade);
-              p.disc(cx, cy, blastR * 0.85, C[4], 0.55 * fade);
-              p.ring(cx, cy, blastR, C[7], fade);
-              if (bu < 0.35) {
-                flare(p, cx, cy, 12 * (1 - bu / 0.35), 0.95, C);
+              p.glow(cx, cy, blastR * 1.35, C[5], 0.75 * fade);
+              p.disc(cx, cy, blastR * 0.78, C[4], 0.45 * fade);
+              p.ring(cx, cy, blastR, C[7], 0.9 * fade);
+              if (bu < 0.3) {
+                flare(p, cx, cy, 8.5 * (1 - bu / 0.3), 0.88, C);
               }
 
               for (const sh of mortarShards) {
                 const pal = sh.isSecondary ? S : C;
-                const sx = cx + sh.cos * sh.speed * bu * 0.65;
-                const sy = cy + sh.sin * sh.speed * bu * 0.65 + bu * bu * 8;
-                p.circle(sx, sy, 2.2 * fade, pal[7]);
+                const sx = cx + sh.cos * sh.speed * bu * 0.6;
+                const sy = cy + sh.sin * sh.speed * bu * 0.6 + bu * bu * 6;
+                p.circle(sx, sy, 1.5 * fade, pal[7]);
                 drawElementalSignatureMotif(p, drawRng, colorSlot, sx, sy, bu, pal, S);
               }
             }
@@ -1096,7 +1093,7 @@ export function createCustomBreathPixelFxModule(
             // Z-04 ARMORED CREST: LINGERING ELEMENTAL GAS CLOUD ALONG aimAngle
             // ================================================================
             const fadeIn = clamp(t / 0.14);
-            const fadeOut = clamp(1 - Math.max(0, t - 0.75) / 0.4);
+            const fadeOut = clamp(1 - Math.max(0, t - 0.72) / 0.38);
             const alpha = fadeIn * fadeOut;
             if (alpha <= 0) return;
 
@@ -1105,25 +1102,18 @@ export function createCustomBreathPixelFxModule(
             const cx = Math.cos(liveAimAngle) * specZ04.forwardOffsetGrid;
             const cy = Math.sin(liveAimAngle) * specZ04.forwardOffsetGrid;
 
-            // Subtle elliptical hazard perimeter ring (matches rxGrid x ryGrid combat hitbox)
-            p.glow(cx, cy, specZ04.rxGrid * 1.1, C[5], 0.55 * alpha);
-            p.ellipse(
-              cx,
-              cy,
-              specZ04.rxGrid * 0.92,
-              specZ04.ryGrid * 0.92,
-              C[3],
-              0.24 * alpha
-            );
+            // Soft volumetric inner mist core (no hard geometric ellipse border ring)
+            p.glow(cx, cy, specZ04.rxGrid * 0.95, C[5], 0.42 * alpha);
 
             for (const b of cloudBillows) {
               const pal = b.isSecondary ? S : C;
-              const bx = cx + b.ox + Math.sin(t * b.freq + b.phase) * 2.5;
-              const by = cy + b.oy + Math.cos(t * b.freq + b.phase) * 1.8;
-              const br = b.r * (0.85 + 0.2 * Math.sin(t * 5 + b.phase)) * alpha;
-              p.disc(bx, by, br, pal[5], 0.42 * alpha);
-              if (Math.sin(t * 9 + b.phase) > 0.35) {
-                drawElementalSignatureMotif(p, drawRng, colorSlot, bx, by, 0.35, pal, S);
+              const bx = cx + b.ox + Math.sin(t * b.freq + b.phase) * 2.1;
+              const by = cy + b.oy + Math.cos(t * b.freq + b.phase) * 1.5;
+              const br = b.r * (0.82 + 0.18 * Math.sin(t * 4.5 + b.phase)) * alpha;
+              p.disc(bx, by, br, pal[4], 0.34 * alpha);
+              p.disc(bx, by, br * 0.55, pal[6], 0.24 * alpha);
+              if (b.drawMotif && Math.sin(t * 7 + b.phase) > 0.45) {
+                drawElementalSignatureMotif(p, drawRng, colorSlot, bx, by, 0.4, pal, S);
               }
             }
           }
@@ -2202,4 +2192,106 @@ export function drawActiveReactionBursts(
   ctx.restore();
 }
 
+/**
+ * Compact, proportionate impact & shatter PixelFX module that replaces stock
+ * `'spawn/shatter-death'`, `'ice/ice-shatter'`, and `'ice/icicle-fall'` so cellular
+ * reactions and impacts never spawn giant 172x96 ice crystal blocks across the arena.
+ */
+export function createCustomCompactShatterPixelFxModule(
+  kind: 'CRYO_GLINT' | 'BONE_BURST' | 'ALCHEMICAL_POP'
+): PixelFxModule {
+  const defaultPalette =
+    kind === 'CRYO_GLINT'
+      ? [
+          '#0c4a6e',
+          '#0369a1',
+          '#0284c7',
+          '#38bdf8',
+          '#7dd3fc',
+          '#bae6fd',
+          '#e0f2fe',
+          '#f0f9ff',
+          '#ffffff',
+        ]
+      : kind === 'BONE_BURST'
+      ? [
+          '#292524',
+          '#44403c',
+          '#57534e',
+          '#78716c',
+          '#a8a29e',
+          '#d6d3d1',
+          '#e7e5e4',
+          '#f5f5f4',
+          '#2dd4bf',
+        ]
+      : [
+          '#450a0a',
+          '#7c2d12',
+          '#b45309',
+          '#d97706',
+          '#f97316',
+          '#fb923c',
+          '#facc15',
+          '#fef08a',
+          '#ffffff',
+        ];
 
+  return {
+    meta: {
+      name: `Dragon Joust Compact Impact (${kind})`,
+      desc: 'Proportionate pixel-art splinter/spark burst without giant ice crystal blocks.',
+      tags: ['joust-impact', kind.toLowerCase()],
+      size: [48, 48],
+      origin: [24, 24],
+      duration: 0.34,
+      loop: false,
+      fps: 30,
+      bg: 'dark',
+      options: {
+        palette: defaultPalette,
+        seed: 41,
+      },
+    },
+    create(o: Record<string, any>) {
+      const C = fit(o.palette ?? defaultPalette, 9);
+      const r = new Rng(o.seed ?? 41);
+      let t = 0;
+
+      const splinters = Array.from({ length: 6 }, (_, i) => {
+        const ang = (i / 6) * Math.PI * 2 + r.range(-0.25, 0.25);
+        return {
+          vx: Math.cos(ang) * r.range(10, 22),
+          vy: Math.sin(ang) * r.range(10, 22) - 3,
+          len: r.range(1.2, 2.2),
+        };
+      });
+
+      return {
+        update(dt: number) {
+          t += dt;
+        },
+        draw(p: any, _tt?: number, opts: Record<string, any> = o) {
+          const u = clamp(t / 0.34);
+          if (u >= 1) return;
+          const fade = 1 - u;
+          const gx = opts?.x ?? o.x ?? 0;
+          const gy = opts?.y ?? o.y ?? 0;
+
+          p.place(gx, gy, false, 0);
+          p.glow(0, 0, 5.5 * fade, C[5], 0.55 * fade);
+          if (u < 0.35) {
+            p.ring(0, 0, (2.2 + u * 9) * fade, C[7], 0.75 * fade);
+          }
+
+          for (const sp of splinters) {
+            const sx = sp.vx * u;
+            const sy = sp.vy * u + u * u * 7;
+            p.px(sx, sy, C[8]);
+            p.px(sx * 0.85, sy * 0.85, C[5]);
+          }
+        },
+      };
+    },
+  };
+}
